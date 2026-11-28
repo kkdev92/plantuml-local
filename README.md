@@ -18,6 +18,8 @@ Your diagram source is processed locally and is not sent to a rendering service.
 
 ## Table of Contents
 
+Before reporting a problem or working on this project, read the [project guide](https://github.com/kkdev92/plantuml-local/blob/HEAD/PROJECT_GUIDE.md).
+
 - [Features](#features)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
@@ -1433,8 +1435,8 @@ CI verifies each package: `verify-vsix` unpacks the VSIX, checks for leaked key
 material and rendering-service URLs, and renders a diagram from the packaged
 worker.
 
-For the full threat model and for vulnerability reporting, see
-[SECURITY.md](SECURITY.md).
+For the full threat model and for vulnerability reporting, see the
+[security section of the project guide](https://github.com/kkdev92/plantuml-local/blob/HEAD/PROJECT_GUIDE.md#security-and-private-reports).
 
 ---
 
@@ -1478,23 +1480,16 @@ clipboard. No rendering service is involved either way.
 
 ## Contributing
 
-Contributions are welcome — thank you for helping make PlantUML Local better 🙌
-Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
-
-If you're planning a larger change, opening an issue first is appreciated (it helps align direction and avoids duplicate work). Note that features requiring Java, a server or network access are out of scope by design.
+Start with the [project guide](https://github.com/kkdev92/plantuml-local/blob/HEAD/PROJECT_GUIDE.md) for development and verification. To submit an issue or pull request, see the [shared contribution guidelines](https://github.com/kkdev92/.github/blob/main/CONTRIBUTING.md).
 
 ---
 
 ## Support & Maintenance Policy
 
+For a bug report, follow the [reporting instructions](https://github.com/kkdev92/plantuml-local/blob/HEAD/PROJECT_GUIDE.md#reporting-a-problem).
+
 PlantUML Local is a personal hobby project maintained in spare time.
 The project is active, but support is best-effort: I'll do my best to review issues and PRs, and releases may be a bit slow sometimes — thank you for your patience.
-
-Helpful things when reporting bugs:
-
-- OS / architecture / VS Code version
-- The smallest PlantUML source that reproduces the issue
-- Output from *Output → PlantUML Local*, with the level set to Debug via **Developer: Set Log Level** and `plantumlLocal.logLevel` set to `debug`
 
 Security-related reports should follow [SECURITY.md](SECURITY.md).
 Really appreciate you using PlantUML Local 💛

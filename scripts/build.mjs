@@ -402,7 +402,7 @@ if (watch) {
   const problems = noticesProblems(readFileSync(join(root, 'THIRD_PARTY_NOTICES.md'), 'utf8'), shippedPackages(results));
   if (problems.length > 0) {
     throw new Error(
-      `${problems.join('\n')}\nBring THIRD_PARTY_NOTICES.md and third-party/ along with the dependency (CONTRIBUTING.md, Pull Requests).`
+      `${problems.join('\n')}\nBring THIRD_PARTY_NOTICES.md and third-party/ along with the dependency (PROJECT_GUIDE.md, Bundled dependencies).`
     );
   }
 }
