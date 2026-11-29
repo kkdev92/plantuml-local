@@ -55,6 +55,7 @@
       "description": "%capability.untrustedWorkspaces.description%",
       "restrictedConfigurations": [
         "plantumlLocal.includePaths",
+        "plantumlLocal.maxSvgSize",
         "plantumlLocal.workspaceSymbols.enabled",
         "plantumlLocal.workspaceSymbols.exclude"
       ]
