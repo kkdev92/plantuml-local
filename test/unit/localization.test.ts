@@ -131,10 +131,20 @@ describe('renderer error messages', () => {
     expect(translated).not.toMatch(/\{\d+\}/);
   });
 
-  it('keeps size information without suggesting engine options unavailable to users', () => {
+  it('keeps size information and points to the setting rather than the engine option', () => {
     const raw = 'java.lang.RuntimeException: Diagram too large for browser rendering: 155x10886 (max 8192; override via the maxSvgSize option)';
-    expect(errorMessage(raw, english)).toBe('The diagram is 155 × 10886 pixels. The maximum width or height is 8192 pixels. Reduce the diagram size.');
-    expect(errorMessage(raw, ja)).toBe('図のサイズは 155 × 10886 ピクセルです。幅・高さはそれぞれ 8192 ピクセルまでに収めてください。');
+    expect(errorMessage(raw, english)).toBe(
+      'The diagram is 155 × 10886 pixels. The maximum width or height is 8192 pixels. Reduce the diagram size, or raise the maximum size in Settings.'
+    );
+    expect(errorMessage(raw, ja)).toBe(
+      '図のサイズは 155 × 10886 ピクセルです。幅・高さの上限はそれぞれ 8192 ピクセルです。図を小さくするか、設定で上限を引き上げてください。'
+    );
+    // Without the size in the engine's message, it still says where to go.
+    const unsized = 'java.lang.RuntimeException: Diagram too large for browser rendering';
+    expect(errorMessage(unsized, english)).toBe(
+      'The diagram exceeds the maximum width or height. Reduce the diagram size, or raise the maximum size in Settings.'
+    );
+    expect(errorMessage(unsized, ja)).toBe('図の幅または高さが上限を超えています。図を小さくするか、設定で上限を引き上げてください。');
   });
 
   it('preserves file paths, theme names, and already translated include reasons', () => {

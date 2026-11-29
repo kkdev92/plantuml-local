@@ -194,6 +194,26 @@ describe('extension (dist)', () => {
     expect(done).toContain('Hello');
   });
 
+  it('applies a changed maxSvgSize setting to the next render without a reload', async () => {
+    const md = makeMd();
+    api.extendMarkdownIt(md);
+    const source = '@startuml\nAlice -> Bob : configurable size\n@enduml';
+
+    try {
+      vscodeStub._test.setConfiguration('maxSvgSize', 1);
+      const limited = await waitForRender(md, 'plantuml', source);
+      expect(limited).toContain('The diagram is');
+      expect(limited).toContain('maximum width or height is 1 pixels');
+
+      vscodeStub._test.setConfiguration('maxSvgSize', 8192);
+      const rendered = await waitForRender(md, 'plantuml', source);
+      expect(rendered).toContain('plantuml-diagram--light');
+      expect(rendered).toContain('configurable size');
+    } finally {
+      vscodeStub._test.setConfiguration('maxSvgSize', undefined);
+    }
+  });
+
   it('requests a preview refresh after rendering', async () => {
     const fired = await waitFor(() =>
       vscodeStub._test.executedCommands.includes('markdown.preview.refresh')
@@ -735,6 +755,26 @@ describe('export (dist)', () => {
       } finally {
         vscodeStub._test.closeDocument(document);
         vscodeStub._test.setConfiguration('diagnostics.enabled', undefined);
+      }
+    });
+
+    it('checks open documents again when maxSvgSize changes', async () => {
+      const uri = 'file:///c/diag/limit.md';
+      const document = makeEditor(uri, '```plantuml small\n@startuml\nAlice -> Bob : limit\n@enduml\n```', 0).document;
+      vscodeStub._test.openDocument(document);
+      try {
+        expect(await problemsOf(uri, () => true)).toEqual([]);
+
+        vscodeStub._test.setConfiguration('maxSvgSize', 1);
+        const limited = await problemsOf(uri, (items) => items.length === 1);
+        expect(limited.map((p) => p.code)).toEqual(['PLLOCAL-LIM001']);
+        expect(limited[0]?.message).toContain('The maximum width or height is 1 pixels.');
+
+        vscodeStub._test.setConfiguration('maxSvgSize', undefined);
+        expect(await problemsOf(uri, (items) => items.length === 0)).toEqual([]);
+      } finally {
+        vscodeStub._test.closeDocument(document);
+        vscodeStub._test.setConfiguration('maxSvgSize', undefined);
       }
     });
 

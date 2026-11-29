@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The largest diagram size can be raised.** `plantumlLocal.maxSvgSize` sets
+  the maximum width or height of a rendered diagram, in pixels; the default
+  stays at 8192, the engine's own limit. The previews and the Problems panel
+  follow a change without a reload, and the error for a diagram over the
+  limit says it can be raised in Settings. A workspace's own value is not
+  used until the workspace is trusted. PNG export and copy keep their own
+  limits of 8192 pixels a side and 16 million pixels in all.
+
 ## [0.22.0] - 2026-11-25
 
 ### Added

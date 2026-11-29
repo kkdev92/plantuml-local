@@ -354,6 +354,8 @@ Exporting on save (`src/export/auto-sync.ts`, the permissions in `src/export/per
 
 Rendering pathological input is CPU-bound inside the worker, and renders are serialised, so a hung render would wedge the queue. Each render has a 30-second ceiling; on timeout the request fails, the worker is terminated and a fresh one serves the next request. The preview and the extension host stay responsive throughout.
 
+A diagram wider or taller than 8192 pixels is refused unless `plantumlLocal.maxSvgSize` raises the limit. That setting is declared a restricted setting, as `plantumlLocal.includePaths` is, so a workspace's own value does not raise it in Restricted Mode.
+
 Input can also make Graphviz crash, and the WebAssembly Graphviz then fails every later layout in the same worker. A diagram that crashes it gets the engine's crash report, and the worker is replaced the same way, so the diagrams after it — in any document — are laid out by a fresh Graphviz.
 
 ## Known Limitations

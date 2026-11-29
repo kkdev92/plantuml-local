@@ -55,6 +55,7 @@
       "description": "%capability.untrustedWorkspaces.description%",
       "restrictedConfigurations": [
         "plantumlLocal.includePaths",
+        "plantumlLocal.maxSvgSize",
         "plantumlLocal.workspaceSymbols.enabled",
         "plantumlLocal.workspaceSymbols.exclude"
       ]
@@ -471,6 +472,12 @@
           ],
           "default": "info",
           "description": "%config.logLevel.description%"
+        },
+        "plantumlLocal.maxSvgSize": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 8192,
+          "description": "%config.maxSvgSize.description%"
         },
         "plantumlLocal.exportDirectory": {
           "type": "string",
