@@ -152,8 +152,8 @@ export function renderProblems(
       return atStart(PROBLEM_CODES.CAP001, labels.emojiUnavailable);
     }
     if (/Diagram too large for browser rendering/.test(message)) {
-      // The engine's own wording goes on about an option of its API that
-      // nobody using the extension can set; the size is what matters.
+      // The engine's own wording names an option of its API. The message
+      // gives the size and points to the setting that passes that option.
       return atStart(PROBLEM_CODES.LIM001, labels.errorMessage(message));
     }
     if (message === 'Rendering timed out') {

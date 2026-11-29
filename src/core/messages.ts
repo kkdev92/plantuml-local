@@ -101,8 +101,8 @@ function translateDetail(detail: string, l10n: MessageLocalizer): string {
   if (detail.startsWith('Diagram too large for browser rendering')) {
     const size = /(\d+)x(\d+) \(max (\d+)/.exec(detail);
     return size === null
-      ? l10n.t('The diagram exceeds the maximum width or height allowed by the PlantUML engine.')
-      : l10n.t('The diagram is {0} × {1} pixels. The maximum width or height is {2} pixels. Reduce the diagram size.', size[1] ?? '', size[2] ?? '', size[3] ?? '');
+      ? l10n.t('The diagram exceeds the maximum width or height. Reduce the diagram size, or raise the maximum size in Settings.')
+      : l10n.t('The diagram is {0} × {1} pixels. The maximum width or height is {2} pixels. Reduce the diagram size, or raise the maximum size in Settings.', size[1] ?? '', size[2] ?? '', size[3] ?? '');
   }
   if (/^Empty description(?: \(Assumed diagram type: .+\))?$/.test(detail)) {
     return l10n.t('No diagram found. Add diagram content between the start and end lines.');
