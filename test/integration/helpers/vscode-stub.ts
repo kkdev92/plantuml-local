@@ -2088,8 +2088,11 @@ export function createVscodeStub(): VscodeStub {
         } else {
           values.set(key, value);
         }
+        // As VS Code answers it: the changed setting and the sections above it.
+        const changed = `plantumlLocal.${key}`;
+        const affects = (section: string): boolean => changed === section || changed.startsWith(`${section}.`);
         for (const listener of configurationListeners) {
-          listener({ affectsConfiguration: () => true });
+          listener({ affectsConfiguration: affects });
         }
       },
       setLanguageConfiguration: (language, key, value) => {

@@ -4956,10 +4956,12 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
       };
       registrations.own(
         vscode.workspace.onDidChangeConfiguration((event) => {
-          // The search folders decide which files local includes read.
+          // The search folders decide which files local includes read, and
+          // the size limit which diagrams the engine draws.
           if (
             event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.DIAGNOSTICS_ENABLED}`) ||
-            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.INCLUDE_PATHS}`)
+            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.INCLUDE_PATHS}`) ||
+            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.MAX_SVG_SIZE}`)
           ) {
             checkAll();
           }

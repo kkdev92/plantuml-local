@@ -758,6 +758,26 @@ describe('export (dist)', () => {
       }
     });
 
+    it('checks open documents again when maxSvgSize changes', async () => {
+      const uri = 'file:///c/diag/limit.md';
+      const document = makeEditor(uri, '```plantuml small\n@startuml\nAlice -> Bob : limit\n@enduml\n```', 0).document;
+      vscodeStub._test.openDocument(document);
+      try {
+        expect(await problemsOf(uri, () => true)).toEqual([]);
+
+        vscodeStub._test.setConfiguration('maxSvgSize', 1);
+        const limited = await problemsOf(uri, (items) => items.length === 1);
+        expect(limited.map((p) => p.code)).toEqual(['PLLOCAL-LIM001']);
+        expect(limited[0]?.message).toContain('The maximum width or height is 1 pixels.');
+
+        vscodeStub._test.setConfiguration('maxSvgSize', undefined);
+        expect(await problemsOf(uri, (items) => items.length === 0)).toEqual([]);
+      } finally {
+        vscodeStub._test.closeDocument(document);
+        vscodeStub._test.setConfiguration('maxSvgSize', undefined);
+      }
+    });
+
     it('checks each diagram of a PlantUML file on its own, on the lines of the file', async () => {
       const uri = 'file:///c/diag/flows.puml';
       const text = [
