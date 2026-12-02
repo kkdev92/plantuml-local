@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-03
+
+The first stable release. Nothing changes for anyone on 0.23.0: the
+settings and commands are the same, and it still needs VS Code 1.144 or
+later. From this release on, the version number follows Semantic
+Versioning, as
+[the project guide](https://github.com/kkdev92/plantuml-local/blob/main/PROJECT_GUIDE.md#versioning)
+describes. Thanks to everyone who reported problems, suggested features and
+contributed code on the way here.
+
 ### Fixed
 
 - **A long document no longer loses a diagram to the render time limit when
@@ -37,7 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   follow a change without a reload, and the error for a diagram over the
   limit says it can be raised in Settings. A workspace's own value is not
   used until the workspace is trusted. PNG export and copy keep their own
-  limits of 8192 pixels a side and 16 million pixels in all.
+  limits of 8192 pixels a side and 16 million pixels in all. Thanks to
+  [@hide-san-45](https://github.com/hide-san-45) for contributing this
+  setting ([#265](https://github.com/kkdev92/plantuml-local/pull/265)).
 
 ## [0.22.0] - 2026-11-25
 
@@ -576,7 +588,9 @@ updates.
   *Copy* in its context menu do the same; they copied nothing before. The
   panel says when the image is on the clipboard, or why it is not, and a
   diagram the PNG button would not export is not copied either. Copying writes
-  no file, so it also works in Restricted Mode.
+  no file, so it also works in Restricted Mode. Thanks to
+  [@mikisama](https://github.com/mikisama) for suggesting it
+  ([#159](https://github.com/kkdev92/plantuml-local/issues/159)).
 
 ## [0.14.2] - 2026-10-21
 
@@ -1009,7 +1023,9 @@ updates.
   VS Code's own JSON and YAML grammars. Diagram types the bundled engine does
   not render (`@startditaa`, …) are marked invalid, and some older forms it
   accepts only with a warning — a colour in front of an activity, `label on
-  first column` in a Gantt chart — are marked deprecated.
+  first column` in a Gantt chart — are marked deprecated. Thanks to
+  [@chipbite](https://github.com/chipbite) for suggesting it
+  ([#71](https://github.com/kkdev92/plantuml-local/issues/71)).
 
 ### Fixed
 
@@ -1402,7 +1418,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/kkdev92/plantuml-local/compare/v0.23.0...v1.0.0
 [0.23.0]: https://github.com/kkdev92/plantuml-local/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/kkdev92/plantuml-local/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/kkdev92/plantuml-local/compare/v0.20.0...v0.21.0

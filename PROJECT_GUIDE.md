@@ -219,6 +219,14 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:
 
 By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).
 
+## Versioning
+
+From 1.0.0, PlantUML Local follows [Semantic Versioning](https://semver.org/).
+A new major version is needed to remove or rename a setting or a command, to
+change what one does, or to raise the minimum VS Code version. Updates of the
+bundled diagram engine come in minor versions and can change how a diagram is
+drawn; the CHANGELOG names each one.
+
 ## Security and private reports
 
 Follow this project’s private reporting instructions below. If its reporting form is unavailable and no other project contact is listed, use the [shared private contact](https://github.com/kkdev92/.github/blob/main/SECURITY.md#private-contact).
