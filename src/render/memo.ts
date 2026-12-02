@@ -22,6 +22,8 @@ export type Render = (source: string, dark: boolean, document?: string) => Promi
 export interface SharedRender extends Render {
   /** Forgets every kept result, for a re-render the user asked for. */
   clear(): void;
+  /** How many times {@link clear} has run: a result kept elsewhere from before the last one may be stale. */
+  clears(): number;
 }
 
 export function shareRenders(render: Render, maxEntries = 64, maxSize = 16 * 1024 * 1024): SharedRender {
@@ -29,6 +31,7 @@ export function shareRenders(render: Render, maxEntries = 64, maxSize = 16 * 102
   /** Insertion order doubles as eviction order, as in the preview's cache. */
   const kept = new Map<string, DiagramRender>();
   let size = 0;
+  let clears = 0;
 
   function keep(key: string, result: DiagramRender): void {
     kept.set(key, result);
@@ -78,6 +81,8 @@ export function shareRenders(render: Render, maxEntries = 64, maxSize = 16 * 102
     clear(): void {
       kept.clear();
       size = 0;
+      clears++;
     },
+    clears: (): number => clears,
   });
 }

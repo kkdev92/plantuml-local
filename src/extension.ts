@@ -203,8 +203,8 @@ import {
   renderProblems,
   type BlockProblem,
   type ProblemLabels,
-  type RenderOutcome,
 } from './diagnostics/problems';
+import { CheckedRenders, type CheckedRender, type DocumentCheck } from './diagnostics/checked-renders';
 import { DependencyView, type ViewDiagram } from './includes/dependency-view';
 import { describeIncludeFailure, type IncludeLabels } from './includes/describe';
 import { asWritten, definedWords, includeDirectives } from './includes/directives';
@@ -2940,6 +2940,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
           shared.clear();
           drawings.outdateAll();
         },
+        clears: (): number => shared.clears(),
       });
     },
   });
@@ -4815,7 +4816,9 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
       // documents in the Problems panel, whether or not a preview is open.
       // Renders are shared with the previews, so a document shown in one is
       // drawn once, unless it includes local files: those renders are not
-      // kept, as the files may change.
+      // kept, as the files may change. What a document's last check got is
+      // kept for its next, so that an edit draws only the diagrams it
+      // changed, however many the document has.
       const collection = registrations.own(vscode.languages.createDiagnosticCollection(EXTENSION_ID));
       const labels = problemLabels(l10n);
       const timers = new Map<string, NodeJS.Timeout>();
@@ -4828,15 +4831,19 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
 
       /** Document → what the local includes of its diagrams looked at, when last checked. */
       const dependencies = new Map<string, readonly string[]>();
+      const checked = new CheckedRenders();
 
-      const outcomeOf = async (
-        source: string,
-        document: vscode.Uri
-      ): Promise<{ outcome: RenderOutcome; read: readonly string[] }> => {
+      const outcomeOf = async (source: string, document: vscode.Uri, kept: DocumentCheck): Promise<CheckedRender> => {
         try {
           const dark = await palettes.resolve(source, isDark(settings.read().values[CONFIG.THEME]));
+          const known = kept.get(source, dark);
+          if (known !== undefined) {
+            return known;
+          }
           const { svg, failedIncludes, dependencies: read } = await renders(source, dark, document.toString());
-          return { outcome: { svg, failedIncludes }, read };
+          const drawn: CheckedRender = { outcome: { svg, failedIncludes }, read };
+          kept.put(source, dark, drawn);
+          return drawn;
         } catch (error: unknown) {
           return { outcome: { error: error instanceof Error ? error.message : String(error) }, read: [] };
         }
@@ -4853,11 +4860,12 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
         const diagrams = diagramsOf(document, text).filter(
           (block) => document.languageId !== 'plantuml' || viewers.shows(document.uri) || hasStartLine(block.source)
         );
+        const kept = checked.start(key, renders.clears());
         for (const block of diagrams) {
           const check = checkSource(block, labels);
           const problems = [...check.problems];
           if (check.render !== null) {
-            const { outcome, read } = await outcomeOf(check.render, document.uri);
+            const { outcome, read } = await outcomeOf(check.render, document.uri, kept);
             if (generations.get(key) !== generation) {
               return;
             }
@@ -4867,6 +4875,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
           found.push(...problems.map((problem) => toDiagnostic(problem, lines, block.container)));
         }
         if (generations.get(key) === generation) {
+          kept.finish(renders.clears());
           collection.set(document.uri, found);
           if (reads.length > 0) {
             dependencies.set(key, reads);
@@ -4887,6 +4896,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
         if (!enabled(document)) {
           timers.delete(key);
           collection.delete(document.uri);
+          checked.forget(key);
           return;
         }
         timers.set(
@@ -4907,6 +4917,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
         generations.delete(key);
         collection.delete(document.uri);
         dependencies.delete(key);
+        checked.forget(key);
       };
 
       registrations.own(

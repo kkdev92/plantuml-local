@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Editing a document with many diagrams no longer draws all of them again
+  for the Problems panel.** The check behind the Problems panel draws a
+  document's diagrams through the renders it shares with the previews, which
+  keep the last 64. In a document with more diagrams than that, each diagram
+  the check asked for was the one forgotten last, so every edit drew every
+  diagram again, and the document's problems were gone from the panel until
+  the check had drawn them all: about 45 seconds after each edit in a
+  document of 100 C4 diagrams. The check now keeps what it drew for each
+  open document, and an edit draws only the diagrams it changed; in that
+  document the problems are back within a second. A diagram
+  with a local include is still drawn on every check, as before, since the
+  files it reads may have changed.
+
 ## [1.0.0] - 2026-12-03
 
 The first stable release. Nothing changes for anyone on 0.23.0: the
