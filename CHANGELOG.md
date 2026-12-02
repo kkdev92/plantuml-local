@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A long document no longer loses a diagram to the render time limit when
+  nothing hangs.** The 30-second limit was counted from when a diagram was
+  asked for, and the Markdown preview asks for every diagram of a document
+  at once. When the diagrams together took longer than 30 seconds, the one
+  being drawn as the 30 seconds ran out was stopped with "Rendering timed
+  out", however briefly it had been drawn itself, and the render worker was
+  restarted; this repeated for every further 30 seconds. The error stayed
+  until the diagram was edited or the cache cleared. The limit now runs from
+  when the worker gets to a diagram. One that does hang is stopped 30
+  seconds after its turn came, and the diagrams behind it are drawn as
+  before.
+
 ## [0.23.0] - 2026-12-01
 
 ### Added

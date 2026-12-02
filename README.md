@@ -1313,7 +1313,8 @@ written cannot be recorded as the diagram's export. A notification says so;
   Problems panel, the previews and the export say when a diagram uses them
 - Text is measured with approximate metrics (Node has no Canvas), so element
   widths, line wrapping and placement can differ slightly from plantuml.com
-- A render that exceeds 30 seconds is terminated
+- A render that exceeds 30 seconds is terminated. The time a diagram waits
+  behind the others of a long document is not counted
 - With the bundled PlantUML 1.2026.9, a diagram that includes more than 20
   files, nested includes counted, shows an error instead: the engine draws
   the diagram once more for each included file it has not loaded yet and
@@ -1418,7 +1419,7 @@ external rendering service.
 - **Network Guard**: `fetch` / `XMLHttpRequest` / `WebSocket` / `EventSource` are replaced with throwing stubs inside the render worker — a network attempt fails the render instead of making a request
 - **Remote References Rejected**: `!include https://…` / `!theme … from https://…` render an explanatory message instead of reaching the engine
 - **Worker Isolation**: The engine's browser shims live in a worker thread, never on the extension host globals
-- **Render Timeout**: A render exceeding 30 s is abandoned; the worker is terminated and restarted, and draws the renders that were waiting behind it
+- **Render Timeout**: A render exceeding 30 s is abandoned; the worker is terminated and restarted, and draws the renders that were waiting behind it. The 30 s run from when the worker gets to a render, so waiting in the queue does not count
 - **Graphviz Crash Recovery**: A diagram that makes Graphviz crash shows the engine's crash report, and the worker is restarted, so the diagrams after it are laid out by a fresh Graphviz
 - **SVG Sanitisation**: Scripts, event handlers, non-fragment links, style sheets, meta refreshes and CSS that could load a resource are stripped before SVG reaches the preview. The one exception is a rasterised sprite, which must reach the preview as an inline `data:image/png` — it is allowed on `<image>` only, must be base64 with no other characters, and must actually begin with the PNG signature
 - **No Embedded Source**: The copy of the diagram source that PlantUML embeds in every SVG, and the element names it records in `data-*` attributes, are removed before an SVG reaches the preview or an exported file

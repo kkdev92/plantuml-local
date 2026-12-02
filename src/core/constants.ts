@@ -193,6 +193,9 @@ export const AUTO_EXPORT_DELAY_MS = 500;
  * render wedges every render queued behind it. On timeout the client
  * rejects the request and restarts the worker, which draws the renders
  * that were queued behind it.
+ *
+ * The ceiling runs from when the worker gets to a render, not from when
+ * it was asked for: a render waiting behind others is not hung.
  */
 export const RENDER_TIMEOUT_MS = 30_000;
 
