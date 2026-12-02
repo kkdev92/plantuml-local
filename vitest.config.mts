@@ -9,6 +9,13 @@ export default defineConfig({
           name: 'unit',
           environment: 'node',
           include: ['test/unit/**/*.test.ts'],
+          // Fast on an idle machine, but the first test of a file to
+          // tokenize compiles the grammar's regular expressions, and a few
+          // tests read every source file or every grammar case. Under
+          // coverage those take 1 to 5 s, and several times that when the
+          // machine is busy: the default of 5 s then fails a run in which
+          // nothing is wrong.
+          testTimeout: 30_000,
         },
       },
       {
