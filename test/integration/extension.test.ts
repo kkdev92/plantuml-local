@@ -5,6 +5,7 @@ import Module from 'node:module';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import MarkdownIt from 'markdown-it';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -740,6 +741,37 @@ describe('export (dist)', () => {
 
         expect(await problemsOf(uri, () => true)).toEqual([]);
       } finally {
+        vscodeStub._test.closeDocument(editor.document);
+      }
+    });
+
+    it('draws again only the diagram an edit changed, in a document with more diagrams than the shared renders keep', async () => {
+      // The renders shared with the previews keep the last 64 results. A
+      // check asks for a document's diagrams in order, so past 64 each one it
+      // asks for is the one forgotten last: every edit drew every diagram.
+      const uri = 'file:///c/diag/many.md';
+      const COUNT = 70;
+      const textWith = (first: string): string =>
+        Array.from({ length: COUNT }, (_, i) =>
+          ['```plantuml', '@startuml', i === 0 ? first : `Checked${i} -> Again${i}`, '@enduml', '```'].join('\n')
+        ).join('\n\n');
+      const editor = makeEditor(uri, textWith('Checked0 -> Again0'), 0);
+      // Every render is a message to the render worker.
+      const posted = vi.spyOn(Worker.prototype, 'postMessage');
+      const renders = (): number =>
+        posted.mock.calls.filter(([message]) => typeof (message as { source?: unknown }).source === 'string').length;
+      vscodeStub._test.openDocument(editor.document);
+      try {
+        await problemsOf(uri, () => true);
+        const opened = renders();
+        expect(opened).toBe(COUNT);
+
+        editor.document.setText(textWith('Checked0 -> Changed0'));
+        vscodeStub._test.changeDocument(editor.document);
+        expect(await problemsOf(uri, () => true)).toEqual([]);
+        expect(renders() - opened).toBe(1);
+      } finally {
+        posted.mockRestore();
         vscodeStub._test.closeDocument(editor.document);
       }
     });

@@ -31,8 +31,10 @@ describe('shareRenders', () => {
     await shared('A', false);
     await shared('A', true);
     expect(render).toHaveBeenCalledTimes(2);
+    expect(shared.clears()).toBe(0);
 
     shared.clear();
+    expect(shared.clears()).toBe(1);
     await shared('A', false);
     expect(render).toHaveBeenCalledTimes(3);
   });
