@@ -13,6 +13,7 @@ import { recognizeGraphvizCrash } from '../../src/render/engine-error';
 
 const hangWorkerPath = join(__dirname, 'helpers/hang-worker.cjs');
 const wedgeWorkerPath = join(__dirname, 'helpers/wedge-worker.cjs');
+const stepWorkerPath = join(__dirname, 'helpers/step-worker.cjs');
 const graphvizCrashWorkerPath = join(__dirname, 'helpers/graphviz-crash-worker.cjs');
 const realWorkerPath = join(__dirname, '../../dist/worker.js');
 
@@ -66,6 +67,50 @@ describe('RendererClient', () => {
     await expect(client.render('@startuml\nC -> D\n@enduml', false)).resolves.toBe(
       '<svg>@startuml\nC -> D\n@enduml</svg>'
     );
+  });
+
+  it('does not count the time a render waits behind others against its time limit', async () => {
+    // The worker draws one diagram at a time, so the renders a long
+    // document asks for at once wait in a queue, and waiting is not
+    // hanging. The second render here ends 400 ms after it was asked for,
+    // under a limit of 250 ms: it waited 200 ms behind the first and then
+    // took 200 ms itself.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    client = new RendererClient(stepWorkerPath, log, 250);
+
+    const first = client.render('first', false);
+    const second = expect(client.render('second', false)).resolves.toBe('<svg>second</svg>');
+
+    await vi.advanceTimersByTimeAsync(200);
+    await client.render('NEXT', false);
+    await expect(first).resolves.toBe('<svg>first</svg>');
+
+    await vi.advanceTimersByTimeAsync(200);
+    await client.render('NEXT', false);
+    await second;
+  });
+
+  it('stops a render that hangs a full time limit after its turn came', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    client = new RendererClient(stepWorkerPath, log, 250);
+
+    const first = client.render('first', false);
+    let ended = false;
+    const hung = client.render('second', false).finally(() => {
+      ended = true;
+    });
+    const timedOut = expect(hung).rejects.toThrow('Rendering timed out');
+
+    await vi.advanceTimersByTimeAsync(200);
+    await client.render('NEXT', false);
+    await expect(first).resolves.toBe('<svg>first</svg>');
+
+    // The worker has been on the second render since the first one ended:
+    // its limit runs from then, not from when it was asked for.
+    await vi.advanceTimersByTimeAsync(249);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await timedOut;
   });
 
   it('renders through the real worker within the default timeout', async () => {

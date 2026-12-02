@@ -20,10 +20,10 @@ import type {
  * The rest of the extension only sees `render()`; the DOM shims and
  * engine loading quirks stay inside src/worker/. The worker is started
  * lazily on the first render and restarted transparently if it dies —
- * or if a render exceeds {@link RENDER_TIMEOUT_MS}, since renders are
- * serialised inside the worker and a hung one would wedge the queue, or
- * if Graphviz crashes, since the WebAssembly Graphviz does not recover
- * and would fail every later layout in that worker.
+ * or if it spends more than {@link RENDER_TIMEOUT_MS} on one render,
+ * since renders are serialised inside the worker and a hung one would
+ * wedge the queue, or if Graphviz crashes, since the WebAssembly Graphviz
+ * does not recover and would fail every later layout in that worker.
  *
  * It is also shut down once it has been idle for
  * {@link WORKER_IDLE_TIMEOUT_MS}, which returns the engine and any
@@ -62,10 +62,11 @@ export class RendererClient {
       resolve: (drawing: Drawing) => void;
       reject: (error: Error) => void;
       request: RenderRequestMessage;
-      timer: NodeJS.Timeout;
       load: IncludeLoader | undefined;
     }
   >();
+  /** The time limit that is running: that of the oldest pending render. */
+  private limit: { id: number; timer: NodeJS.Timeout } | null = null;
 
   constructor(
     private readonly workerPath: string,
@@ -92,7 +93,8 @@ export class RendererClient {
         maxSvgSize: this.maxSvgSize(),
         includes: load !== undefined,
       };
-      this.pending.set(id, { resolve, reject, request, timer: this.startTimer(id), load });
+      this.pending.set(id, { resolve, reject, request, load });
+      this.timeOldest();
       this.stopIdleTimer();
       this.getWorker().postMessage(request);
     });
@@ -151,13 +153,35 @@ export class RendererClient {
     }
   }
 
-  private startTimer(id: number): NodeJS.Timeout {
+  /**
+   * Starts the time limit of the oldest pending render, unless it is
+   * running already. The worker draws one render after another, in the
+   * order they were asked for, so the oldest is the one it is on. The ones
+   * behind it are waiting, not hanging: each gets the whole limit when its
+   * turn comes, however long the queue ahead of it was.
+   */
+  private timeOldest(): void {
+    const oldest = this.pending.keys().next().value;
+    if (oldest === this.limit?.id) {
+      return;
+    }
+    this.stopTimer();
+    if (oldest === undefined) {
+      return;
+    }
     const timer = setTimeout(() => {
-      this.onRenderTimeout(id);
+      this.onRenderTimeout(oldest);
     }, this.timeoutMs);
     // Do not let a pending render keep the extension host alive.
     timer.unref();
-    return timer;
+    this.limit = { id: oldest, timer };
+  }
+
+  private stopTimer(): void {
+    if (this.limit !== null) {
+      clearTimeout(this.limit.timer);
+      this.limit = null;
+    }
   }
 
   private stopIdleTimer(): void {
@@ -194,7 +218,7 @@ export class RendererClient {
       return undefined;
     }
     this.pending.delete(id);
-    clearTimeout(entry.timer);
+    this.timeOldest();
     this.restartIdleTimer();
     this.checkIdle();
     return entry;
@@ -221,18 +245,19 @@ export class RendererClient {
 
   /**
    * Terminates the worker and sends the requests still pending to a new
-   * one, each with a time limit of its own. Whatever the old worker drew
-   * for them is ignored (see the 'message' handler).
+   * one, which starts over with the oldest: so does its time limit.
+   * Whatever the old worker drew for them is ignored (see the 'message'
+   * handler).
    */
   private replaceWorker(): void {
     void this.worker?.terminate();
     this.worker = null;
     this.stopIdleTimer();
-    for (const [queued, entry] of this.pending) {
-      clearTimeout(entry.timer);
-      entry.timer = this.startTimer(queued);
+    this.stopTimer();
+    for (const entry of this.pending.values()) {
       this.getWorker().postMessage(entry.request);
     }
+    this.timeOldest();
   }
 
   private getWorker(): Worker {
