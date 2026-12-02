@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the worker gets to a diagram. One that does hang is stopped 30
   seconds after its turn came, and the diagrams behind it are drawn as
   before.
+- **A render worker that stops no longer fails the diagrams waiting behind
+  it.** When the worker stopped unexpectedly while drawing a diagram, every
+  diagram waiting for its turn failed with that one, and kept the error
+  until it was edited or the cache cleared. Now only the diagram being
+  drawn fails, and a new worker draws the ones behind it. If that worker
+  stops too before it has drawn any of them, they fail as before.
 
 ## [0.23.0] - 2026-12-01
 
