@@ -67,6 +67,11 @@ export class RendererClient {
   >();
   /** The time limit that is running: that of the oldest pending render. */
   private limit: { id: number; timer: NodeJS.Timeout } | null = null;
+  /**
+   * Whether the worker took over the renders of one that ended on its own
+   * and has not answered any of them yet.
+   */
+  private takingOver = false;
 
   constructor(
     private readonly workerPath: string,
@@ -244,6 +249,32 @@ export class RendererClient {
   }
 
   /**
+   * The worker ended on its own, by an error nobody caught or by exiting.
+   * The render it was on, the oldest, fails with `reason`. The ones behind
+   * it never started: they go to a new worker, as they do behind a render
+   * that timed out. If that worker ends too before it has answered any of
+   * them, it is not one diagram that ends it, and they all fail rather
+   * than take a worker with them each.
+   */
+  private onWorkerEnded(reason: string): void {
+    const oldest = this.pending.keys().next().value;
+    if (oldest === undefined) {
+      return;
+    }
+    if (this.takingOver) {
+      this.takingOver = false;
+      this.failAll(reason);
+      return;
+    }
+    this.settle(oldest)?.reject(new Error(reason));
+    if (this.pending.size > 0) {
+      this.log.warn(this.l10n.t('The render worker stopped while drawing a diagram. Restarting the render worker.'));
+      this.takingOver = true;
+      this.replaceWorker();
+    }
+  }
+
+  /**
    * Terminates the worker and sends the requests still pending to a new
    * one, which starts over with the oldest: so does its time limit.
    * Whatever the old worker drew for them is ignored (see the 'message'
@@ -278,6 +309,8 @@ export class RendererClient {
       if (this.worker !== created) {
         return;
       }
+      // It draws, whatever ended the worker before it.
+      this.takingOver = false;
       const entry = this.settle(message.id);
       if (entry === undefined) {
         return;
@@ -301,7 +334,7 @@ export class RendererClient {
       this.log.error(error);
       if (this.worker === created) {
         this.worker = null;
-        this.failAll(error.message);
+        this.onWorkerEnded(error.message);
       }
     });
 
@@ -309,7 +342,7 @@ export class RendererClient {
       this.log.debug(this.l10n.t('Render worker stopped (exit code: {0}).', String(code)));
       if (this.worker === created) {
         this.worker = null;
-        this.failAll('Render worker exited');
+        this.onWorkerEnded('Render worker exited');
       }
     });
 

@@ -358,6 +358,8 @@ A diagram wider or taller than 8192 pixels is refused unless `plantumlLocal.maxS
 
 Input can also make Graphviz crash, and the WebAssembly Graphviz then fails every later layout in the same worker. A diagram that crashes it gets the engine's crash report, and the worker is replaced the same way, so the diagrams after it — in any document — are laid out by a fresh Graphviz.
 
+The worker can also end on its own while it draws. The diagram it was on fails, and a fresh worker draws the ones that were waiting behind it. If that worker ends as well before it has drawn any of them, they all fail, so that a worker that cannot run is not started once for every diagram.
+
 ## Known Limitations
 
 - The engine itself is a large compiled artifact (TeaVM output); we treat it as trusted upstream code and pin its version.

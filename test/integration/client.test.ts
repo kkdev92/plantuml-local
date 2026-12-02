@@ -15,6 +15,7 @@ const hangWorkerPath = join(__dirname, 'helpers/hang-worker.cjs');
 const wedgeWorkerPath = join(__dirname, 'helpers/wedge-worker.cjs');
 const stepWorkerPath = join(__dirname, 'helpers/step-worker.cjs');
 const graphvizCrashWorkerPath = join(__dirname, 'helpers/graphviz-crash-worker.cjs');
+const exitWorkerPath = join(__dirname, 'helpers/exit-worker.cjs');
 const realWorkerPath = join(__dirname, '../../dist/worker.js');
 
 const log = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -183,6 +184,56 @@ describe('RendererClient', () => {
 
       expect(recognizeGraphvizCrash(await crashed)).toBe(true);
       await expect(queued).resolves.toBe('<svg>A -> B</svg>');
+    });
+  });
+
+  describe('after the worker ends on its own', () => {
+    const starts = (): number =>
+      log.debug.mock.calls.filter(([message]) => message === 'Starting the render worker.').length;
+
+    it('draws the renders queued behind the one it ended on with a new worker', async () => {
+      log.debug.mockClear();
+      client = new RendererClient(exitWorkerPath, log, 60_000);
+
+      const lost = expect(client.render('EXIT', false)).rejects.toThrow('Render worker exited');
+      // It never started, so it is not failed with the one the worker ended on.
+      const queued = expect(client.render('A -> B', false)).resolves.toBe('<svg>A -> B</svg>');
+      await lost;
+      await queued;
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('stopped while drawing'));
+
+      // The new worker has drawn, so the same holds when it ends in its turn.
+      const lostAgain = expect(client.render('EXIT', false)).rejects.toThrow('Render worker exited');
+      const queuedAgain = expect(client.render('C -> D', false)).resolves.toBe('<svg>C -> D</svg>');
+      await lostAgain;
+      await queuedAgain;
+      expect(starts()).toBe(3);
+    });
+
+    it('does the same when the worker ends by an error', async () => {
+      client = new RendererClient(exitWorkerPath, log, 60_000);
+
+      const lost = expect(client.render('THROW', false)).rejects.toThrow('worker broke');
+      const queued = expect(client.render('A -> B', false)).resolves.toBe('<svg>A -> B</svg>');
+      await lost;
+      await queued;
+    });
+
+    it('fails the renders that wait when the new worker ends too before it has drawn any', async () => {
+      log.debug.mockClear();
+      client = new RendererClient(exitWorkerPath, log, 60_000);
+
+      const first = expect(client.render('EXIT', false)).rejects.toThrow('Render worker exited');
+      const second = expect(client.render('EXIT', false)).rejects.toThrow('Render worker exited');
+      // Not a third worker for the third: two in a row drew nothing.
+      const third = expect(client.render('A -> B', false)).rejects.toThrow('Render worker exited');
+      await first;
+      await second;
+      await third;
+      expect(starts()).toBe(2);
+
+      // The next request starts over.
+      await expect(client.render('C -> D', false)).resolves.toBe('<svg>C -> D</svg>');
     });
   });
 
