@@ -92,7 +92,9 @@ function createLibraryProxy(library: string, asset: () => StdlibFile): Record<st
           return cached;
         }
 
-        const content = entries[property];
+        // A diagram names the file, and what every object inherits
+        // (`constructor`) is no file of the library.
+        const content = Object.hasOwn(entries, property) ? entries[property] : undefined;
         if (content === undefined) {
           return null;
         }

@@ -87,6 +87,17 @@ describe('installStdlib', () => {
     expect(azure?.['compute/nosuchthing']).toBeNull();
   });
 
+  it('returns null for a file named like a property every object has', () => {
+    // A diagram names the file (`!include <azure/constructor>`), and what an
+    // object inherits is no file of the library.
+    installStdlib(fixtureDir());
+    const azure = (globals.PLANTUML_STDLIB as Record<string, Record<string, string[] | null>>).azure;
+
+    expect(azure?.['constructor']).toBeNull();
+    expect(azure?.['__proto__']).toBeNull();
+    expect(azure?.['toString']).toBeNull();
+  });
+
   it('tells whoever watches of each file looked up, whether the library has it, until told to stop', () => {
     installStdlib(fixtureDir());
     const azure = (globals.PLANTUML_STDLIB as Record<string, Record<string, string[] | null>>).azure;
