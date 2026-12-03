@@ -35,6 +35,7 @@ import {
   type WebviewPanelStub,
   type WorkspaceSymbolRegistrationStub,
 } from './helpers/vscode-stub';
+import { REFRESH_AGAIN_AFTER_MS, REFRESH_AGAIN_WITHIN_MS } from '../../src/core/constants';
 import { englishMessages } from '../../src/core/messages';
 import type { ArtifactRecord } from '../../src/export/history';
 import { isInputManifest, shippedRenderer } from '../../src/export/manifest';
@@ -126,6 +127,29 @@ async function waitForRender(
   });
   expect(done, 'render did not settle in time').toBe(true);
   return html;
+}
+
+/** How many times the Markdown previews were asked to refresh. */
+function previewRefreshes(): number {
+  return vscodeStub._test.executedCommands.filter((command) => command === 'markdown.preview.refresh').length;
+}
+
+/**
+ * Waits until the previews have gone without a refresh for so long that
+ * none is still to come, and the next one follows no other closely: a
+ * refresh soon after another is followed by one more.
+ */
+async function previewRefreshesOver(): Promise<void> {
+  const quiet = Math.max(REFRESH_AGAIN_WITHIN_MS, REFRESH_AGAIN_AFTER_MS) + 300;
+  let count = previewRefreshes();
+  let since = Date.now();
+  await waitFor(() => {
+    if (previewRefreshes() !== count) {
+      count = previewRefreshes();
+      since = Date.now();
+    }
+    return Date.now() - since >= quiet;
+  });
 }
 
 beforeAll(async () => {
@@ -221,6 +245,41 @@ describe('extension (dist)', () => {
       vscodeStub._test.executedCommands.includes('markdown.preview.refresh')
     );
     expect(fired).toBe(true);
+  });
+
+  it('refreshes the previews once for a diagram drawn on its own', async () => {
+    const md = makeMd();
+    api.extendMarkdownIt(md);
+    await previewRefreshesOver();
+    const from = previewRefreshes();
+
+    await waitForRender(md, 'plantuml', '@startuml\nAlice -> Bob : on its own\n@enduml');
+    expect(await waitFor(() => previewRefreshes() > from, 5_000)).toBe(true);
+
+    await new Promise((resolve) => setTimeout(resolve, REFRESH_AGAIN_AFTER_MS + 500));
+    expect(previewRefreshes()).toBe(from + 1);
+  });
+
+  it('refreshes the previews once more after diagrams drawn one after another', async () => {
+    const md = makeMd();
+    api.extendMarkdownIt(md);
+    await previewRefreshesOver();
+    const from = previewRefreshes();
+
+    // VS Code can leave a preview on the content before a refresh that
+    // follows another closely, so one more is asked for after the last.
+    await waitForRender(md, 'plantuml', '@startuml\nAlice -> Bob : one\n@enduml');
+    expect(await waitFor(() => previewRefreshes() === from + 1, 5_000)).toBe(true);
+    await waitForRender(md, 'plantuml', '@startuml\nAlice -> Bob : after another\n@enduml');
+    expect(await waitFor(() => previewRefreshes() === from + 2, 5_000)).toBe(true);
+    const second = Date.now();
+
+    expect(await waitFor(() => previewRefreshes() === from + 3, 5_000)).toBe(true);
+    expect(Date.now() - second).toBeGreaterThanOrEqual(REFRESH_AGAIN_AFTER_MS - 200);
+
+    // And no more after that one.
+    await new Promise((resolve) => setTimeout(resolve, REFRESH_AGAIN_AFTER_MS + 500));
+    expect(previewRefreshes()).toBe(from + 3);
   });
 
   it("asks no refresh of the Markdown previews while VS Code's Markdown extension has not started", async () => {
@@ -324,7 +383,7 @@ describe('extension (dist)', () => {
       expect(stale).toContain('first');
 
       // Nothing renders now, so the next refresh is the one the save asks for.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await previewRefreshesOver();
       const before = refreshes();
       vscodeStub._test.saveDocument(makeEditor(uri, ['```plantuml', edited, '```'].join('\n'), 0).document);
       expect(await waitFor(() => refreshes() > before, 5_000)).toBe(true);
@@ -341,8 +400,8 @@ describe('extension (dist)', () => {
     api.extendMarkdownIt(md);
     await waitForRender(md, 'plantuml', '@startuml\nAlice -> Bob : Hello\n@enduml');
 
-    // Let pending debounced refreshes drain before counting.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Let the refreshes still to come pass before counting.
+    await previewRefreshesOver();
     const before = vscodeStub._test.executedCommands.length;
 
     const html = callFence(md, 'plantuml', '@startuml\nAlice -> Bob : Hello\n@enduml');

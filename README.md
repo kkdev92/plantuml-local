@@ -1405,7 +1405,9 @@ only thing it adds to the rendered document.
 markdown-it's `fence` rule is synchronous while rendering is not; they meet
 through a cache: the first pass shows a placeholder and starts rendering,
 completion triggers one debounced preview refresh, and the second pass serves
-the SVG from cache.
+the SVG from cache. A refresh that follows another within two seconds is
+followed by one more: VS Code can leave a preview on the content before such
+a refresh.
 
 ---
 

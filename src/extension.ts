@@ -45,6 +45,8 @@ import {
   MARKDOWN_EXTENSION,
   PACKAGE_ID,
   PNG_PANEL_TYPE,
+  REFRESH_AGAIN_AFTER_MS,
+  REFRESH_AGAIN_WITHIN_MS,
   REFRESH_DEBOUNCE_MS,
   SAVE_REFRESH_DELAY_MS,
   VIEWER_DEBOUNCE_MS,
@@ -217,6 +219,7 @@ import { ReadSnapshot } from './includes/snapshot';
 import { changeTo, pathKey } from './includes/tracking';
 import { IncludeWatcher } from './includes/watch';
 import { createPlantUmlPlugin, type PlantUmlPlugin, type UpdateMode } from './preview/plugin';
+import { refreshOnceMore, type Refresh } from './preview/refresh';
 import { RendererClient, defaultWorkerPath } from './render/client';
 import { shareRenders, type Hold, type Render, type SharedRender } from './render/memo';
 import { ThemePalettes } from './render/palette';
@@ -584,12 +587,12 @@ const Declarations: ServiceToken<LibraryDeclarations> = serviceToken<LibraryDecl
 const IncludeWatch: ServiceToken<IncludeWatcher> = serviceToken<IncludeWatcher>('plantuml.includeWatch');
 
 /**
- * Coalesces a burst of finished renders into one preview refresh.
+ * Coalesces a burst of finished renders into one preview refresh, and
+ * refreshes once more after refreshes that came close together.
  *
  * A function rather than an object, so the container cannot dispose it — the
  * preview's registration below cancels it instead.
  */
-type Refresh = (() => void) & { cancel(): void };
 const RequestRefresh: ServiceToken<Refresh> = serviceToken<Refresh>('plantuml.requestRefresh');
 
 /**
@@ -2960,19 +2963,35 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
 
   module.services.singleton(RequestRefresh, {
     inject: { commands: Commands },
-    create: ({ commands }) =>
-      debounce(() => {
-        // The Markdown previews are VS Code's Markdown extension's. Not
-        // started, it shows none to refresh, and running its command would
-        // start it; in another extension host it is not known here, and is
-        // asked.
-        if (vscode.extensions.getExtension(MARKDOWN_EXTENSION)?.isActive === false) {
-          return;
+    create: ({ commands }) => {
+      const refresh = refreshOnceMore(
+        () => {
+          // The Markdown previews are VS Code's Markdown extension's. Not
+          // started, it shows none to refresh, and running its command would
+          // start it; in another extension host it is not known here, and is
+          // asked.
+          if (vscode.extensions.getExtension(MARKDOWN_EXTENSION)?.isActive === false) {
+            return;
+          }
+          // Disabled, it is not known here either, and its command is not
+          // there: no preview is shown to refresh.
+          void commands.execute('markdown.preview.refresh').catch(() => undefined);
+        },
+        { within: REFRESH_AGAIN_WITHIN_MS, after: REFRESH_AGAIN_AFTER_MS }
+      );
+      const asked = debounce(refresh, REFRESH_DEBOUNCE_MS);
+      return Object.assign(
+        (): void => {
+          asked();
+        },
+        {
+          cancel: (): void => {
+            asked.cancel();
+            refresh.cancel();
+          },
         }
-        // Disabled, it is not known here either, and its command is not
-        // there: no preview is shown to refresh.
-        void commands.execute('markdown.preview.refresh').catch(() => undefined);
-      }, REFRESH_DEBOUNCE_MS),
+      );
+    },
   });
 
   module.services.singleton(Plugin, {
