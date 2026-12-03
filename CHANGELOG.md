@@ -16,11 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the check asked for was the one forgotten last, so every edit drew every
   diagram again, and the document's problems were gone from the panel until
   the check had drawn them all: about 45 seconds after each edit in a
-  document of 100 C4 diagrams. The check now keeps what it drew for each
-  open document, and an edit draws only the diagrams it changed; in that
-  document the problems are back within a second. A diagram
-  with a local include is still drawn on every check, as before, since the
-  files it reads may have changed.
+  document of 100 C4 diagrams. The shared renders now hold what the check of
+  each open document drew, however many diagrams it has. An edit draws only
+  the diagrams it changed: in that document the problems are back within a
+  second. An edit made while the document is still being checked no longer
+  starts the drawing over, and a preview opened afterwards shows the
+  diagrams without drawing them again. A diagram with a local include is
+  still drawn on every check, as before, since the files it reads may have
+  changed.
 
 ## [1.0.0] - 2026-12-03
 
