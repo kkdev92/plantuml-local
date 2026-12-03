@@ -118,7 +118,9 @@ assets/
 test/
 ├── unit/            vitest against src/ (no build needed); grammar/ holds the
 │                    grammar cases and the checklist
-└── integration/     vitest against dist/ (real engine, stubbed `vscode`)
+├── integration/     vitest against dist/ (real engine, stubbed `vscode`)
+└── eh/              the built extension in a real VS Code: it starts, draws,
+                     previews and exports
 ```
 
 Two architectural constraints worth knowing before you change things:
@@ -136,11 +138,14 @@ npm run lint          # eslint (type-checked rules)
 npm run typecheck     # tsc --noEmit, for the source, the tests, the scripts and the pages
 npm run test:unit     # fast, no build required
 npm test              # bundle + unit + integration (renders real diagrams)
+npm run test:eh       # bundle + the extension in a real VS Code, which it downloads
 npm run package       # build the VSIX
 npm run verify:vsix   # unpack the VSIX and render from the packaged worker
 ```
 
-All of these must pass before a PR is merged. CI runs the tests on Linux, macOS and Windows, and lint, the type check, packaging and the VSIX check on Linux.
+All of these must pass before a PR is merged. CI runs the tests on Linux, macOS and Windows, and lint, the type check, packaging and the VSIX check on Linux. It runs `test:eh` in the oldest VS Code the extension supports and in the current one on Linux, and in the current one on Windows.
+
+`npm run test:eh` opens a VS Code window with a profile of its own for about a minute. `VSCODE_VERSION` picks the version: a version number, `stable` or `oldest`.
 
 ### Making Changes
 

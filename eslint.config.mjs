@@ -42,10 +42,11 @@ export default tseslint.config(
     },
   },
   {
-    // The scripts and the pages are JavaScript. tsc checks them as far as
-    // their types are inferred or written in JSDoc (scripts/tsconfig.json,
-    // tsconfig.media.json), and the rules that need every type are off.
-    files: ['scripts/**/*.mjs', 'media/**/*.js'],
+    // The scripts, the pages and what launches test/eh are JavaScript. tsc
+    // checks them as far as their types are inferred or written in JSDoc
+    // (scripts/tsconfig.json, tsconfig.media.json, test/tsconfig.json), and
+    // the rules that need every type are off.
+    files: ['scripts/**/*.mjs', 'media/**/*.js', 'test/eh/*.mjs'],
     rules: {
       // tsc reports a name nothing declares, and knows what Node and a page give.
       'no-undef': 'off',

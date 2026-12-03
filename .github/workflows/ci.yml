@@ -63,6 +63,47 @@ jobs:
       - name: Integration tests
         run: npm run test:integration
 
+  # The built extension in a real VS Code (test/eh): the oldest version that
+  # package.json supports and the current one.
+  smoke:
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            vscode: oldest
+          - os: ubuntu-latest
+            vscode: stable
+          - os: windows-latest
+            vscode: stable
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+          check-latest: true
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # VS Code needs a display, which xvfb gives it on Linux.
+      - name: Run in VS Code (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:eh
+        env:
+          VSCODE_VERSION: ${{ matrix.vscode }}
+
+      - name: Run in VS Code
+        if: runner.os != 'Linux'
+        run: npm run test:eh
+        env:
+          VSCODE_VERSION: ${{ matrix.vscode }}
+
   package:
     needs: test
     runs-on: ubuntu-latest
