@@ -251,6 +251,31 @@ describe('extension (dist)', () => {
     }
   });
 
+  it("leaves no rejection unhandled when VS Code's Markdown extension is disabled", async () => {
+    const refreshes = (): number =>
+      vscodeStub._test.executedCommands.filter((command) => command === 'markdown.preview.refresh').length;
+    const unhandled: unknown[] = [];
+    const note = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', note);
+    try {
+      // Not known here, as in another extension host, so it is asked: and its
+      // command is not there.
+      vscodeStub._test.setMarkdownExtension('disabled');
+      const from = refreshes();
+      vscodeStub._test.setThemeKind(vscodeStub.ColorThemeKind.Dark);
+      expect(await waitFor(() => refreshes() > from, 5_000)).toBe(true);
+      // Node tells of a rejection nothing handled once the turn it was made in ends.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', note);
+      vscodeStub._test.setMarkdownExtension('active');
+      vscodeStub._test.setThemeKind(vscodeStub.ColorThemeKind.Light);
+    }
+  });
+
   it('applies a new plantumlLocal.logLevel to the next entry, without a reload', async () => {
     const md = makeMd();
     api.extendMarkdownIt(md);

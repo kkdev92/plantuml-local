@@ -278,6 +278,42 @@ describe('DiagramViewer', () => {
     expect(deps.copyPng).toHaveBeenCalledTimes(2);
   });
 
+  it('sends a closed panel nothing, a copy under way included', async () => {
+    const panel = makePanel();
+    let closed = false;
+    panel.post.mockImplementation((message: unknown) => {
+      // As VS Code does, at whoever asks a closed panel for its webview.
+      if (closed) {
+        throw new Error('Webview is disposed');
+      }
+      panel.sent.push(message);
+      return Promise.resolve(true);
+    });
+    let draw: (png: { svg: string; width: number; height: number; background: string }) => void = () => undefined;
+    const deps = makeDeps({
+      copyPng: vi.fn(
+        () =>
+          new Promise<{ svg: string; width: number; height: number; background: string }>((resolve) => {
+            draw = resolve;
+          })
+      ),
+    });
+    const viewer = new DiagramViewer(panel, deps, 'flows', 'file:///flows.puml');
+    await viewer.show(FLOWS, 0);
+
+    const copying = viewer.receive({ type: 'copyPng', targetToken: last(panel, 'render').targetToken, id: 1 }, FLOWS);
+    await vi.waitFor(() => {
+      expect(deps.copyPng).toHaveBeenCalledTimes(1);
+    });
+    closed = true;
+    viewer.dispose();
+    const sent = panel.sent.length;
+    draw({ svg: '<svg/>', width: 20, height: 10, background: '#FFFFFF' });
+
+    await expect(copying).resolves.toBeUndefined();
+    expect(panel.sent).toHaveLength(sent);
+  });
+
   it('follows a named diagram when diagrams move about', async () => {
     const panel = makePanel();
     const deps = makeDeps();

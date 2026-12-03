@@ -223,6 +223,8 @@ export class DiagramViewer {
   private note = '';
   /** What the local includes of the diagram drawn last looked at (path keys). */
   private dependencies: readonly string[] = [];
+  /** Set once the panel is closed: there is no page to send to. */
+  private closed = false;
 
   constructor(
     private readonly panel: ViewerPanel,
@@ -249,8 +251,19 @@ export class DiagramViewer {
     this.renderedToken = -1;
   }
 
+  /** The panel is closed: what is under way is dropped, and nothing more is sent. */
   dispose(): void {
+    this.closed = true;
     this.invalidate();
+  }
+
+  /**
+   * Sends the page a message, unless the panel is closed: VS Code throws at
+   * whoever asks a closed panel for its webview, and what was under way when
+   * it closed (a copy being drawn) has no page to answer.
+   */
+  private send(message: unknown): Promise<boolean> {
+    return this.closed ? Promise.resolve(false) : this.panel.post(message);
   }
 
   select(text: string, line: number | null): void {
@@ -356,7 +369,7 @@ export class DiagramViewer {
   private list(): Promise<boolean> {
     const { labels } = this.deps;
     const resetViews = this.resetViews;
-    return this.panel.post({
+    return this.send({
       type: 'diagrams',
       resetViews,
       viewKey: this.selection.current?.key,
@@ -387,7 +400,7 @@ export class DiagramViewer {
 
   /** Has the page do `action`, chosen in the panel's context menu. */
   async act(action: ViewAction): Promise<void> {
-    await this.panel.post({ type: 'act', action });
+    await this.send({ type: 'act', action });
   }
 
   /**
@@ -445,7 +458,7 @@ export class DiagramViewer {
       this.dependencies = dependencies;
       const label = drawnTitle(svg) ?? diagram.name ?? labels.unnamed(index + 1, this.fileName);
       this.renderedToken = this.targetToken;
-      await this.panel.post({
+      await this.send({
         type: 'render',
         targetToken: this.targetToken,
         generation,
@@ -500,7 +513,7 @@ export class DiagramViewer {
     } catch (error: unknown) {
       drawn = { error: this.deps.labels.errorMessage(error instanceof Error ? error.message : String(error)) };
     }
-    await this.panel.post(
+    await this.send(
       'error' in drawn
         ? { type: 'copyFailed', id, targetToken, message: drawn.error }
         : { type: 'copy', id, targetToken, svg: drawn.svg, width: drawn.width, height: drawn.height, background: drawn.background }
@@ -516,6 +529,6 @@ export class DiagramViewer {
     if (clear) {
       this.renderedToken = -1;
     }
-    await this.panel.post({ type: 'status', targetToken: this.targetToken, generation: this.generation, text, error, clear, spoken });
+    await this.send({ type: 'status', targetToken: this.targetToken, generation: this.generation, text, error, clear, spoken });
   }
 }

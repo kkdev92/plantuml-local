@@ -2969,7 +2969,9 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
         if (vscode.extensions.getExtension(MARKDOWN_EXTENSION)?.isActive === false) {
           return;
         }
-        void commands.execute('markdown.preview.refresh');
+        // Disabled, it is not known here either, and its command is not
+        // there: no preview is shown to refresh.
+        void commands.execute('markdown.preview.refresh').catch(() => undefined);
       }, REFRESH_DEBOUNCE_MS),
   });
 

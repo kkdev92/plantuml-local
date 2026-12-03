@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   diagrams without drawing them again. A diagram with a local include is
   still drawn on every check, as before, since the files it reads may have
   changed.
+- **With VS Code's built-in Markdown extension disabled, refreshing the
+  previews no longer leaves an error behind.** PlantUML Local asks that
+  extension to refresh its previews when a diagram is drawn or a setting
+  changes. Disabled, its command is not there, and VS Code reported
+  `rejected promise not handled within 1 second: Error: command
+  'markdown.preview.refresh' not found` for every request. The request now
+  fails quietly: there is no Markdown preview to refresh. Closing the preview
+  of a PlantUML file while it copied a diagram as PNG could leave
+  `Webview is disposed` behind the same way, and no longer does.
 
 ## [1.0.0] - 2026-12-03
 
