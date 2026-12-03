@@ -6991,7 +6991,9 @@ describe('viewer (dist)', () => {
     expect(posted(panel, 'minimapState')).toEqual([{ type: 'minimapState', enabled: false }]);
     const reads = vi.spyOn(editor.document, 'getText');
     panel.receive({ type: 'setMinimap', enabled: true });
-    for (const value of ['false', 0, null]) panel.receive({ type: 'setMinimap', enabled: value });
+    for (const value of ['false', 0, null]) {
+      panel.receive({ type: 'setMinimap', enabled: value });
+    }
     expect(reads).not.toHaveBeenCalled();
     expect(posted(panel, 'render')).toHaveLength(1);
     reads.mockRestore();
@@ -7073,8 +7075,11 @@ describe('viewer (dist)', () => {
         resume();
         const type = named ? 'copy' : 'copyFailed';
         await waitFor(() => posted(panel, type).length === 1);
-        if (named) expect(posted(panel, type)[0]?.svg).toContain('reopened');
-        else expect(posted(panel, 'diagrams').at(-1)).toMatchObject({ selected: -1 });
+        if (named) {
+          expect(posted(panel, type)[0]?.svg).toContain('reopened');
+        } else {
+          expect(posted(panel, 'diagrams').at(-1)).toMatchObject({ selected: -1 });
+        }
       } finally {
         reopen.mockRestore();
         panel.dispose();
@@ -7174,7 +7179,7 @@ describe('viewer (dist)', () => {
     expect(panel?.revealed).toBe(revealed + 1);
     await waitFor(() => posted(panel!, 'render').some((message) => message.svg?.includes('orders') === true));
 
-    panel?.receive({ type: 'select', listRevision: posted(panel!, 'diagrams').at(-1)?.listRevision, index: 1 });
+    panel?.receive({ type: 'select', listRevision: posted(panel, 'diagrams').at(-1)?.listRevision, index: 1 });
     const count = posted(panel!, 'render').length;
     await waitFor(() => posted(panel!, 'render').length > count);
     expect(posted(panel!, 'render').at(-1)?.svg).toContain('second');
@@ -7235,8 +7240,8 @@ describe('viewer (dist)', () => {
     editor.document.version++;
     vscodeStub._test.changeDocument(editor.document, [{ rangeOffset: FLOWS.indexOf('second'), rangeLength: 6, text: 'edited' }]);
 
-    await waitFor(() => posted(panel!, 'render').length > count);
-    expect(posted(panel!, 'render').at(-1)?.svg).toContain('edited');
+    await waitFor(() => posted(panel, 'render').length > count);
+    expect(posted(panel, 'render').at(-1)?.svg).toContain('edited');
   });
 
   it('with onSave, says a changed file is not updated, and draws it again once it is saved', async () => {

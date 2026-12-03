@@ -45,7 +45,9 @@ const ERROR_MARKERS = /Syntax Error|not supported by this release|\[From textare
  * of 10-point monospace text per message.
  */
 function warnings(svg: string): string[] {
-  if (!/<rect [^>]*fill="#FFFFCC" stroke="#FFDD88" stroke-width="3"/.test(svg)) return [];
+  if (!/<rect [^>]*fill="#FFFFCC" stroke="#FFDD88" stroke-width="3"/.test(svg)) {
+    return [];
+  }
   return [...svg.matchAll(/<text [^>]*font-size="10"[^>]*font-family="monospace">([^<]*)<\/text>/g)].map((m) =>
     unescapeXml(m[1] ?? '')
   );

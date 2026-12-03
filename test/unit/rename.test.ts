@@ -28,6 +28,7 @@ function makeDeps(
       const outcome = outcomes[Math.min(tries, outcomes.length - 1)];
       tries += 1;
       log.push('rename');
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a test has the rename reject with a string too.
       return outcome === undefined ? Promise.resolve() : Promise.reject(outcome);
     },
     wait: (ms) => {

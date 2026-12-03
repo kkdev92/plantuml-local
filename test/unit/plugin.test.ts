@@ -113,7 +113,7 @@ function makeHarness(options?: {
       return rule(
         [...above, { type: 'fence', info, content }] as never,
         above.length,
-        {} as never,
+        {},
         env,
         self as never
       );
@@ -212,7 +212,7 @@ describe('createPlantUmlPlugin', () => {
     const html = rule?.(
       [{ info: 'js', content: 'x' } as never],
       0,
-      {} as never,
+      {},
       {},
       { renderToken: () => '<pre data-fallback="renderToken"></pre>' } as never
     );

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import { findFileDiagrams, findPlantUmlBlocks } from '../../src/export/blocks';
 import { OUTPUT_BUFFER_LIMIT, OutputBuffer } from '../../src/export/buffer';
@@ -64,12 +64,12 @@ function makeDeps(
   files?: Record<string, string | Uint8Array>,
   earlier: ExportRecords = {}
 ): ExporterDeps & {
-  writeFile: ReturnType<typeof vi.fn>;
-  render: ReturnType<typeof vi.fn>;
-  confirmReplace: ReturnType<typeof vi.fn>;
+  writeFile: Mock<ExporterDeps['writeFile']>;
+  render: Mock<ExporterDeps['render']>;
+  confirmReplace: Mock<ExporterDeps['confirmReplace']>;
   toPng: ReturnType<typeof vi.fn>;
-  record: ReturnType<typeof vi.fn>;
-  staleInputs: ReturnType<typeof vi.fn>;
+  record: Mock<ExporterDeps['record']>;
+  staleInputs: Mock<ExporterDeps['staleInputs']>;
   spool: ReturnType<typeof vi.fn>;
   deleteSpool: ReturnType<typeof vi.fn>;
   deleteFolder: ReturnType<typeof vi.fn>;
@@ -94,7 +94,7 @@ function makeDeps(
   );
   const deps = {
     errorMessage: (message: string): string => message,
-    render: vi.fn((source: string) => Promise.resolve(rendered(`<svg>${source}</svg>`))),
+    render: vi.fn<ExporterDeps['render']>((source: string) => Promise.resolve(rendered(`<svg>${source}</svg>`))),
     isDark: (): boolean => false,
     resolvePalette: (_source: string, dark: boolean): Promise<boolean> => Promise.resolve(dark),
     readExisting: (path: string): Promise<Uint8Array | null> => {
@@ -104,15 +104,15 @@ function makeDeps(
     ownerOf: (path: string) => ledger.ownerOf(path),
     wroteBefore: (path: string, document: string, existing: Uint8Array): boolean => ledger.wroteBefore(path, document, existing),
     isDirty: (): boolean => false,
-    record: vi.fn((...args: Parameters<ExporterDeps['record']>): Promise<RecordResult> => ledger.record(...args)),
+    record: vi.fn<ExporterDeps['record']>((...args: Parameters<ExporterDeps['record']>): Promise<RecordResult> => ledger.record(...args)),
     rendererIdentity: (): Promise<RendererIdentity | null> => Promise.resolve(RENDERER),
     // What each drawing was drawn from is as it was, unless a test says otherwise.
-    staleInputs: vi.fn((): Promise<string | null> => Promise.resolve(null)),
+    staleInputs: vi.fn<ExporterDeps['staleInputs']>(() => Promise.resolve(null)),
     lock: <T>(path: string, task: () => Promise<T>): Promise<T> => ledger.lock(path, task),
     ledger,
     // Declines, so a question no test expected writes nothing.
-    confirmReplace: vi.fn((): Promise<'replace' | 'keep' | undefined> => Promise.resolve(undefined)),
-    writeFile: vi.fn((path: string, content: string | Uint8Array) => {
+    confirmReplace: vi.fn<ExporterDeps['confirmReplace']>(() => Promise.resolve(undefined)),
+    writeFile: vi.fn<ExporterDeps['writeFile']>((path: string, content: string | Uint8Array) => {
       disk.set(path, content);
       return Promise.resolve();
     }),
@@ -160,12 +160,12 @@ function makeDeps(
   };
   // What a test's draw and write calls share, as one export's.
   return Object.assign(deps, { buffer: new OutputBuffer(deps as ExporterDeps) }) as ExporterDeps & {
-    writeFile: ReturnType<typeof vi.fn>;
-    render: ReturnType<typeof vi.fn>;
-    confirmReplace: ReturnType<typeof vi.fn>;
+    writeFile: Mock<ExporterDeps['writeFile']>;
+    render: Mock<ExporterDeps['render']>;
+    confirmReplace: Mock<ExporterDeps['confirmReplace']>;
     toPng: ReturnType<typeof vi.fn>;
-    record: ReturnType<typeof vi.fn>;
-    staleInputs: ReturnType<typeof vi.fn>;
+    record: Mock<ExporterDeps['record']>;
+    staleInputs: Mock<ExporterDeps['staleInputs']>;
     spool: ReturnType<typeof vi.fn>;
     deleteSpool: ReturnType<typeof vi.fn>;
     deleteFolder: ReturnType<typeof vi.fn>;
@@ -316,7 +316,7 @@ describe('exportOne', () => {
     expect(result).toEqual({ name: 'orders', path: null, error: 'changed meanwhile', cause: 'file' });
     expect(deps.writeFile).toHaveBeenCalledOnce();
     const now = await deps.readExisting('/repo/docs/images/orders.svg');
-    expect(new TextDecoder().decode(now!)).toBe('<svg>changed meanwhile</svg>');
+    expect(new TextDecoder().decode(now)).toBe('<svg>changed meanwhile</svg>');
   });
 
   it('leaves a file that changed to as many bytes while the question was open', async () => {
@@ -1071,7 +1071,7 @@ describe('holding what is drawn', () => {
 
     expect(deps.spool.mock.calls.map(([path]) => path as string)).toEqual(['/repo/docs/images/two.svg', '/repo/docs/images/three.svg']);
     expect(outcome?.written.map((r) => r.name)).toEqual(['one', 'two', 'three']);
-    expect(deps.writeFile.mock.calls.map(([path, content]) => [path as string, textOf(content)])).toEqual([
+    expect(deps.writeFile.mock.calls.map(([path, content]) => [path, textOf(content)])).toEqual([
       ['/repo/docs/images/one.svg', svgOf('a')],
       ['/repo/docs/images/two.svg', svgOf('b')],
       ['/repo/docs/images/three.svg', svgOf('c')],
@@ -1374,7 +1374,7 @@ describe('exportAll', () => {
     expect(outcome?.failed).toEqual([{ name: 'one', path: null, error: 'changed meanwhile', cause: 'file' }]);
     expect(outcome?.kept).toBe(1);
     const now = await deps.readExisting('/repo/docs/images/one.svg');
-    expect(new TextDecoder().decode(now!)).toBe('edited meanwhile');
+    expect(new TextDecoder().decode(now)).toBe('edited meanwhile');
   });
 
   it('does not ask about a file that already holds its diagram', async () => {
@@ -1764,7 +1764,7 @@ describe('what a drawing was drawn from, looked at again before it is written', 
 
   it('writes the rest of an export, each drawing looked at again in its turn', async () => {
     const deps = makeDeps(drawing());
-    deps.staleInputs.mockImplementation((drawn: Drawing) => Promise.resolve(drawn.name === 'two' ? 'part.iuml changed' : null));
+    deps.staleInputs.mockImplementation((drawn) => Promise.resolve((drawn as Drawing).name === 'two' ? 'part.iuml changed' : null));
     const text = ['one', 'two', 'three'].map((name) => `\`\`\`plantuml ${name}\n!include part.iuml\n${name}\n\`\`\``).join('\n\n');
 
     const outcome = await exportMarkdown(deps, DOC, 'images', text);

@@ -12,6 +12,7 @@ const words = (lines: readonly string[]): string[] => wordsOf(protect(lines, fal
 describe('WORD_PATTERN', () => {
   it("is VS Code's default word definition", () => {
     // DEFAULT_WORD_REGEXP in src/vs/editor/common/core/wordHelper.ts (VS Code 1.143.1), as written in its comment.
+    // eslint-disable-next-line no-useless-escape -- kept as VS Code writes it: the test compares the source text.
     const vscode = /(-?\d*\.\d\w*)|([^\`\~\!\@\#\$\%\^\&\*\(\)\-\=\+\[\{\]\}\\\|\;\:\'\"\,\.\<\>\/\?\s]+)/g;
 
     expect(WORD_PATTERN.source).toBe(vscode.source);

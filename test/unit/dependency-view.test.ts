@@ -216,11 +216,17 @@ type Item = ReturnType<DependencyView['getChildren']>[number];
 const tree = (item: Item): ReturnType<DependencyView['getTreeItem']> & { iconPath?: { id: string } } =>
   view.getTreeItem(item) as ReturnType<DependencyView['getTreeItem']> & { iconPath?: { id: string } };
 
+/** A label, description or tooltip, which the view sets as plain text. */
+const shownText = (value: unknown): string => {
+  expect(typeof value).toBe('string');
+  return value as string;
+};
+
 /** The items as label · description, nested. */
 function laidOut(items: readonly Item[] = view.getChildren()): unknown[] {
   return items.map((item) => {
     const shown = tree(item);
-    const said = `${String(shown.label)}${shown.description ? ` · ${String(shown.description)}` : ''}`;
+    const said = `${shownText(shown.label)}${shown.description === undefined || shown.description === '' ? '' : ` · ${shownText(shown.description)}`}`;
     const children = view.getChildren(item);
     return children.length === 0 ? said : [said, laidOut(children)];
   });
@@ -293,7 +299,7 @@ describe('DependencyView', () => {
     const [diagram] = view.getChildren();
     const [request, missing] = view.getChildren(diagram);
     expect(tree(request as Item)).toMatchObject({ iconPath: { id: 'file' }, contextValue: 'request' });
-    expect(String(tree(missing as Item).tooltip)).toContain('Looked at: ');
+    expect(shownText(tree(missing as Item).tooltip)).toContain('Looked at: ');
     expect(tree(missing as Item).iconPath).toEqual({ id: 'question' });
     expect(view.getParent(request as Item)).toBe(diagram);
   });
@@ -316,7 +322,7 @@ describe('DependencyView', () => {
       'failed · could not draw',
       'plain · reads no files',
     ]);
-    expect(String(tree(view.getChildren()[0] as Item).tooltip)).toContain('Each block can contain only one diagram.');
+    expect(shownText(tree(view.getChildren()[0] as Item).tooltip)).toContain('Each block can contain only one diagram.');
 
     records.outdateAll();
     expect(laidOut()).toEqual(['refused · not drawn', 'waiting · drawing…', 'failed · changed since drawn', 'plain · changed since drawn']);
@@ -400,7 +406,7 @@ describe('DependencyView', () => {
     expect(said).toHaveLength(6);
     for (const { label, description, tooltip } of said) {
       const shown = description === undefined || description === '' ? [label] : [label, description];
-      expect(String(tooltip).split('\n').slice(0, shown.length)).toEqual(shown);
+      expect(shownText(tooltip).split('\n').slice(0, shown.length)).toEqual(shown);
     }
     const [diagram] = view.getChildren();
     expect(tree(view.getChildren(diagram)[1] as Item).tooltip).toBe(

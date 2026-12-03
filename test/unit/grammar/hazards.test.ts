@@ -13,11 +13,17 @@ import { stackDepths, tokenize } from './harness';
 function* patterns(rule: Rule, path: string): Generator<[string, string]> {
   for (const key of ['match', 'begin', 'end', 'while'] as const) {
     const value = rule[key];
-    if (value !== undefined) yield [`${path}.${key}`, value];
+    if (value !== undefined) {
+      yield [`${path}.${key}`, value];
+    }
   }
-  for (const [i, child] of (rule.patterns ?? []).entries()) yield* patterns(child, `${path}.patterns[${i}]`);
+  for (const [i, child] of (rule.patterns ?? []).entries()) {
+    yield* patterns(child, `${path}.patterns[${i}]`);
+  }
   for (const key of ['captures', 'beginCaptures', 'endCaptures', 'whileCaptures'] as const) {
-    for (const [n, capture] of Object.entries(rule[key] ?? {})) yield* patterns(capture, `${path}.${key}[${n}]`);
+    for (const [n, capture] of Object.entries(rule[key] ?? {})) {
+      yield* patterns(capture, `${path}.${key}[${n}]`);
+    }
   }
 }
 
@@ -42,7 +48,9 @@ function* allPatterns(): Generator<[string, string]> {
       ...grammar.patterns.map((p, i): [string, Rule] => [`patterns[${i}]`, p]),
       ...Object.entries(grammar.repository),
     ];
-    for (const [name, rule] of roots) yield* patterns(rule, `${grammar.scopeName}#${name}`);
+    for (const [name, rule] of roots) {
+      yield* patterns(rule, `${grammar.scopeName}#${name}`);
+    }
   }
 }
 
@@ -61,7 +69,9 @@ describe('grammar patterns', () => {
 
     const offenders: string[] = [];
     for (const [where, source] of allPatterns()) {
-      if (opensWithLineScan(source)) offenders.push(`${where}: ${source.slice(0, 80)}`);
+      if (opensWithLineScan(source)) {
+        offenders.push(`${where}: ${source.slice(0, 80)}`);
+      }
     }
     expect(offenders).toEqual([]);
   });
@@ -76,7 +86,9 @@ describe('grammar patterns', () => {
     for (const [where, source] of allPatterns()) {
       for (const m of source.matchAll(/\(\?<[=!]/g)) {
         const inner = group(source, m.index).slice(4, -1).replace(/\\./g, 'x').replace(/\[[^\]]*\]/g, 'x');
-        if (/[*+]|\{\d+,\}/.test(inner)) offenders.push(`${where}: ${group(source, m.index)}`);
+        if (/[*+]|\{\d+,\}/.test(inner)) {
+          offenders.push(`${where}: ${group(source, m.index)}`);
+        }
       }
     }
     expect(offenders).toEqual([]);
@@ -99,7 +111,9 @@ describe('grammar patterns', () => {
         repository: {},
       };
       const depths = await stackDepths(box, lines);
-      if (depths.slice(0, -1).some((depth) => depth < 2)) offenders.push(`${where}: ${match.slice(0, 80)}`);
+      if (depths.slice(0, -1).some((depth) => depth < 2)) {
+        offenders.push(`${where}: ${match.slice(0, 80)}`);
+      }
     }
     expect(offenders).toEqual([]);
   });
@@ -108,12 +122,20 @@ describe('grammar patterns', () => {
 /** Every `match` rule outside captures, which are tokenized on their own. */
 function* matchRules(): Generator<[string, string]> {
   function* walk(rule: Rule, path: string): Generator<[string, string]> {
-    if (rule.match !== undefined) yield [path, rule.match];
-    for (const [i, child] of (rule.patterns ?? []).entries()) yield* walk(child, `${path}.patterns[${i}]`);
+    if (rule.match !== undefined) {
+      yield [path, rule.match];
+    }
+    for (const [i, child] of (rule.patterns ?? []).entries()) {
+      yield* walk(child, `${path}.patterns[${i}]`);
+    }
   }
   for (const { grammar } of grammars) {
-    for (const [i, rule] of grammar.patterns.entries()) yield* walk(rule, `${grammar.scopeName}#patterns[${i}]`);
-    for (const [name, rule] of Object.entries(grammar.repository)) yield* walk(rule, `${grammar.scopeName}#${name}`);
+    for (const [i, rule] of grammar.patterns.entries()) {
+      yield* walk(rule, `${grammar.scopeName}#patterns[${i}]`);
+    }
+    for (const [name, rule] of Object.entries(grammar.repository)) {
+      yield* walk(rule, `${grammar.scopeName}#${name}`);
+    }
   }
 }
 

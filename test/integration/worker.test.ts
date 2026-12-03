@@ -321,6 +321,7 @@ describe('render worker (dist)', () => {
     expect(svg).toContain('LNK(\ufffd)');
     expect(svg).toContain('NON[\ufffd]');
     expect(svg).toContain('NUL[\ufffd]');
+    // eslint-disable-next-line no-control-regex -- the control characters are what it looks for.
     expect(svg).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/u);
   });
 
@@ -965,9 +966,13 @@ describe('diagram templates (dist)', () => {
         expect(recognizeEngineError(svg)).toBeNull();
         if (kind.startsWith('c4-') || kind === 'azure-functions-storage') {
           const text = [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map(match => match[1]).join('');
-          for (const name of names) expect(text).toContain(name);
+          for (const name of names) {
+            expect(text).toContain(name);
+          }
           expect(text).toContain(kind === 'azure-functions-storage' ? 'stores images' : 'Places orders');
-          if (kind === 'azure-functions-storage') expect(svg).toContain('data:image/png;base64,');
+          if (kind === 'azure-functions-storage') {
+            expect(svg).toContain('data:image/png;base64,');
+          }
         }
         expect(names.some((name) => svg.includes(name)), `${source}\n${svg.slice(0, 400)}`).toBe(true);
       }

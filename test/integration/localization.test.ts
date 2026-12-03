@@ -21,7 +21,9 @@ let md: MarkdownIt;
 
 beforeAll(async () => {
   stub.l10n.t = (message, ...args) => {
-    if (translations[message] === undefined) untranslated.add(message);
+    if (translations[message] === undefined) {
+      untranslated.add(message);
+    }
     return (translations[message] ?? message).replace(/\{(\d+)\}/g, (placeholder, index: string) =>
       args[Number(index)] === undefined ? placeholder : String(args[Number(index)])
     );
@@ -38,7 +40,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await extension.deactivate();
-  for (const subscription of context.subscriptions) subscription.dispose();
+  for (const subscription of context.subscriptions) {
+    subscription.dispose();
+  }
   restore();
 });
 

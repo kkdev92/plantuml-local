@@ -1006,10 +1006,12 @@ export function createVscodeStub(): VscodeStub {
   /** The resource and the language a configuration scope stands for. */
   const scopeOf = (scope: unknown): { resource?: string; language?: string } => {
     if (typeof scope === 'object' && scope !== null && 'languageId' in scope) {
-      const { uri, languageId } = scope as { uri?: unknown; languageId: string };
+      const { uri, languageId } = scope as { uri?: { toString(): string }; languageId: string };
       return { resource: uri === undefined ? undefined : String(uri), language: languageId };
     }
-    return { resource: scope === undefined ? undefined : String(scope) };
+    // A URI otherwise, which says itself as a string.
+    const uri = scope as { toString(): string } | null | undefined;
+    return { resource: uri === undefined ? undefined : String(uri) };
   };
   const configurationListeners: ((event: unknown) => void)[] = [];
   const fileWrites: string[] = [];
@@ -1439,10 +1441,14 @@ export function createVscodeStub(): VscodeStub {
           return;
         }
         panel.disposed = true;
-        for (const listener of [...disposed]) listener();
+        for (const listener of [...disposed]) {
+          listener();
+        }
       },
       receive: (message) => {
-        for (const listener of [...received]) listener(message);
+        for (const listener of [...received]) {
+          listener(message);
+        }
       },
     };
     webviewPanels.push(panel);
@@ -1744,15 +1750,21 @@ export function createVscodeStub(): VscodeStub {
             setTimeout(() => {
               const chosen = pick.items.find((item) => item.label === hooks.quickPickReply);
               if (chosen === undefined) {
-                for (const listener of hide) listener();
+                for (const listener of hide) {
+                  listener();
+                }
                 return;
               }
               pick.selectedItems = [chosen];
-              for (const listener of accept) listener();
+              for (const listener of accept) {
+                listener();
+              }
             }, 0);
           },
           hide: () => {
-            for (const listener of hide) listener();
+            for (const listener of hide) {
+              listener();
+            }
           },
           dispose: () => undefined,
         };
@@ -1794,15 +1806,21 @@ export function createVscodeStub(): VscodeStub {
             // Answer asynchronously, as the real widget does.
             setTimeout(() => {
               if (hooks.inputBoxReply === null) {
-                for (const listener of hide) listener();
+                for (const listener of hide) {
+                  listener();
+                }
                 return;
               }
               box.value = hooks.inputBoxReply;
-              for (const listener of accept) listener();
+              for (const listener of accept) {
+                listener();
+              }
             }, 0);
           },
           hide: () => {
-            for (const listener of hide) listener();
+            for (const listener of hide) {
+              listener();
+            }
           },
           dispose: () => undefined,
         };
