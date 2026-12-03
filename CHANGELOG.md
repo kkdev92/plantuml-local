@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-04
+
 ### Changed
 
 - ws, which happy-dom brings into the render worker, 8.21.3 → 8.23.1.
@@ -1477,7 +1479,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/kkdev92/plantuml-local/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/kkdev92/plantuml-local/compare/v0.23.0...v1.0.0
 [0.23.0]: https://github.com/kkdev92/plantuml-local/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/kkdev92/plantuml-local/compare/v0.21.0...v0.22.0
