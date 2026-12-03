@@ -92,6 +92,7 @@ src/
                      above
 media/               the pages of the .puml preview and of the PNG panel, and the
                      Markdown preview's stylesheet
+types/               what VS Code gives those pages, for their type check
 l10n/                Japanese strings of the extension; the manifest's are in
                      package.nls.ja.json
 scripts/
@@ -132,7 +133,7 @@ Two architectural constraints worth knowing before you change things:
 
 ```bash
 npm run lint          # eslint (type-checked rules)
-npm run typecheck     # tsc --noEmit, for the source and for the tests
+npm run typecheck     # tsc --noEmit, for the source, the tests, the scripts and the pages
 npm run test:unit     # fast, no build required
 npm test              # bundle + unit + integration (renders real diagrams)
 npm run package       # build the VSIX

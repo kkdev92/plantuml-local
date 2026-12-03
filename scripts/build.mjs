@@ -149,7 +149,7 @@ function readIfPresent(path) {
   try {
     return readFileSync(path);
   } catch (error) {
-    if (error?.code === 'ENOENT') {
+    if (/** @type {NodeJS.ErrnoException} */ (error)?.code === 'ENOENT') {
       return null;
     }
     throw error;
@@ -372,6 +372,7 @@ copyEngine();
 copyStdlib();
 await auditShipped();
 
+/** @type {import('esbuild').BuildOptions[]} */
 const builds = [
   { ...shared, entryPoints: [join(root, 'src/extension.ts')], outfile: join(outDir, 'extension.js') },
   { ...shared, entryPoints: [join(root, 'src/worker/index.ts')], outfile: join(outDir, 'worker.js') },

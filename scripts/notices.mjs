@@ -32,7 +32,7 @@ export function noticeRows(markdown) {
   for (const line of markdown.split(/\r?\n/)) {
     const cells = /^\|(.*)\|$/.exec(line.trim())?.[1].split('|').map((cell) => cell.trim());
     const name = cells === undefined ? undefined : /^\[`?([^\]`]+)`?\]\(/.exec(cells[0])?.[1];
-    if (name !== undefined && cells.length > 1) {
+    if (cells !== undefined && name !== undefined && cells.length > 1) {
       rows.push({ name, versions: cells[1].split(',').map((version) => version.trim()) });
     }
   }
