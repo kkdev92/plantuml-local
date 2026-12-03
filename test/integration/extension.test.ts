@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createContextStub, type ContextStub } from './helpers/context-stub';
 import {
   createVscodeStub,
+  fsPathOf,
   type CancellationTokenStub,
   type CodeActionStub,
   type CodeLensStub,
@@ -473,7 +474,9 @@ function makeEditor(
         toString: () => path,
         scheme: path.slice(0, path.indexOf(':')),
         path: path.replace(/^[a-z][\w+.-]*:(\/\/[^/]*)?/i, ''),
-        fsPath: path.replace(/^[a-z][\w+.-]*:\/\//i, ''),
+        // As the stub gives it for the same URI: an open document and a file
+        // found on disk are then the same file.
+        fsPath: fsPathOf(path),
       },
       getText: () => current,
       lineAt: (at: number) => {
@@ -1021,6 +1024,49 @@ describe('export (dist)', () => {
       } finally {
         vscodeStub._test.setActiveEditor(undefined);
         vscodeStub._test.closeDocument(editor.document);
+      }
+    });
+
+    it('puts an error in an included file on the line of the diagram that includes it, through another file too', async () => {
+      // The stub's folder, /c, is on no disk: this one is, so that its includes are read.
+      const root = await realpath(await mkdtemp(join(tmpdir(), 'plantuml-local-diag-')));
+      const folderOf = vscodeStub.workspace.getWorkspaceFolder;
+      const folder = { uri: { ...vscodeStub.Uri.file(root), fsPath: root }, name: 'ws', index: 0 };
+      const under = `${vscodeStub.Uri.file(root).toString()}/`;
+      vscodeStub.workspace.getWorkspaceFolder = (uri) => (uri.toString().startsWith(under) ? folder : folderOf(uri));
+      await mkdir(join(root, 'parts'));
+      await writeFile(join(root, 'parts', 'faulty.puml'), 'Carol -> Dave\nthis is ~~ not valid\n');
+      await writeFile(join(root, 'parts', 'through.puml'), 'Eve -> Frank\n!include ./faulty.puml\n');
+      const text = [
+        '```plantuml',
+        '@startuml',
+        'Alice -> Bob',
+        '!include parts/faulty.puml',
+        '@enduml',
+        '```',
+        '',
+        '```plantuml',
+        '@startuml',
+        'Alice -> Bob',
+        'Bob -> Carol',
+        '!include parts/through.puml',
+        '@enduml',
+        '```',
+      ].join('\n');
+      const uri = vscodeStub.Uri.file(join(root, 'doc.md')).toString();
+      const made = makeEditor(uri, text, 0).document;
+      const document = { ...made, uri: { ...made.uri, fsPath: join(root, 'doc.md') } };
+      vscodeStub._test.openDocument(document);
+      try {
+        const found = await problemsOf(uri, (items) => items.length >= 2);
+        expect(found.map((p) => [p.line, p.code, p.message])).toEqual([
+          [3, 'PLLOCAL-SYN001', expect.stringContaining('(parts/faulty.puml, line 2)')],
+          [11, 'PLLOCAL-SYN001', expect.stringContaining('(./faulty.puml, line 2)')],
+        ]);
+      } finally {
+        vscodeStub._test.closeDocument(document);
+        vscodeStub.workspace.getWorkspaceFolder = folderOf;
+        await rm(root, { recursive: true, force: true });
       }
     });
   });

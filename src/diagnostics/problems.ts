@@ -23,6 +23,7 @@ import { notationLabel, unsupportedNotations } from '../core/notation';
 import { diagramShape } from '../core/shape';
 import type { PlantUmlBlock } from '../export/blocks';
 import { withIncludeReason } from '../includes/describe';
+import { includeLineOf, type IncludeAsk } from '../includes/directives';
 import { GRAPHVIZ_CRASHED, recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';
 
 /**
@@ -93,7 +94,9 @@ export interface SourceCheck {
  * What rendering produced: the engine's SVG, with why each failed local
  * include failed, or the error it threw.
  */
-export type RenderOutcome = { svg: string; failedIncludes?: ReadonlyMap<string, string> } | { error: string };
+export type RenderOutcome =
+  | { svg: string; failedIncludes?: ReadonlyMap<string, string>; requests?: readonly IncludeAsk[] }
+  | { error: string };
 
 export function checkSource(block: PlantUmlBlock, labels: ProblemLabels): SourceCheck {
   const at = (index: number): number => block.sourceLine + index;
@@ -176,7 +179,15 @@ export function renderProblems(
   // the ones added for it, which are nowhere in the document.
   const lines = splitLines(block.source);
   const located = failure.line !== null && failure.line <= lines.length ? failure.line : null;
-  const line = located === null ? check.startLine : block.sourceLine + located - 1;
+  // An error in a file the diagram includes is shown where the diagram
+  // includes it, like an include that could not be read.
+  const including = failure.origin === undefined ? null : includeLineOf(block.source, failure.origin, outcome.requests);
+  let line = check.startLine;
+  if (located !== null) {
+    line = block.sourceLine + located - 1;
+  } else if (including !== null) {
+    line = block.sourceLine + including;
+  }
   const { code, message } = classify(failure.message, labels, outcome.failedIncludes);
   return [{ line, severity: 'error', code, message: labels.errorMessage(message) }];
 }

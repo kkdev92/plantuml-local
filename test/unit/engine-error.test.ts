@@ -52,7 +52,20 @@ describe('recognizeEngineError', () => {
       expect(recognizeEngineError(inLibrary)).toEqual({
         message: 'Syntax Error? (Assumed diagram type: sequence) (<mylib/broken>, line 1)',
         line: null,
+        origin: '<mylib/broken>',
       });
+    });
+
+    it('names the file when the error is in one the source includes, as the line that includes it wrote it', () => {
+      // `!include parts/broken.puml`, whose third line is wrong.
+      const inFile = fixture('syntax-error').replace('[From textarea (line 3) ]', '[From parts/broken.puml (line 3) ]');
+
+      expect(recognizeEngineError(inFile)).toEqual({
+        message: 'Syntax Error? (Assumed diagram type: sequence) (parts/broken.puml, line 3)',
+        line: null,
+        origin: 'parts/broken.puml',
+      });
+      expect(recognizeEngineError(fixture('syntax-error'))).not.toHaveProperty('origin');
     });
   });
 

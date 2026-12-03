@@ -960,9 +960,19 @@ function makeUri(full: string): UriStub {
   return {
     scheme: full.split(':')[0] ?? '',
     path: full.replace(/^[a-z][\w+.-]*:(\/\/[^/]*)?/i, ''),
-    fsPath: full.replace(/^[a-z][\w+.-]*:\/\//i, ''),
+    fsPath: fsPathOf(full),
     toString: () => full,
   };
+}
+
+/**
+ * The path on disk of a `file:///a/b.md` style URI. On Windows a file on a
+ * drive is a path of that drive, as VS Code gives it, so that a document in
+ * a folder on disk is read from where it is.
+ */
+export function fsPathOf(full: string): string {
+  const path = full.replace(/^[a-z][\w+.-]*:\/\//i, '');
+  return process.platform === 'win32' && /^\/[a-z]:\//i.test(path) ? path.slice(1).replace(/\//g, '\\') : path;
 }
 
 function joinUri(base: { toString(): string }, parts: string[]): UriStub {

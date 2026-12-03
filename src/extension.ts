@@ -4854,8 +4854,8 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
       ): Promise<{ outcome: RenderOutcome; read: readonly string[] }> => {
         try {
           const dark = await palettes.resolve(source, isDark(settings.read().values[CONFIG.THEME]));
-          const { svg, failedIncludes, dependencies: read } = await draw(source, dark, document.toString());
-          return { outcome: { svg, failedIncludes }, read };
+          const { svg, failedIncludes, dependencies: read, log } = await draw(source, dark, document.toString());
+          return { outcome: { svg, failedIncludes, requests: log?.requests ?? [] }, read };
         } catch (error: unknown) {
           return { outcome: { error: error instanceof Error ? error.message : String(error) }, read: [] };
         }

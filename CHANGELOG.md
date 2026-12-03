@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stopped the diagram with `Fatal parsing error`: the name was looked up
   among what the library's files inherit as an object. It now gets the same
   `cannot include <azure/constructor>` as any file the library does not have.
+- **A syntax error in a file a diagram includes is shown on the line that
+  includes it.** The Problems panel put it on the diagram's first line,
+  while an include that could not be read was marked on its own line. It is
+  now on the `!include`, `!includesub` or `!theme … from` line that brought
+  the file in, also when the file was included by another included file. The
+  message names the file and its line, as before. The problem stays on the
+  first line when no line of the diagram names the file as written
+  (`!include $file`), or when the file included is a whole diagram.
 
 ## [1.0.0] - 2026-12-03
 
