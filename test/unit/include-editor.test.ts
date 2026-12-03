@@ -228,7 +228,7 @@ describe('includeCompletions', () => {
       | vscode.CompletionItem[]
       | undefined;
     return items?.map((item) => {
-      const label = item.label as string | vscode.CompletionItemLabel;
+      const label = item.label;
       const range = item.range as { inserting: vscode.Range; replacing: vscode.Range };
       return {
         label: typeof label === 'string' ? label : label.label,

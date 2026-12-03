@@ -181,7 +181,9 @@ export async function checkScopes(
   }
   const scopesAt = (position: number): Token | undefined => {
     let line = offsets.length - 1;
-    while (line > 0 && (offsets[line] ?? 0) > position) line--;
+    while (line > 0 && (offsets[line] ?? 0) > position) {
+      line--;
+    }
     const column = position - (offsets[line] ?? 0);
     return tokens.find((t) => t.line === line && t.start <= column && column < t.end);
   };
@@ -199,7 +201,9 @@ export async function checkScopes(
       const negate = spec.startsWith('!');
       const wanted = negate ? spec.slice(1) : spec;
       for (let i = at; i < at + text.length; i++) {
-        if (/\s/.test(source.charAt(i))) continue;
+        if (/\s/.test(source.charAt(i))) {
+          continue;
+        }
         const token = scopesAt(i);
         const scopes = token?.scopes ?? [];
         if (hasScope(scopes, wanted) === negate) {

@@ -55,7 +55,9 @@ describe('grammar checklist', () => {
       allCases.flatMap((c) => [...c.source.matchAll(/^\s*[@\\]start(\w+)/gm)].map((m) => (m[1] ?? '').toLowerCase()))
     );
     for (const d of checklist.directives) {
-      if (d.supported) expect(used.has(d.name), `@start${d.name}`).toBe(true);
+      if (d.supported) {
+        expect(used.has(d.name), `@start${d.name}`).toBe(true);
+      }
     }
   });
 

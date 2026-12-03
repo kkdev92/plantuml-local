@@ -4,7 +4,9 @@ import { caseGroups } from './cases';
 import { checkScopes, describe, tokenize } from './harness';
 
 for (const [file, cases] of Object.entries(caseGroups)) {
-  if (cases.length === 0) continue;
+  if (cases.length === 0) {
+    continue;
+  }
   group(`grammar: ${file}`, () => {
     for (const c of cases) {
       it(c.name, async () => {

@@ -317,7 +317,9 @@ describe('minimap geometry', () => {
 
   it('ignores padding-only overflow, narrow stages, disjoint rectangles and invalid dimensions', () => {
     expect(viewerZoom.minimap({ width: 401, height: 300 }, 1, at, sight)).toBeNull();
-    for (const width of [0, -1, NaN, Infinity]) expect(viewerZoom.minimap({ width, height: 500 }, 1, at, sight)).toBeNull();
+    for (const width of [0, -1, NaN, Infinity]) {
+      expect(viewerZoom.minimap({ width, height: 500 }, 1, at, sight)).toBeNull();
+    }
     for (const changed of [{ width: 239 }, { height: 179 }, { left: 1200 }, { top: NaN }]) {
       expect(viewerZoom.minimap({ width: 1000, height: 500 }, 1, at, { ...sight, ...changed })).toBeNull();
     }

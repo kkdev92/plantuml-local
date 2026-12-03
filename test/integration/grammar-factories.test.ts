@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { PlantUmlEngine } from '../../src/core/types';
 import type * as EngineModule from '../../src/worker/engine';
@@ -98,10 +98,10 @@ afterAll(() => {
 
 async function engineLog(source: string): Promise<string[]> {
   const log: string[] = [];
-  const original = console.log;
-  console.log = (...args: unknown[]): void => {
+  // The engine reports on the console.
+  const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]): void => {
     log.push(args.map(String).join(' '));
-  };
+  });
   try {
     await new Promise<void>((resolve) => {
       engine.renderToString(
@@ -112,7 +112,7 @@ async function engineLog(source: string): Promise<string[]> {
       );
     });
   } finally {
-    console.log = original;
+    spy.mockRestore();
   }
   return log;
 }
@@ -166,13 +166,17 @@ describe('grammar cases are read by the factory their commands belong to', () =>
 
   for (const [file, cases] of Object.entries(caseGroups)) {
     for (const c of cases) {
-      if (c.render !== undefined && c.render !== 'ok') continue;
+      if (c.render !== undefined && c.render !== 'ok') {
+        continue;
+      }
       it(`${file}: ${c.name}`, async () => {
         const { tried, logged, accepted, order } = await read(c.source);
 
         // The table still matches the engine wherever the engine names a factory.
         for (const [i, name] of logged.entries()) {
-          if (name !== undefined) expect(order[i], `factory ${i + 1} of ${order.join(', ')}`).toBe(name);
+          if (name !== undefined) {
+            expect(order[i], `factory ${i + 1} of ${order.join(', ')}`).toBe(name);
+          }
         }
         expect(accepted, `no factory accepted it; tried ${tried.join(', ')}`).toBeGreaterThanOrEqual(0);
 

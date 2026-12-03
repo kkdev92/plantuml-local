@@ -344,9 +344,9 @@ describe('SNIPPETS', () => {
       expect(Math.min(...stops), label).toBe(1);
       expect(new Set(stops).size, label).toBe(Math.max(...stops));
       for (const [, text = ''] of body.matchAll(/\$\{\d+[:|]([^}]*)\}/g)) {
-        expect(text, label).not.toMatch(/[$\{]/);
+        expect(text, label).not.toMatch(/[${]/);
       }
-      expect(expandSnippet(body), label).not.toMatch(/[$\{}]/);
+      expect(expandSnippet(body), label).not.toMatch(/[${}]/);
     }
   });
 });

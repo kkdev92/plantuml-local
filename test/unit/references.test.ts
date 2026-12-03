@@ -145,7 +145,7 @@ describe('planReferenceEdits', () => {
           stack.push(token.type);
         } else if (token.type === 'blockquote_close' || token.type === 'list_item_close') {
           stack.pop();
-        } else if (token.children?.some((child) => child.type === 'image' && child.attrGet('src')?.includes(`${name}.svg`))) {
+        } else if ((token.children ?? []).some((child) => child.type === 'image' && (child.attrGet('src') ?? '').includes(`${name}.svg`))) {
           return [...stack];
         }
       }

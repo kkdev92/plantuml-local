@@ -316,6 +316,8 @@ describe('isInputManifest', () => {
   });
 
   it('refuses one with a field more or less, or of another shape, anywhere in it', () => {
+    /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access --
+       a manifest read back as JSON, changed at any depth into a shape the check refuses. */
     const variants: ((manifest: Record<string, any>) => void)[] = [
       (manifest) => (manifest['extra'] = 1),
       (manifest) => delete manifest['replay'],
@@ -342,6 +344,7 @@ describe('isInputManifest', () => {
       change(manifest);
       expect(isInputManifest(manifest, KEY), `variant ${String(index)}`).toBe(false);
     }
+    /* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access */
     for (const value of [null, [], 'manifest', 1]) {
       expect(isInputManifest(value, KEY)).toBe(false);
     }

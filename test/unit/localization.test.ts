@@ -22,8 +22,12 @@ const ja: MessageLocalizer = { t: (message, ...args) => format(japanese[message]
 function sourceMessages(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = join(folder, entry.name);
-    if (entry.isDirectory()) return sourceMessages(path);
-    if (!entry.name.endsWith('.ts')) return [];
+    if (entry.isDirectory()) {
+      return sourceMessages(path);
+    }
+    if (!entry.name.endsWith('.ts')) {
+      return [];
+    }
     const found: string[] = [];
     const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
@@ -81,11 +85,13 @@ describe('localisation coverage', () => {
 
   it('provides naming examples that can be copied without including sentence punctuation', () => {
     for (const [message, translated] of Object.entries(japanese)) {
-      if (!message.startsWith('Unnamed ')) continue;
+      if (!message.startsWith('Unnamed ')) {
+        continue;
+      }
       for (const text of [message, translated]) {
         const example = /["「]([^"」]+)["」]/.exec(text)?.[1];
         expect(example, text).toBeDefined();
-        const diagrams = example?.startsWith('```')
+        const diagrams = example?.startsWith('```') === true
           ? findPlantUmlBlocks(`${example}\n@startuml\nA -> B\n@enduml\n\`\`\``)
           : findFileDiagrams(`${example}\nA -> B\n@enduml`, 'example');
         const name = diagrams[0]?.name ?? '';

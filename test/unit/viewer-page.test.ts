@@ -101,7 +101,7 @@ function openPage(): Page {
   script.textContent = `${read('zoom.js')}\n${read('viewer.js')}`;
   document.body.append(script);
   expect(window.happyDOM.virtualConsolePrinter.readAsString()).toBe('');
-  const tools = Array.from(document.querySelectorAll('#tools button')) as HTMLElement[];
+  const tools = Array.from(document.querySelectorAll<HTMLElement>('#tools button'));
   const image = byId('diagram') as HTMLImageElement;
   return {
     window,

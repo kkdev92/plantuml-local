@@ -23,7 +23,9 @@ const LABELS: ProblemLabels = {
 /** The only block of a document whose block starts on line 2 (after a title and a blank line). */
 function blockOf(...source: string[]): PlantUmlBlock {
   const [block] = findPlantUmlBlocks(['# Doc', '', '```plantuml', ...source, '```'].join('\n'));
-  if (block === undefined) throw new Error('no block');
+  if (block === undefined) {
+    throw new Error('no block');
+  }
   return block;
 }
 

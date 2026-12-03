@@ -266,9 +266,14 @@ describe('export (dist worker)', () => {
     const renderOwn = (source: string): Promise<string> =>
       new Promise((res, rej) => {
         own.on('message', (message: RenderResponseMessage) => {
-          if (message.id !== 1) return;
-          if (message.error !== undefined) rej(new Error(message.error));
-          else res(message.svg ?? '');
+          if (message.id !== 1) {
+            return;
+          }
+          if (message.error !== undefined) {
+            rej(new Error(message.error));
+          } else {
+            res(message.svg ?? '');
+          }
         });
         own.postMessage({ id: 1, source, dark: false });
       });

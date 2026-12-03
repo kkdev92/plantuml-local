@@ -300,7 +300,9 @@ describe('sanitizeSvg', () => {
       ];
       const out = sanitizeSvg(window, WRAP(kept.map((attribute) => `<g ${attribute}><text x="1" y="1">kept</text></g>`).join('')));
 
-      for (const attribute of kept) expect(out).toContain(attribute);
+      for (const attribute of kept) {
+        expect(out).toContain(attribute);
+      }
     });
   });
 

@@ -32,8 +32,12 @@ export interface GrammarCase {
  */
 export function uml(strings: TemplateStringsArray, ...values: unknown[]): string {
   const lines = String.raw({ raw: strings.raw }, ...values).split('\n');
-  while (lines[0]?.trim() === '') lines.shift();
-  while (lines.at(-1)?.trim() === '') lines.pop();
+  while (lines[0]?.trim() === '') {
+    lines.shift();
+  }
+  while (lines.at(-1)?.trim() === '') {
+    lines.pop();
+  }
   const indent = Math.min(...lines.filter((l) => l.trim() !== '').map((l) => /^ */.exec(l)?.[0].length ?? 0));
   return lines.map((l) => l.slice(indent)).join('\n');
 }
