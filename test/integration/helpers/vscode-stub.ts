@@ -814,8 +814,9 @@ export interface VscodeStub {
     /**
      * What `extensions.getExtension` tells of VS Code's Markdown extension:
      * started (the default), not started, or not in this extension host.
+     * Disabled, it is not in any, and its commands are not there to run.
      */
-    setMarkdownExtension(state: 'active' | 'inactive' | 'absent'): void;
+    setMarkdownExtension(state: 'active' | 'inactive' | 'absent' | 'disabled'): void;
     /** Latest values passed to the `setContext` command, by key. */
     contextKeys: Map<string, unknown>;
     /** Files written through `workspace.fs`, uri string → UTF-8 content. */
@@ -990,7 +991,7 @@ export function createVscodeStub(): VscodeStub {
   const commandCalls: { id: string; args: unknown[] }[] = [];
   const registeredCommands = new Map<string, (...args: unknown[]) => unknown>();
   const themeListeners: (() => void)[] = [];
-  let markdownExtension: 'active' | 'inactive' | 'absent' = 'active';
+  let markdownExtension: 'active' | 'inactive' | 'absent' | 'disabled' = 'active';
   const editorListeners: ((editor: TextEditorStub | undefined) => void)[] = [];
   const selectionListeners: ((event: { textEditor: TextEditorStub }) => void)[] = [];
   const contextKeys = new Map<string, unknown>();
@@ -1994,12 +1995,16 @@ export function createVscodeStub(): VscodeStub {
         if (id === 'setContext') {
           contextKeys.set(String(args[0]), args[1]);
         }
+        if (id.startsWith('markdown.') && markdownExtension === 'disabled') {
+          // As VS Code answers for a command that nothing has registered.
+          throw new Error(`command '${id}' not found`);
+        }
         return undefined;
       },
     },
     extensions: {
       getExtension: (id) =>
-        id === 'vscode.markdown-language-features' && markdownExtension !== 'absent'
+        id === 'vscode.markdown-language-features' && markdownExtension !== 'absent' && markdownExtension !== 'disabled'
           ? { id, isActive: markdownExtension === 'active' }
           : undefined,
     },
