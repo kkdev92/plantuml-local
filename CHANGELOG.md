@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- ws, which happy-dom brings into the render worker, 8.21.3 → 8.23.1.
+  8.23.0 fixes a memory exhaustion that a peer can cause by flooding a
+  WebSocket connection with pings
+  ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)),
+  which needs an open connection; the render worker opens none, so it was
+  not exposed.
+
 ### Fixed
 
 - **Editing a document with many diagrams no longer draws all of them again
