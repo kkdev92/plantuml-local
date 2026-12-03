@@ -18,7 +18,7 @@ are reproduced below; the full licence texts are in
 | [happy-dom](https://github.com/capricorn86/happy-dom) | 21.0.4 | MIT | [happy-dom-LICENSE.txt](third-party/happy-dom-LICENSE.txt) |
 | [entities](https://github.com/fb55/entities) | 4.5.0, 7.0.1 | BSD-2-Clause | [entities-LICENSE.txt](third-party/entities-LICENSE.txt) |
 | [whatwg-mimetype](https://github.com/jsdom/whatwg-mimetype) | 3.0.0 | MIT | [whatwg-mimetype-LICENSE.txt](third-party/whatwg-mimetype-LICENSE.txt) |
-| [ws](https://github.com/websockets/ws) | 8.21.3 | MIT | [ws-LICENSE.txt](third-party/ws-LICENSE.txt) |
+| [ws](https://github.com/websockets/ws) | 8.23.1 | MIT | [ws-LICENSE.txt](third-party/ws-LICENSE.txt) |
 | [buffer-image-size](https://github.com/netroy/buffer-image-size) | 0.6.4 | MIT | [buffer-image-size-LICENSE.txt](third-party/buffer-image-size-LICENSE.txt) |
 | [`@kkdev92/vscode-ext-kit`](https://github.com/kkdev92/vscode-ext-kit) | 7.1.0 | MIT | [vscode-ext-kit-LICENSE.txt](third-party/vscode-ext-kit-LICENSE.txt) |
 | [markdown-it](https://github.com/markdown-it/markdown-it) | 14.3.3 | MIT | [markdown-it-LICENSE.txt](third-party/markdown-it-LICENSE.txt) |
