@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RendererClient } from '../../src/render/client';
 import { recognizeEngineError } from '../../src/render/engine-error';
 import { drawReadable, ThemePalettes } from '../../src/render/palette';
-import { includeDirectives, includePathOf } from '../../src/includes/directives';
+import { includeDirectives, includeLineOf, includePathOf } from '../../src/includes/directives';
 import { IncludeSession, type IncludeAccess } from '../../src/includes/session';
 import { withIncludeReason } from '../../src/includes/describe';
 
@@ -88,6 +88,40 @@ describe('local includes through the built worker', () => {
     expect(session.failures).toEqual([{ path: 'absent.puml', reason: { kind: 'missing', searched: true } }]);
     const explained = withIncludeReason(failure?.message ?? '', new Map([['absent.puml', 'File not found.']]));
     expect(explained).toMatch(/^cannot include absent\.puml: File not found\. \(.+broken\.puml, line 1\)$/);
+  });
+
+  describe('an error in an included file', () => {
+    const WRONG = 'this is ~~ not valid';
+
+    beforeAll(async () => {
+      const docs = join(root, 'docs');
+      await mkdir(join(docs, 'themes'), { recursive: true });
+      await writeFile(join(docs, 'faulty.puml'), `Alice -> Bob\n${WRONG}\n`);
+      await writeFile(join(docs, 'parts', 'faulty.puml'), `Carol -> Dave\n\n${WRONG}\n`);
+      await writeFile(join(docs, 'parts', 'through.puml'), 'Eve -> Frank\n!include ./faulty.puml\n');
+      await writeFile(join(docs, 'sections.puml'), `@startuml\n!startsub PART\nA -> B\n${WRONG}\n!endsub\n@enduml\n`);
+      await writeFile(join(docs, 'themes', 'puml-theme-faulty.puml'), `skinparam backgroundColor #EEE\n${WRONG}\n`);
+    });
+
+    // The engine names the file as the line that includes it wrote it; a
+    // change to that, in an engine update, shows here.
+    it.each([
+      ['a file', ['Zed -> Yan', '!include faulty.puml'], 'faulty.puml', 2],
+      ['a file in a folder', ['!include parts/faulty.puml'], 'parts/faulty.puml', 1],
+      ['a file included by an included file', ['Zed -> Yan', '!include parts/through.puml'], './faulty.puml', 2],
+      ['a section of a file', ['!includesub sections.puml!PART'], 'sections.puml!PART', 1],
+      ['a theme of a folder', ['!theme faulty from themes'], 'faulty from themes', 1],
+      ['a file named through a variable', ['!$file = "faulty.puml"', '!include $file'], 'faulty.puml', null],
+    ])('is blamed on %s by the name its include wrote, which tells the line of the diagram', async (_what, lines, origin, line) => {
+      const { svg, session } = await draw(...lines);
+      expect(recognizeEngineError(svg)).toMatchObject({ line: null, origin });
+      const asked = session.requests.map(({ path, from, answer }) => ({
+        path,
+        from,
+        ...('delivered' in answer ? { id: answer.delivered } : {}),
+      }));
+      expect(includeLineOf(['@startuml', ...lines, '@enduml'].join('\n'), origin, asked)).toBe(line);
+    });
   });
 
   it('takes a path from a variable, and a bare name from a search folder', async () => {

@@ -24,10 +24,15 @@ export interface EngineError {
   message: string;
   /**
    * The line of the rendered source the engine blames, counting from 1.
-   * Null when it names none, or names a line of an included library
+   * Null when it names none, or names a line of a file the source includes
    * rather than of the source itself (the message then says which).
    */
   line: number | null;
+  /**
+   * The file the engine blames a line of instead, as the line that includes
+   * it wrote it: `parts/common.puml`, `<C4/C4_Context>`.
+   */
+  origin?: string;
 }
 
 interface TextElement {
@@ -89,11 +94,12 @@ function locatedError(texts: readonly TextElement[]): EngineError | null {
   const message = (red ?? texts.at(-1) ?? location).content.trim();
   const origin = where[1] ?? '';
   const line = Number(where[2]);
-  // `textarea` is the source that was rendered. Anything else is a library
-  // it included (`<azure/…>`), whose lines are not the source's.
+  // `textarea` is the source that was rendered. Anything else is a file it
+  // included (`parts/common.puml`, `<azure/…>`), whose lines are not the
+  // source's.
   return origin === 'textarea'
     ? { message, line }
-    : { message: `${message} (${origin}, line ${String(line)})`, line: null };
+    : { message: `${message} (${origin}, line ${String(line)})`, line: null, origin };
 }
 
 /**

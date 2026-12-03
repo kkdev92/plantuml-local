@@ -35,10 +35,10 @@ function engineOutput(name: string): string {
 }
 
 /** The engine's error layout, for messages no fixture holds. */
-function errorImage(line: number, message: string): string {
+function errorImage(line: number, message: string, origin = 'textarea'): string {
   return (
     '<svg><text font-style="italic">PlantUML version 1</text>' +
-    `<text>[From textarea (line ${String(line)}) ]</text><text fill="#FF0000">${message}</text></svg>`
+    `<text>[From ${origin} (line ${String(line)}) ]</text><text fill="#FF0000">${message}</text></svg>`
   );
 }
 
@@ -211,6 +211,36 @@ describe('renderProblems', () => {
         { line: 4, severity: 'error', code: PROBLEM_CODES.CAP001, message: `cannot include <${library}/C4_Nope>` },
       ]);
     }
+  });
+
+  it('puts an error in a file the diagram includes on the line that includes it', () => {
+    const { block, check } = at('@startuml', 'Alice -> Bob', '!include parts/broken.puml', '@enduml');
+    expect(renderProblems(block, check, { svg: errorImage(3, 'Syntax Error?', 'parts/broken.puml') }, LABELS)).toEqual([
+      { line: 5, severity: 'error', code: PROBLEM_CODES.SYN001, message: 'Syntax Error? (parts/broken.puml, line 3)' },
+    ]);
+  });
+
+  it('puts an error in a file included by an included file on the line the diagram includes that one on', () => {
+    // through.puml includes ./broken.puml, which is how the engine names it.
+    const { block, check } = at('@startuml', '!include common.puml', '!include parts/through.puml', '@enduml');
+    const requests = [
+      { path: 'common.puml', from: null, id: '/ws/common.puml' },
+      { path: 'parts/through.puml', from: null, id: '/ws/parts/through.puml' },
+      { path: './broken.puml', from: '/ws/parts/through.puml', id: '/ws/parts/broken.puml' },
+    ];
+    const svg = errorImage(3, 'Syntax Error?', './broken.puml');
+    expect(renderProblems(block, check, { svg, requests }, LABELS)[0]?.line).toBe(5);
+    // Not told what was asked for, it is not known which line it came through.
+    expect(renderProblems(block, check, { svg }, LABELS)[0]?.line).toBe(3);
+  });
+
+  it('leaves an error in an included file on the start line when no line of the diagram names the file', () => {
+    const { block, check } = at('@startuml', '!$file = "broken.puml"', '!include $file', '@enduml');
+    const requests = [{ path: 'broken.puml', from: null, id: '/ws/broken.puml' }];
+    const svg = errorImage(2, 'Syntax Error?', 'broken.puml');
+    expect(renderProblems(block, check, { svg, requests }, LABELS)).toEqual([
+      { line: 3, severity: 'error', code: PROBLEM_CODES.SYN001, message: 'Syntax Error? (broken.puml, line 2)' },
+    ]);
   });
 
   it('puts an error on a line the extension added on the diagram’s start line', () => {

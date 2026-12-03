@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { asWritten, definedWords, includeDirectives, includePathOf, themeFolderOf } from '../../src/includes/directives';
+import {
+  asWritten,
+  definedWords,
+  includeDirectives,
+  includeLineOf,
+  includePathOf,
+  themeFolderOf,
+} from '../../src/includes/directives';
 
 const IDEOGRAPHIC_SPACE = String.fromCharCode(0x3000);
 const NO_BREAK_SPACE = String.fromCharCode(0xa0);
@@ -187,6 +194,92 @@ describe('includeDirectives', () => {
       { literal: false, inBody: true },
       { literal: false, inBody: true },
     ]);
+  });
+});
+
+describe('includeLineOf', () => {
+  const source = (...lines: string[]): string => ['@startuml', ...lines, '@enduml'].join('\n');
+
+  // How the engine names the file an error is in, observed with upstream's engine.
+  it.each([
+    ['a file', '!include parts/common.puml', 'parts/common.puml'],
+    ['a file written with a dot', '!include ./common.puml', './common.puml'],
+    ['a file included again', '!include_many common.puml', 'common.puml'],
+    ['a file included once', '  !include_once common.puml  ', 'common.puml'],
+    ['a file with parentheses in its name', '!include name (draft).puml', 'name (draft).puml'],
+    ['a file before a comment', "!include common.puml /' shared '/", 'common.puml'],
+    ['a section of a file', '!includesub parts.puml!SECTION', 'parts.puml!SECTION'],
+    ['a theme of a folder', '!theme mine from themes', 'mine from themes'],
+    ['a file of a bundled library', '!include <C4/C4_Context>', '<C4/C4_Context>'],
+  ])('finds the line that includes %s, by what it writes after the directive', (_what, line, origin) => {
+    expect(includeLineOf(source('Alice -> Bob', line, 'Bob -> Carol'), origin)).toBe(2);
+  });
+
+  it('takes the first line that writes it, and only lines of code', () => {
+    const text = source("' !include common.puml", "/'", '!include common.puml', "'/", '!include other.puml', '!include common.puml', '!include common.puml');
+    expect(includeLineOf(text, 'common.puml')).toBe(6);
+  });
+
+  it('knows no line for a file no line names as written, or one the engine does not name by its file', () => {
+    // The path comes from a variable; a whole diagram included from a file is named `desc2`.
+    expect(includeLineOf(source('!$file = "common.puml"', '!include $file'), 'common.puml')).toBeNull();
+    expect(includeLineOf(source('!include whole.puml'), 'desc2')).toBeNull();
+    expect(includeLineOf(source('!include common.puml'), 'Common.puml')).toBeNull();
+    expect(includeLineOf(source('Alice -> Bob'), 'common.puml')).toBeNull();
+  });
+
+  describe('for a file included by an included file, named as that file wrote it', () => {
+    const text = source('!include first.puml', '!include parts/through.puml', '!theme mine from themes');
+    const through = { path: 'parts/through.puml', from: null, id: '/ws/parts/through.puml' };
+
+    it('finds the line of the diagram it came through, however deep', () => {
+      const asked = [
+        { path: 'first.puml', from: null, id: '/ws/first.puml' },
+        through,
+        { path: './deeper.puml', from: '/ws/parts/through.puml', id: '/ws/parts/deeper.puml' },
+        { path: './broken.puml', from: '/ws/parts/deeper.puml', id: '/ws/parts/broken.puml' },
+      ];
+      expect(includeLineOf(text, './broken.puml', asked)).toBe(2);
+      expect(includeLineOf(text, './deeper.puml', asked)).toBe(2);
+    });
+
+    it('finds it for a section of a file, and through a theme of a folder', () => {
+      const theme = { path: 'themes/puml-theme-mine.puml', from: null, id: '/ws/themes/puml-theme-mine.puml' };
+      const asked = [
+        through,
+        { path: 'sections.puml', from: '/ws/parts/through.puml', id: '/ws/parts/sections.puml' },
+        theme,
+        { path: 'colours.puml', from: '/ws/themes/puml-theme-mine.puml', id: '/ws/themes/colours.puml' },
+      ];
+      expect(includeLineOf(text, 'sections.puml!PART', asked)).toBe(2);
+      expect(includeLineOf(text, 'colours.puml', asked)).toBe(3);
+    });
+
+    it('takes the first line when files of that name came through several', () => {
+      const asked = [
+        { path: 'first.puml', from: null, id: '/ws/first.puml' },
+        { path: 'broken.puml', from: '/ws/first.puml', id: '/ws/broken.puml' },
+        through,
+        { path: 'broken.puml', from: '/ws/parts/through.puml', id: '/ws/parts/broken.puml' },
+      ];
+      expect(includeLineOf(text, 'broken.puml', asked)).toBe(1);
+    });
+
+    it('knows no line when what it came through is not known, or is no line of the diagram as written', () => {
+      const lost = [{ path: './broken.puml', from: '/ws/gone.puml', id: '/ws/broken.puml' }];
+      expect(includeLineOf(text, './broken.puml', lost)).toBeNull();
+      expect(includeLineOf(text, './broken.puml', [])).toBeNull();
+      const loop = [
+        { path: 'a.puml', from: '/ws/b.puml', id: '/ws/a.puml' },
+        { path: 'b.puml', from: '/ws/a.puml', id: '/ws/b.puml' },
+      ];
+      expect(includeLineOf(text, 'a.puml', loop)).toBeNull();
+      const variable = [
+        { path: 'other.puml', from: null, id: '/ws/other.puml' },
+        { path: './broken.puml', from: '/ws/other.puml', id: '/ws/broken.puml' },
+      ];
+      expect(includeLineOf(source('!$file = "other.puml"', '!include $file'), './broken.puml', variable)).toBeNull();
+    });
   });
 });
 

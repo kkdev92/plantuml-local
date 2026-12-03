@@ -156,6 +156,68 @@ function themeFile(name: string, folder: string): string {
   return `${folder}${folder.endsWith('/') ? '' : '/'}puml-theme-${name}.puml`;
 }
 
+/** What a line's `!include` or `!theme` writes after the directive, as the engine reads it; null for any other line. */
+function writtenAfterDirective(line: string): string | null {
+  const text = withoutEndComment(line);
+  const found = DIRECTIVE.exec(text) ?? THEME.exec(text);
+  return found === null ? null : (found[2] ?? '').replace(TRAILING, '');
+}
+
+/** A request for a local file: the path asked for, the id of the file it was asked from (null for the diagram) and of the file read. */
+export interface IncludeAsk {
+  path: string;
+  from: string | null;
+  id?: string;
+}
+
+/**
+ * The line of `source`, a diagram's text, that brought in the file the
+ * engine blames for an error; null when it is not known which did.
+ *
+ * The engine names such a file by what the line that includes it writes
+ * after the directive: `parts/common.puml`, `<C4/C4_Context>`,
+ * `parts.puml!SECTION`, `mine from themes`. A line of the diagram that
+ * writes `origin` is the one. A file included by an included file is named
+ * as that file wrote it, and `asked`, the requests of the drawing, tells
+ * which file of the diagram's own it came through. Of several lines, the
+ * first: the engine reads them in order.
+ *
+ * No line is known for a path the engine put a value in (`!include $file`),
+ * nor for a whole diagram of a file, which the engine names `desc2`.
+ */
+export function includeLineOf(source: string, origin: string, asked: readonly IncludeAsk[] = []): number | null {
+  let written: number | null = null;
+  forEachCodeLine(source, (line, index) => {
+    if (written === null && writtenAfterDirective(line) === origin) {
+      written = index;
+    }
+  });
+  if (written !== null) {
+    return written;
+  }
+
+  // Asked from a file delivered: back through the files that asked, to the
+  // one the diagram asked for. A selector is not part of the path asked.
+  const through = new Set<string>();
+  for (const ask of asked) {
+    if (ask.from === null || (ask.path !== origin && !origin.startsWith(`${ask.path}!`))) {
+      continue;
+    }
+    let at: IncludeAsk | undefined = ask;
+    for (let steps = 0; at !== undefined && at.from !== null && steps < asked.length; steps += 1) {
+      const from: string = at.from;
+      at = asked.find((other) => other.id === from);
+    }
+    if (at?.from === null) {
+      through.add(at.path);
+    }
+  }
+  const lines = includeDirectives(source)
+    .filter((directive) => through.has(directive.path))
+    .map((directive) => directive.line);
+  return lines.length === 0 ? null : Math.min(...lines);
+}
+
 /** The local includes of `source`, a diagram's text, in order. */
 export function includeDirectives(source: string): IncludeDirective[] {
   const defined = definedWords(source);
