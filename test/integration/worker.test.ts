@@ -603,6 +603,15 @@ describe('render worker (dist)', () => {
       expect(shownIn(svg)).toContain('Queues mail');
     });
 
+    it.each(['constructor', '__proto__'])(
+      'fails a file named %s, as every object has one, like a file the library leaves out',
+      async (name) => {
+        expect(recognizeEngineError(await render(diagram(`!include <azure/${name}>`, 'A -> B')))?.message).toBe(
+          `cannot include <azure/${name}>`
+        );
+      }
+    );
+
     it('fails a file the library leaves out, and a theme of it, with the engine’s error', async () => {
       expect(recognizeEngineError(await render(diagram('!include <C4/C4_Nope>', 'A -> B')))?.message).toBe(
         'cannot include <C4/C4_Nope>'

@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails quietly: there is no Markdown preview to refresh. Closing the preview
   of a PlantUML file while it copied a diagram as PNG could leave
   `Webview is disposed` behind the same way, and no longer does.
+- **Including a file of a bundled library by a name every object has
+  (`!include <azure/constructor>`) says that it cannot be included.** It
+  stopped the diagram with `Fatal parsing error`: the name was looked up
+  among what the library's files inherit as an object. It now gets the same
+  `cannot include <azure/constructor>` as any file the library does not have.
 
 ## [1.0.0] - 2026-12-03
 
