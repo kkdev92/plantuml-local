@@ -745,34 +745,90 @@ describe('export (dist)', () => {
       }
     });
 
-    it('draws again only the diagram an edit changed, in a document with more diagrams than the shared renders keep', async () => {
-      // The renders shared with the previews keep the last 64 results. A
-      // check asks for a document's diagrams in order, so past 64 each one it
-      // asks for is the one forgotten last: every edit drew every diagram.
-      const uri = 'file:///c/diag/many.md';
-      const COUNT = 70;
-      const textWith = (first: string): string =>
-        Array.from({ length: COUNT }, (_, i) =>
-          ['```plantuml', '@startuml', i === 0 ? first : `Checked${i} -> Again${i}`, '@enduml', '```'].join('\n')
-        ).join('\n\n');
-      const editor = makeEditor(uri, textWith('Checked0 -> Again0'), 0);
-      // Every render is a message to the render worker.
+    // The renders shared with the previews keep the last 64 results, and
+    // what the checks of the open documents hold. A check asks for a
+    // document's diagrams in order, so past 64, without the hold, each one it
+    // asks for is the one forgotten last.
+    const MANY = 70;
+
+    /** A Markdown document of {@link MANY} diagrams, each its own, the first as given. */
+    const manyDiagrams = (name: string, first: string): string =>
+      Array.from({ length: MANY }, (_, i) =>
+        ['```plantuml', '@startuml', i === 0 ? first : `${name}${i} -> Again${i}`, '@enduml', '```'].join('\n')
+      ).join('\n\n');
+
+    /** Counts the renders asked of the render worker: each is a message to it. */
+    const countRenders = (): { asked: () => number; stop: () => void } => {
       const posted = vi.spyOn(Worker.prototype, 'postMessage');
-      const renders = (): number =>
-        posted.mock.calls.filter(([message]) => typeof (message as { source?: unknown }).source === 'string').length;
+      return {
+        asked: () =>
+          posted.mock.calls.filter(([message]) => typeof (message as { source?: unknown }).source === 'string').length,
+        stop: () => {
+          posted.mockRestore();
+        },
+      };
+    };
+
+    it('draws again only the diagram an edit changed, in a document with more diagrams than the shared renders keep', async () => {
+      const uri = 'file:///c/diag/many.md';
+      const editor = makeEditor(uri, manyDiagrams('Checked', 'Checked0 -> Again0'), 0);
+      const renders = countRenders();
       vscodeStub._test.openDocument(editor.document);
       try {
         await problemsOf(uri, () => true);
-        const opened = renders();
-        expect(opened).toBe(COUNT);
+        const opened = renders.asked();
+        expect(opened).toBe(MANY);
 
-        editor.document.setText(textWith('Checked0 -> Changed0'));
+        editor.document.setText(manyDiagrams('Checked', 'Checked0 -> Changed0'));
         vscodeStub._test.changeDocument(editor.document);
         expect(await problemsOf(uri, () => true)).toEqual([]);
-        expect(renders() - opened).toBe(1);
+        expect(renders.asked() - opened).toBe(1);
       } finally {
-        posted.mockRestore();
+        renders.stop();
         vscodeStub._test.closeDocument(editor.document);
+      }
+    });
+
+    it('does not draw again what a check had drawn when an edit ends it early', async () => {
+      // Typing in a document that is still being checked starts its check
+      // again, each time. Starting from nothing each time, the check of a
+      // long document would not end until the typing stops for as long as
+      // drawing all of it takes.
+      const uri = 'file:///c/diag/many-typed.md';
+      const editor = makeEditor(uri, manyDiagrams('Typed', 'Typed0 -> Again0'), 0);
+      const renders = countRenders();
+      vscodeStub._test.openDocument(editor.document);
+      try {
+        // Past what the shared renders keep, and before the check ends or just as it does.
+        expect(await waitFor(() => renders.asked() >= 66)).toBe(true);
+        editor.document.setText(manyDiagrams('Typed', 'Typed0 -> Changed0'));
+        vscodeStub._test.changeDocument(editor.document);
+
+        expect(await problemsOf(uri, () => true)).toEqual([]);
+        expect(renders.asked()).toBe(MANY + 1);
+      } finally {
+        renders.stop();
+        vscodeStub._test.closeDocument(editor.document);
+      }
+    });
+
+    it('gives the preview what the check of an open document holds, beyond what the shared renders keep', async () => {
+      const uri = 'file:///c/diag/many-shown.md';
+      const document = makeEditor(uri, manyDiagrams('Shown', 'Shown0 -> Again0'), 0).document;
+      const md = makeMd();
+      api.extendMarkdownIt(md);
+      const renders = countRenders();
+      vscodeStub._test.openDocument(document);
+      try {
+        await problemsOf(uri, () => true);
+        expect(renders.asked()).toBe(MANY);
+
+        // One of the first: 64 others were drawn after it.
+        expect(await waitForRender(md, 'plantuml', '@startuml\nShown1 -> Again1\n@enduml')).toContain('Shown1');
+        expect(renders.asked()).toBe(MANY);
+      } finally {
+        renders.stop();
+        vscodeStub._test.closeDocument(document);
       }
     });
 

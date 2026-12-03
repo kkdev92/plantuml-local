@@ -31,10 +31,8 @@ describe('shareRenders', () => {
     await shared('A', false);
     await shared('A', true);
     expect(render).toHaveBeenCalledTimes(2);
-    expect(shared.clears()).toBe(0);
 
     shared.clear();
-    expect(shared.clears()).toBe(1);
     await shared('A', false);
     expect(render).toHaveBeenCalledTimes(3);
   });
@@ -69,6 +67,174 @@ describe('shareRenders', () => {
     await shared('C', false);
     await shared('A', false);
     expect(render).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('shareRenders, cleared while a render runs', () => {
+  it('neither joins the render nor keeps what it draws: it is from before', async () => {
+    const finish: ((result: DiagramRender) => void)[] = [];
+    const render = vi.fn(() => new Promise<DiagramRender>((resolve) => finish.push(resolve)));
+    const shared = shareRenders(render);
+
+    const before = shared('A', false);
+    shared.clear();
+    const after = shared('A', false);
+    expect(render).toHaveBeenCalledTimes(2);
+
+    finish[1]?.(rendered('<svg>after</svg>'));
+    finish[0]?.(rendered('<svg>before</svg>'));
+    expect((await before).svg).toBe('<svg>before</svg>');
+    expect((await after).svg).toBe('<svg>after</svg>');
+    expect((await shared('A', false)).svg).toBe('<svg>after</svg>');
+    expect(render).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('shareRenders, holding what the check of a document asks for', () => {
+  const draws = () => vi.fn((source: string) => Promise.resolve(rendered(source)));
+  /** Asks for each of `sources` in turn, as a check does. */
+  const check = async (render: (source: string, dark: boolean) => Promise<DiagramRender>, sources: string): Promise<void> => {
+    for (const source of sources) {
+      await render(source, false);
+    }
+  };
+
+  it('holds it beyond the bound, for whoever asks', async () => {
+    const render = draws();
+    const shared = shareRenders(render, 2);
+
+    const hold = shared.hold('file:///a.md');
+    await check(hold.render, 'ABCD');
+    hold.finish();
+    expect(render).toHaveBeenCalledTimes(4);
+
+    await check(shared.hold('file:///a.md').render, 'ABCD');
+    expect((await shared('A', false)).svg).toBe('A');
+    expect(render).toHaveBeenCalledTimes(4);
+  });
+
+  it('lets go of what a check that finishes no longer asks for', async () => {
+    const render = draws();
+    const shared = shareRenders(render, 1);
+
+    const first = shared.hold('file:///a.md');
+    await check(first.render, 'ABC');
+    first.finish();
+    const second = shared.hold('file:///a.md');
+    await check(second.render, 'AC');
+    second.finish();
+    expect(render).toHaveBeenCalledTimes(3);
+
+    await check(shared, 'AC');
+    expect(render).toHaveBeenCalledTimes(3);
+    await shared('B', false);
+    expect(render).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps holding what a check given up half-way asked for, until a check finishes', async () => {
+    const render = draws();
+    const shared = shareRenders(render, 1);
+
+    await check(shared.hold('file:///a.md').render, 'ABC');
+    // Started over after an edit to the last diagram.
+    const next = shared.hold('file:///a.md');
+    await check(next.render, 'ABD');
+    expect(render).toHaveBeenCalledTimes(4);
+    next.finish();
+
+    await check(shared, 'ABD');
+    expect(render).toHaveBeenCalledTimes(4);
+    await shared('C', false);
+    await shared('C', false);
+    expect(render).toHaveBeenCalledTimes(5);
+  });
+
+  it('holds by palette: the other one is another drawing', async () => {
+    const render = draws();
+    const shared = shareRenders(render, 1);
+
+    const hold = shared.hold('file:///a.md');
+    await hold.render('A', false);
+    await hold.render('B', false);
+    await hold.render('A', true);
+    expect(render).toHaveBeenCalledTimes(3);
+
+    await hold.render('A', false);
+    await hold.render('A', true);
+    expect(render).toHaveBeenCalledTimes(3);
+  });
+
+  it('holds what two documents ask for until both let go of it', async () => {
+    const render = draws();
+    const shared = shareRenders(render, 1);
+
+    await check(shared.hold('file:///a.md').render, 'AB');
+    await check(shared.hold('file:///b.md').render, 'AC');
+    expect(render).toHaveBeenCalledTimes(3);
+
+    shared.release('file:///a.md');
+    await shared('A', false);
+    expect(render).toHaveBeenCalledTimes(3);
+    await shared('B', false);
+    expect(render).toHaveBeenCalledTimes(4);
+
+    shared.release('file:///b.md');
+    await shared('C', false);
+    await shared('A', false);
+    expect(render).toHaveBeenCalledTimes(6);
+  });
+
+  it('holds nothing more for a document let go while it is checked', async () => {
+    let finish: (result: DiagramRender) => void = () => undefined;
+    const render = vi.fn(() => new Promise<DiagramRender>((resolve) => (finish = resolve)));
+    const shared = shareRenders(render, 1);
+
+    const hold = shared.hold('file:///a.md');
+    const asked = hold.render('A', false);
+    shared.release('file:///a.md');
+    finish(rendered('A'));
+    await asked;
+    hold.finish();
+
+    // Kept as the last result, and no longer once another is.
+    void shared('B', false);
+    finish(rendered('B'));
+    await shared('B', false);
+    void shared('A', false);
+    expect(render).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not hold a failure or a diagram with a local include', async () => {
+    const INCLUDES = '@startuml\n!include common.puml\n@enduml';
+    const render = vi.fn((source: string) =>
+      source === 'A' ? Promise.reject(new Error('Rendering timed out')) : Promise.resolve(rendered(source))
+    );
+    const shared = shareRenders(render);
+
+    const hold = shared.hold('file:///a.md');
+    await expect(hold.render('A', false)).rejects.toThrow('Rendering timed out');
+    await hold.render(INCLUDES, false, 'file:///a.md');
+    hold.finish();
+
+    await expect(shared('A', false)).rejects.toThrow('Rendering timed out');
+    await shared(INCLUDES, false, 'file:///a.md');
+    expect(render).toHaveBeenCalledTimes(4);
+  });
+
+  it('holds nothing from before it was cleared, nor for a check that was running then', async () => {
+    const render = draws();
+    const shared = shareRenders(render, 1);
+
+    const hold = shared.hold('file:///a.md');
+    await check(hold.render, 'AB');
+    shared.clear();
+    await check(hold.render, 'CD');
+    hold.finish();
+    expect(render).toHaveBeenCalledTimes(4);
+
+    // The last is kept, as the last result; the others are drawn again.
+    await check(shared.hold('file:///a.md').render, 'DABC');
+    expect(render).toHaveBeenCalledTimes(7);
   });
 });
 
