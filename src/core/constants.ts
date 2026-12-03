@@ -158,6 +158,24 @@ export const DIAGRAM_BACKDROP = { light: '#FFFFFF', dark: '#1b1b1b' } as const;
 export const REFRESH_DEBOUNCE_MS = 80;
 
 /**
+ * A preview refresh that runs this soon after the one before it is
+ * followed by one more, in milliseconds.
+ *
+ * VS Code can leave a preview on the content before a refresh when that
+ * content is still loading as the refresh arrives: the last diagram of a
+ * long page stayed on "Rendering…". How long a page takes to load is not
+ * known here. A page of a hundred diagrams took half a second.
+ */
+export const REFRESH_AGAIN_WITHIN_MS = 2_000;
+
+/**
+ * How long after such a refresh the one more runs, in milliseconds: by
+ * then the content of that refresh has loaded, so the one more is not
+ * left behind the same way.
+ */
+export const REFRESH_AGAIN_AFTER_MS = 1_500;
+
+/**
  * How long after a save to refresh the Markdown preview. A save also marks
  * the document changed, and VS Code's preview waits 300 ms before the
  * update that schedules, dropping a refresh asked for in the meantime.

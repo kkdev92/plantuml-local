@@ -46,6 +46,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   message names the file and its line, as before. The problem stays on the
   first line when no line of the diagram names the file as written
   (`!include $file`), or when the file included is a whole diagram.
+- **In a long document, the last diagram no longer stays on "Rendering…" in
+  the Markdown preview.** PlantUML Local asks VS Code to refresh the preview
+  as each diagram is drawn. VS Code shows the content of a refresh once it
+  has loaded, or 200 ms later when it loads slowly, and it could leave out
+  the content of a refresh that arrived while the content before it was
+  still loading. In a document of 100 C4 diagrams the last refresh was lost
+  about once in six times: the last diagram had been drawn, and stayed on
+  "Rendering…" until the preview was refreshed again. A refresh that follows
+  another within two seconds is now followed by one more, a second and a
+  half later.
 
 ## [1.0.0] - 2026-12-03
 
