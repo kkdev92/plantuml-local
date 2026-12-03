@@ -18,27 +18,28 @@
 // zoom the buttons and keys leave; and what came of a copy.
 (function () {
   const vscode = acquireVsCodeApi();
-  const select = document.getElementById('diagrams');
-  const status = document.getElementById('status');
-  const stage = document.getElementById('stage');
-  const canvas = document.getElementById('canvas');
-  const image = document.getElementById('diagram');
-  const marquee = document.getElementById('marquee');
-  const zoomText = document.getElementById('zoom');
-  const regions = [...document.querySelectorAll('#announcer [role="status"]')];
+  // The page has each of these (src/viewer/viewer.ts writes it).
+  const select = /** @type {HTMLSelectElement} */ (document.getElementById('diagrams'));
+  const status = /** @type {HTMLElement} */ (document.getElementById('status'));
+  const stage = /** @type {HTMLElement} */ (document.getElementById('stage'));
+  const canvas = /** @type {HTMLElement} */ (document.getElementById('canvas'));
+  const image = /** @type {HTMLImageElement} */ (document.getElementById('diagram'));
+  const marquee = /** @type {HTMLElement} */ (document.getElementById('marquee'));
+  const zoomText = /** @type {HTMLElement & { dataset: { spoken: string } }} */ (document.getElementById('zoom'));
+  const regions = /** @type {[HTMLElement, HTMLElement]} */ ([...document.querySelectorAll('#announcer [role="status"]')]);
   const buttons = {
-    out: document.getElementById('zoom-out'),
-    in: document.getElementById('zoom-in'),
-    fit: document.getElementById('fit'),
-    actual: document.getElementById('actual'),
-    area: document.getElementById('area'),
+    out: /** @type {HTMLButtonElement} */ (document.getElementById('zoom-out')),
+    in: /** @type {HTMLButtonElement} */ (document.getElementById('zoom-in')),
+    fit: /** @type {HTMLButtonElement} */ (document.getElementById('fit')),
+    actual: /** @type {HTMLButtonElement} */ (document.getElementById('actual')),
+    area: /** @type {HTMLButtonElement} */ (document.getElementById('area')),
   };
 
-  const miniButton = document.getElementById('minimap-toggle');
-  const miniHelp = document.getElementById('minimap-help');
-  const mini = document.getElementById('minimap');
-  const miniImage = document.getElementById('minimap-image');
-  const miniView = document.getElementById('minimap-view');
+  const miniButton = /** @type {HTMLButtonElement} */ (document.getElementById('minimap-toggle'));
+  const miniHelp = /** @type {HTMLElement} */ (document.getElementById('minimap-help'));
+  const mini = /** @type {HTMLElement} */ (document.getElementById('minimap'));
+  const miniImage = /** @type {HTMLImageElement} */ (document.getElementById('minimap-image'));
+  const miniView = /** @type {HTMLElement} */ (document.getElementById('minimap-view'));
   let miniEnabled = null; // The panel answers ready, including after the page is recreated.
   let miniLoad = null;
   let miniFrame = null;
@@ -56,7 +57,7 @@
   /** How long the zoom stands before a screen reader is told it, so that a held key says it once. */
   const ZOOM_SETTLE = 500;
 
-  const saved = vscode.getState() || {};
+  const saved = /** @type {Record<string, unknown>} */ (vscode.getState() || {});
   /** What the extension asks to be kept, for a restart. */
   let keep = {};
   let listRevision = 0;
@@ -230,7 +231,7 @@
    */
   function tellZoom() {
     clearTimeout(zooming);
-    zooming = setTimeout(() => announce(zoomText.dataset.spoken.replace('{0}', zoomText.textContent)), ZOOM_SETTLE);
+    zooming = setTimeout(() => announce(zoomText.dataset.spoken.replace('{0}', /** @type {string} */ (zoomText.textContent))), ZOOM_SETTLE);
   }
 
   function indicate() {
@@ -243,7 +244,7 @@
     scheduleMinimap();
     const disabled = selecting || imageToken === null || imageToken !== targetToken || size === null;
     for (const id of ['export-png', 'copy-svg', 'copy-png']) {
-      document.getElementById(id).disabled = disabled;
+      /** @type {HTMLButtonElement} */ (document.getElementById(id)).disabled = disabled;
     }
     // The panel's context menu acts on the file's diagram once one is shown
     // (package.json), and is told which file it is.
@@ -254,7 +255,9 @@
     mini.hidden = true;
     miniLoad = null;
     miniImage.removeAttribute('src');
-    if (miniFrame !== null) cancelAnimationFrame(miniFrame);
+    if (miniFrame !== null) {
+      cancelAnimationFrame(miniFrame);
+    }
     miniFrame = null;
   }
 
@@ -270,13 +273,17 @@
     const box = size && viewerZoom.minimap(size, zoom, at, visible());
     const reason = small ? miniHelp.dataset.small : box ? '' : miniHelp.dataset.fits;
     const help = [miniHelp.dataset.help, reason].filter(Boolean).join(' ');
-    if (miniHelp.textContent !== help) miniHelp.textContent = help;
+    if (miniHelp.textContent !== help) {
+      miniHelp.textContent = help;
+    }
     miniButton.title = help;
     if (!miniEnabled || leftPage || document.hidden || !shown || !box) {
       hideMinimap();
       return;
     }
-    if (failedMiniUrl === shown) return;
+    if (failedMiniUrl === shown) {
+      return;
+    }
     if (miniLoad?.url !== shown) {
       hideMinimap();
       const load = { url: shown, decoded: false };
@@ -294,7 +301,9 @@
         }
       });
     }
-    if (!miniLoad.decoded) return;
+    if (!miniLoad.decoded) {
+      return;
+    }
     const rect = stage.getBoundingClientRect();
     const px = n => n + 'px';
     Object.assign(mini.style, {
@@ -308,20 +317,29 @@
   }
 
   miniButton.addEventListener('click', () => {
-    if (miniEnabled === null || size === null) return;
+    if (miniEnabled === null || size === null) {
+      return;
+    }
     miniEnabled = !miniEnabled;
     failedMiniUrl = null;
     miniButton.setAttribute('aria-pressed', String(miniEnabled));
-    if (miniEnabled) scheduleMinimap();
-    else hideMinimap();
+    if (miniEnabled) {
+      scheduleMinimap();
+    } else {
+      hideMinimap();
+    }
     vscode.postMessage({ type: 'setMinimap', enabled: miniEnabled });
   });
 
   miniImage.addEventListener('click', event => {
-    if (event.button !== 0 || mini.hidden || !miniLoad?.decoded || miniLoad.url !== shown || !size) return;
+    if (event.button !== 0 || mini.hidden || !miniLoad?.decoded || miniLoad.url !== shown || !size) {
+      return;
+    }
     const rect = miniImage.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width, y = (event.clientY - rect.top) / rect.height;
-    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) {
+      return;
+    }
     setMarking(false);
     stopDrag();
     view = { fit: false, zoom, x: x * size.width, y: y * size.height };
@@ -331,8 +349,11 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) hideMinimap();
-    else scheduleMinimap();
+    if (document.hidden) {
+      hideMinimap();
+    } else {
+      scheduleMinimap();
+    }
   });
   window.addEventListener('resize', scheduleMinimap);
 
@@ -440,15 +461,15 @@
   // The zoom buttons are a toolbar, one stop for Tab: the button used last,
   // the first until then. The left and right arrow keys move between them
   // (the keydown listener).
-  const tools = [...document.querySelectorAll('#tools button')];
+  const tools = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('#tools button')]);
   function rove(to) {
     for (const button of tools) {
       button.tabIndex = button === to ? 0 : -1;
     }
   }
   rove(tools[0]);
-  document.getElementById('tools').addEventListener('focusin', (event) => {
-    if (tools.includes(event.target)) {
+  /** @type {HTMLElement} */ (document.getElementById('tools')).addEventListener('focusin', (event) => {
+    if (tools.includes(/** @type {HTMLButtonElement} */ (event.target))) {
       rove(event.target);
     }
   });
@@ -570,9 +591,9 @@
     }
     // On the toolbar, left and right go to the button before or after,
     // round from either end, rather than scrolling.
-    const tool = tools.indexOf(event.target);
+    const tool = tools.indexOf(/** @type {HTMLButtonElement} */ (event.target));
     if (tool !== -1 && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-      tools[(tool + (event.key === 'ArrowRight' ? 1 : tools.length - 1)) % tools.length].focus();
+      /** @type {HTMLButtonElement} */ (tools[(tool + (event.key === 'ArrowRight' ? 1 : tools.length - 1)) % tools.length]).focus();
       event.preventDefault();
       return;
     }
@@ -636,22 +657,27 @@
     vscode.postMessage({ type: 'select', listRevision, index: Number(select.value) });
   });
 
-  document.getElementById('export-png').addEventListener('click', () => {
-    if (!selecting && imageToken !== null && imageToken === targetToken) vscode.postMessage({ type: 'exportPng', targetToken: imageToken });
+  /** @type {HTMLButtonElement} */ (document.getElementById('export-png')).addEventListener('click', () => {
+    if (!selecting && imageToken !== null && imageToken === targetToken) {
+      vscode.postMessage({ type: 'exportPng', targetToken: imageToken });
+    }
   });
 
   // Copy SVG puts the SVG text on the clipboard, which the extension writes
   // itself: the text needs no drawing, so the page has nothing to add.
-  document.getElementById('copy-svg').addEventListener('click', () => {
-    if (!selecting && imageToken !== null && imageToken === targetToken) vscode.postMessage({ type: 'copySvg', targetToken: imageToken });
+  /** @type {HTMLButtonElement} */ (document.getElementById('copy-svg')).addEventListener('click', () => {
+    if (!selecting && imageToken !== null && imageToken === targetToken) {
+      vscode.postMessage({ type: 'copySvg', targetToken: imageToken });
+    }
   });
 
   // Copy puts on the clipboard the PNG the PNG button would write. The
   // extension has no clipboard for images, so the page writes it: the write
   // starts at once, while the page has the focus, and takes the PNG once the
   // extension has drawn the diagram for it.
-  const copyButton = document.getElementById('copy-png');
-  const copyText = copyButton.dataset;
+  const copyButton = /** @type {HTMLButtonElement} */ (document.getElementById('copy-png'));
+  /** The words of a copy, which the button carries in the panel's language. */
+  const copyText = /** @type {{ failed: string, unwritten: string, unmade: string, copying: string, copied: string }} */ (copyButton.dataset);
   /** How to answer each copy under way, by its number. */
   const copies = new Map();
   let copied = 0;
@@ -694,7 +720,7 @@
       const surface = document.createElement('canvas');
       surface.width = drawing.width;
       surface.height = drawing.height;
-      const context = surface.getContext('2d');
+      const context = /** @type {CanvasRenderingContext2D} */ (surface.getContext('2d'));
       context.fillStyle = drawing.background;
       context.fillRect(0, 0, surface.width, surface.height);
       context.drawImage(picture, 0, 0, surface.width, surface.height);
@@ -712,7 +738,9 @@
   }
 
   function copy() {
-    if (selecting || imageToken === null || imageToken !== targetToken) return;
+    if (selecting || imageToken === null || imageToken !== targetToken) {
+      return;
+    }
     const token = imageToken;
     const id = ++copied;
     let cancel;
@@ -734,13 +762,17 @@
     // One reason is given: the drawing's, or else the clipboard's.
     Promise.all([written, png])
       .then(() => {
-        if (targetToken !== token) return;
+        if (targetToken !== token) {
+          return;
+        }
         say(copyText.copied, false, true);
         announce(copyText.copied);
       }, error => {
         copies.get(id)?.reject(error);
         cancel(error);
-        if (targetToken === token) fail(error);
+        if (targetToken === token) {
+          fail(error);
+        }
       }).finally(() => copies.delete(id));
   }
 
@@ -767,7 +799,9 @@
   }
 
   function discardPendingImage() {
-    if (latest !== null && latest !== shown) URL.revokeObjectURL(latest);
+    if (latest !== null && latest !== shown) {
+      URL.revokeObjectURL(latest);
+    }
     latest = shown;
   }
 
@@ -782,7 +816,9 @@
     setMarking(false);
     image.hidden = true;
     image.removeAttribute('src');
-    if (shown !== null) URL.revokeObjectURL(shown);
+    if (shown !== null) {
+      URL.revokeObjectURL(shown);
+    }
     shown = null;
     stage.removeAttribute('aria-label');
     canvas.style.width = '0';
@@ -804,7 +840,9 @@
       miniButton.setAttribute('aria-pressed', String(miniEnabled));
       indicate();
     } else if (message.type === 'diagrams') {
-      if (message.listRevision < listRevision || message.generation < generation) return;
+      if (message.listRevision < listRevision || message.generation < generation) {
+        return;
+      }
       if (message.targetToken !== targetToken) {
         clearImage();
       } else if (message.generation > generation) {
@@ -844,7 +882,9 @@
       indicate();
       remember();
     } else if (message.type === 'render') {
-      if (message.targetToken !== targetToken || message.generation !== generation) return;
+      if (message.targetToken !== targetToken || message.generation !== generation) {
+        return;
+      }
       discardPendingImage();
       const url = URL.createObjectURL(new Blob([message.svg], { type: 'image/svg+xml' }));
       latest = url;
@@ -879,24 +919,32 @@
           apply();
           remember();
         }, () => {
-          if (latest === url) clearImage();
+          if (latest === url) {
+            clearImage();
+          }
         });
     } else if (message.type === 'copy' || message.type === 'copyFailed') {
       const waiting = copies.get(message.id);
-      if (!waiting || waiting.token !== message.targetToken) return;
+      if (!waiting || waiting.token !== message.targetToken) {
+        return;
+      }
       if (waiting !== undefined && message.type === 'copy') {
         waiting.resolve(message);
       } else if (waiting !== undefined) {
         waiting.reject(new Refusal(message.message));
       }
     } else if (message.type === 'status') {
-      if (message.targetToken !== targetToken || message.generation !== generation) return;
+      if (message.targetToken !== targetToken || message.generation !== generation) {
+        return;
+      }
       clearTimeout(restoring);
       said = { text: message.text, error: message.error === true };
       status.textContent = message.text;
       status.classList.toggle('error', message.error === true);
       settle(message.spoken);
-      if (message.clear === true) clearImage();
+      if (message.clear === true) {
+        clearImage();
+      }
     } else if (message.type === 'act') {
       // Chosen in the panel's context menu.
       if (message.action === 'zoomToArea') {

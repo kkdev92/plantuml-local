@@ -5,6 +5,7 @@
 //
 // Points and boxes are in CSS pixels of the area the stage scrolls. A view is
 // a zoom and the point of the diagram at the centre of the stage, at 100%.
+/* exported viewerZoom */
 const viewerZoom = (() => {
   const MIN_ZOOM = 0.01;
   const MAX_ZOOM = 16;
@@ -58,7 +59,9 @@ const viewerZoom = (() => {
     const width = size.width * zoom, height = size.height * zoom;
     if (![sw, sh, width, height, zoom, size.width, size.height].every(n => Number.isFinite(n) && n > 0) ||
         ![left, top, at.left, at.top].every(Number.isFinite) || sw < 240 || sh < 180 ||
-        (width <= sw + 1 && height <= sh + 1)) return null;
+        (width <= sw + 1 && height <= sh + 1)) {
+      return null;
+    }
 
     const boxWidth = Math.min(180, sw * 0.35), boxHeight = Math.min(120, sh * 0.30);
     const scale = Math.min((boxWidth - 2) / size.width, (boxHeight - 2) / size.height);
@@ -66,7 +69,9 @@ const viewerZoom = (() => {
     const fraction = n => Math.min(1, Math.max(0, n));
     const x = fraction((left - at.left) / width), y = fraction((top - at.top) / height);
     const right = fraction((left + sw - at.left) / width), bottom = fraction((top + sh - at.top) / height);
-    if (!(iw > 0 && ih > 0 && x < right && y < bottom)) return null;
+    if (!(iw > 0 && ih > 0 && x < right && y < bottom)) {
+      return null;
+    }
     return { boxWidth, boxHeight, iw, ih, x: x * iw, y: y * ih, width: (right - x) * iw, height: (bottom - y) * ih };
   }
 

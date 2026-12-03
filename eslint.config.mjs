@@ -42,6 +42,44 @@ export default tseslint.config(
     },
   },
   {
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', '**/*.js', '**/*.cjs', '**/*.mjs'],
+    // The scripts and the pages are JavaScript. tsc checks them as far as
+    // their types are inferred or written in JSDoc (scripts/tsconfig.json,
+    // tsconfig.media.json), and the rules that need every type are off.
+    files: ['scripts/**/*.mjs', 'media/**/*.js'],
+    rules: {
+      // tsc reports a name nothing declares, and knows what Node and a page give.
+      'no-undef': 'off',
+      '@typescript-eslint/explicit-function-return-type': 'off',
+      '@typescript-eslint/strict-boolean-expressions': 'off',
+      '@typescript-eslint/no-unsafe-argument': 'off',
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-call': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
+      '@typescript-eslint/no-unsafe-return': 'off',
+    },
+  },
+  {
+    // The scripts say what they do on the console.
+    files: ['scripts/**/*.mjs'],
+    rules: {
+      'no-console': 'off',
+    },
+  },
+  {
+    // The pages are the scripts of a web page, not modules. Their project is
+    // named here: all under media/ ships, so no tsconfig.json is beside them.
+    files: ['media/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      parserOptions: {
+        projectService: false,
+        project: './tsconfig.media.json',
+      },
+    },
+  },
+  {
+    // What is not linted: what is built, the CommonJS workers of the
+    // integration tests, and the configuration files in the root.
+    ignores: ['dist/**', 'node_modules/**', 'coverage/**', '**/*.cjs', '*.mjs'],
   }
 );

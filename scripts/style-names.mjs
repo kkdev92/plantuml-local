@@ -28,7 +28,7 @@ function stringPool(script) {
   const read = /([\w$]+)=index=>([\w$]+)\[index\]/.exec(script);
   const load = read && new RegExp(String.raw`([\w$]+)=strings=>\{[^}]*\b${literal(read[2])}=new Array\(strings\.length\)`).exec(script);
   const open = load ? script.indexOf(`${load[1]}([`) : -1;
-  if (read === null || open === -1) {
+  if (read === null || load === null || open === -1) {
     throw new Error('plantuml.js: no string pool found — has its format changed?');
   }
   // Each element is a string literal, maybe split over lines with `+`.
@@ -56,13 +56,15 @@ function stringPool(script) {
 /** The names of the constants of each enum, in their order. */
 function enumConstants(script, { reader, strings }) {
   const made = new RegExp(String.raw`([\w$]+)\(${literal(reader)}\((\d+)\),\s*(\d+)\)`, 'g');
+  /** @type {string[][]} */
   const enums = [];
+  /** @type {{ make: string, names: string[] } | null} */
   let current = null;
   for (const [, make, index, ordinal] of script.matchAll(made)) {
     if (ordinal === '0') {
       current = { make, names: [] };
       enums.push(current.names);
-    } else if (current?.make !== make || Number(ordinal) !== current.names.length) {
+    } else if (current === null || current.make !== make || Number(ordinal) !== current.names.length) {
       continue;
     }
     current.names.push(strings[Number(index)]);

@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // The pages are JavaScript that a webview runs as it is written. They
+    // are checked as far as their types are inferred or written in JSDoc.
+    // This file is not beside them because all that is under media/ ships.
+    "allowJs": true,
+    "checkJs": true,
+    "noImplicitAny": false,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["media/**/*.js", "types/webview.d.ts"]
+}

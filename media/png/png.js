@@ -14,7 +14,7 @@
       const canvas = document.createElement('canvas');
       canvas.width = message.width;
       canvas.height = message.height;
-      const context = canvas.getContext('2d');
+      const context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
       context.fillStyle = message.background;
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, canvas.width, canvas.height);

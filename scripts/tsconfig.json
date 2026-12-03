@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // The scripts are JavaScript, run by the Node that package.json asks
+    // for. They are checked as far as their types are inferred or written
+    // in JSDoc.
+    "allowJs": true,
+    "checkJs": true,
+    "noImplicitAny": false,
+    // They read the groups of the patterns that matched, and the parts of
+    // lists they made themselves.
+    "noUncheckedIndexedAccess": false,
+    "lib": ["ES2025"],
+    "types": ["node"]
+  },
+  "include": ["*.mjs"]
+}
