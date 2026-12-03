@@ -1,8 +1,9 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    // Some unit tests import the scripts under scripts/, which are JavaScript.
+    // Some unit tests import the scripts under scripts/, which are JavaScript,
+    // as is what launches the tests of eh/.
     "allowJs": true
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts", "eh/*.mjs"]
 }

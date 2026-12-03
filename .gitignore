@@ -1,6 +1,8 @@
 node_modules/
 dist/
 coverage/
+out/
+.vscode-test/
 work/
 .vsix-verify-temp/
 .stdlib-temp/
