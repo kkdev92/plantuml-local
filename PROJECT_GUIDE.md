@@ -67,6 +67,9 @@ src/
 │                    still what an export would write, and exports the SVG
 │                    files of the diagrams allowed again when their files are
 │                    saved
+├── features/        what extension.ts wires, a file for each feature: the
+│                    commands and the providers as VS Code calls them, with
+│                    the settings and the commands the extension declares
 ├── grammar/         syntax highlighting for PlantUML files and ```plantuml
 │                    fences: TextMate grammars written as TypeScript, built
 │                    into dist/syntaxes/
@@ -138,8 +141,8 @@ Two architectural constraints worth knowing before you change things:
 The folders of `src/` read each other in one direction only. `READS` in
 `eslint.config.mjs` lists what each may import, and `npm run lint` fails on an
 import that goes the other way and on a folder the list leaves out. Only
-`includes/`, `language/` and `extension.ts` import `vscode`; the other folders
-are tested as plain modules.
+`includes/`, `language/`, `features/` and `extension.ts` import `vscode`; the
+other folders are tested as plain modules.
 
 ## Development Workflow
 

@@ -8,17 +8,14 @@ import {
   checkRelativePath,
   createWebviewHtml,
   debounce,
-  defineCommandContract,
   defineExtension,
   defineModule,
-  defineSettings,
   defineStorage,
   escapeHtml,
   filterLogger,
   generateCSP,
   generateNonce,
   serviceToken,
-  setting,
   type OperationContext,
   type ServiceToken,
   type WorkspaceService,
@@ -36,14 +33,11 @@ import {
   COMMANDS,
   CONFIG,
   CONTEXT_KEYS,
-  DEFAULT_MAX_SVG_SIZE,
-  DEFAULT_EXPORT_DIRECTORY,
   DIAGNOSTICS_DEBOUNCE_MS,
   EXTENSION_ID,
   EXTENSION_NAME,
   INCLUDE_LIMITS,
   MARKDOWN_EXTENSION,
-  PACKAGE_ID,
   PNG_PANEL_TYPE,
   REFRESH_AGAIN_AFTER_MS,
   REFRESH_AGAIN_WITHIN_MS,
@@ -67,7 +61,6 @@ import { SaveSync, stopsToTell, watchedFiles, type SyncOutcome, type SyncStop } 
 import { OutputBuffer } from './export/buffer';
 import {
   MAX_BULK_DIAGRAMS,
-  PNG_SCALES,
   commitAutoExport,
   drawAutoExport,
   drawDocument,
@@ -124,6 +117,71 @@ import { configuredMaxSvgSize } from './core/render-settings';
 import { lineAfterEdits, planReferenceEdits, type ReferenceEdit } from './export/references';
 import { replaceFile } from './export/rename';
 import { scanText, type ReplayReason } from './export/replay';
+import {
+  AddMissingEnd,
+  AssignDiagramName,
+  CheckExportFreshness,
+  ClearCache,
+  CopySvgText,
+  DisableSvgAutoExport,
+  EnableSvgAutoExport,
+  ExportAllAndUpdateRefs,
+  ExportAllSvg,
+  ExportFolderPng,
+  ExportFolderSvg,
+  ExportPng,
+  ExportSvg,
+  GoToDiagram,
+  GoToIncludeLine,
+  InsertTemplate,
+  OpenDependency,
+  OpenPreview,
+  OpenPreviewToSide,
+  RunDiagramAction,
+  ScrollToBottom,
+  ScrollToCentre,
+  ScrollToLeftEdge,
+  ScrollToRightEdge,
+  ScrollToTop,
+  Settings,
+  ShowDependencies,
+  ZoomToArea,
+} from './features/contracts';
+import {
+  activeDocument,
+  diagramAtCursor,
+  diagramsInText,
+  diagramsNow,
+  diagramsOf,
+  exportTarget,
+  fileNameOf,
+  isDiagramFile,
+  pickDocument,
+  withoutExtension,
+  type ActiveDocument,
+} from './features/documents';
+import {
+  explorerButton,
+  notifyWith,
+  outputButton,
+  problemsButton,
+  refuseUntrusted,
+  settingsButton,
+  type NoticeAction,
+} from './features/notices';
+import {
+  exportDirectory,
+  exportPngScale,
+  exportsDark,
+  includePathsOf,
+  isDark,
+  notUpdatedNote,
+  updateModeOf,
+  workspaceSymbolsExcludeOf,
+  type L10n,
+  type SettingsReader,
+} from './features/settings';
+import { engineErrorMessage, includeLabels, problemLabels } from './features/words';
 import {
   diagramAt,
   expandSnippet,
@@ -207,7 +265,7 @@ import {
   type RenderOutcome,
 } from './diagnostics/problems';
 import { DependencyView, type ViewDiagram } from './includes/dependency-view';
-import { describeIncludeFailure, type IncludeLabels } from './includes/describe';
+import { describeIncludeFailure } from './includes/describe';
 import { asWritten, definedWords, includeDirectives } from './includes/directives';
 import { DrawingRecords } from './includes/drawings';
 import { includeCompletions, includeDefinitions } from './includes/editor';
@@ -217,7 +275,7 @@ import { contextOf, type IncludeFailure } from './includes/session';
 import { ReadSnapshot } from './includes/snapshot';
 import { changeTo, pathKey } from './includes/tracking';
 import { IncludeWatcher } from './includes/watch';
-import { createPlantUmlPlugin, type PlantUmlPlugin, type UpdateMode } from './preview/plugin';
+import { createPlantUmlPlugin, type PlantUmlPlugin } from './preview/plugin';
 import { refreshOnceMore, type Refresh } from './preview/refresh';
 import { RendererClient, defaultWorkerPath } from './render/client';
 import { shareRenders, type Hold, type Render, type SharedRender } from './render/memo';
@@ -230,61 +288,9 @@ import { DiagramViewer, parseRequest, viewerBody, type ViewerSnapshot, type Tool
  * declares what the extension contributes and lets the framework run it.
  */
 
-/**
- * Typed mirror of `contributes.configuration`. Every read is validated against
- * the declaration, so a hand-edited or stale `settings.json` falls back to the
- * documented default instead of reaching the renderer as garbage.
- */
-export const Settings = defineSettings({
-  section: EXTENSION_ID,
-  values: {
-    [CONFIG.THEME]: setting.enum({ values: ['auto', 'light', 'dark'], default: 'auto' }),
-    [CONFIG.LOG_LEVEL]: setting.enum({
-      values: ['trace', 'debug', 'info', 'warn', 'error'],
-      default: 'info',
-    }),
-    [CONFIG.MAX_SVG_SIZE]: setting.integer({ default: DEFAULT_MAX_SVG_SIZE, minimum: 1 }),
-    // Resource-scoped, so a folder can set its own: read for the document.
-    [CONFIG.EXPORT_DIRECTORY]: setting.string({
-      default: DEFAULT_EXPORT_DIRECTORY,
-      scope: 'resource',
-    }),
-    [CONFIG.EXPORT_THEME]: setting.enum({
-      values: ['light', 'dark', 'preview'],
-      default: 'light',
-      scope: 'resource',
-    }),
-    // 1, 2 or 4 in the manifest; anything else read is taken as 2.
-    [CONFIG.EXPORT_PNG_SCALE]: setting.integer({ default: 2, minimum: 1, maximum: 4, scope: 'resource' }),
-    [CONFIG.HIDE_EXPORTED_IMAGES]: setting.boolean({ default: true }),
-    [CONFIG.PREVIEW_UPDATE_MODE]: setting.enum({
-      values: ['onChange', 'onSave', 'manual'],
-      default: 'onChange',
-      scope: 'resource',
-    }),
-    // Resource-scoped, so a folder can turn the checks off: read per document.
-    [CONFIG.DIAGNOSTICS_ENABLED]: setting.boolean({ default: true, scope: 'resource' }),
-    // Read as written for the document (includePathsOf), so that a value of
-    // the wrong type is reported rather than taken as no folders.
-    [CONFIG.INCLUDE_PATHS]: setting.stringArray({ default: [], scope: 'resource' }),
-    // Resource-scoped, so a folder can do without the lenses: read per document.
-    [CONFIG.CODE_LENS_ENABLED]: setting.boolean({ default: true, scope: 'resource' }),
-    // Resource-scoped, so a folder can do without the help on style items: read per document.
-    [CONFIG.STYLE_HELP_ENABLED]: setting.boolean({ default: true, scope: 'resource' }),
-    // Resource-scoped, so a folder can be left out of Go to Symbol in Workspace: read per folder.
-    [CONFIG.WORKSPACE_SYMBOLS_ENABLED]: setting.boolean({ default: true, scope: 'resource' }),
-    // Read as written for each folder (workspaceSymbolsExcludeOf), so that a
-    // value the search cannot read stops the search of the folder rather than
-    // widening it.
-    [CONFIG.WORKSPACE_SYMBOLS_EXCLUDE]: setting.stringArray({ default: [], scope: 'resource' }),
-    // Resource-scoped, so a folder can leave F2 to the Markdown rename: read per document.
-    [CONFIG.RENAME_ENABLED]: setting.boolean({ default: true, scope: 'resource' }),
-    // Machine-scoped: set on each computer, never synced, and not taken from
-    // a workspace's settings. On its own it lets nothing be written: each
-    // diagram is allowed by hand as well (src/export/permits.ts).
-    [CONFIG.AUTO_EXPORT_ENABLED]: setting.boolean({ default: false, scope: 'machine' }),
-  },
-});
+// The settings and the commands, where a test reads them to hold package.json
+// to them (test/integration/manifest.test.ts).
+export * from './features/contracts';
 
 /**
  * What earlier versions recorded of the files the export commands wrote,
@@ -318,135 +324,6 @@ const AutoExportPermits = defineStorage<unknown>({
   key: 'svgAutoExport',
   scope: 'workspace',
   defaultValue: null,
-});
-
-/** Clears the render cache so every diagram on the page is drawn again. */
-export const ClearCache = defineCommandContract<readonly [], void>({
-  id: COMMANDS.CLEAR_CACHE,
-});
-
-/** Writes the diagram under the cursor to an SVG file. */
-export const ExportSvg = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.EXPORT_SVG,
-});
-
-/** Writes the diagram under the cursor to a PNG file, at plantumlLocal.exportPngScale. */
-export const ExportPng = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.EXPORT_PNG,
-});
-
-/**
- * Puts the SVG of the diagram under the cursor on the clipboard as text, as
- * Export Diagram as SVG would write it, without writing a file. The `.puml`
- * preview names its file and the line of the diagram it shows.
- */
-export const CopySvgText = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.COPY_SVG_TEXT,
-});
-
-/** Writes every named diagram in the active document to SVG files. */
-export const ExportAllSvg = defineCommandContract<readonly [], void>({
-  id: COMMANDS.EXPORT_ALL_SVG,
-});
-
-/**
- * Writes every named diagram of the Markdown and PlantUML files in a folder
- * to SVG files: the folder the Explorer passes, or one picked.
- */
-export const ExportFolderSvg = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.EXPORT_FOLDER_SVG,
-});
-
-/** Writes the named diagrams of the documents under a folder to PNG files. */
-export const ExportFolderPng = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.EXPORT_FOLDER_PNG,
-});
-
-/**
- * Lists the images the diagrams of a document are exported as, whether
- * each is still the image of its diagram, and the marked image links after
- * its blocks that are not (src/export/freshness.ts). Writes nothing: an
- * image picked from the list is exported again by its export command.
- */
-export const CheckExportFreshness = defineCommandContract<readonly [], void>({
-  id: COMMANDS.CHECK_EXPORT_FRESHNESS,
-});
-
-/**
- * Allows the SVG file of the diagram under the cursor to be exported again
- * when the diagram's files are saved, once it is shown to be one that can
- * be and that is confirmed: a permission for that diagram alone
- * (src/export/permits.ts). Writes no image.
- */
-export const EnableSvgAutoExport = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.ENABLE_SVG_AUTO_EXPORT,
-});
-
-/**
- * Takes back the permission of the diagram under the cursor, or of those
- * picked from all the workspace's, to have its SVG file exported again when
- * its files are saved. The files are left as they are.
- */
-export const DisableSvgAutoExport = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.DISABLE_SVG_AUTO_EXPORT,
-});
-
-/**
- * Writes a name for the diagram starting on a line of a document, asked for:
- * the code action's command, given the document's URI, the line and the
- * version the action was offered on.
- */
-export const AssignDiagramName = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.ASSIGN_DIAGRAM_NAME,
-});
-
-/**
- * Adds the end line a diagram lacks, after its last line: the quick fix's
- * command, given the document's URI, the diagram's start line and the
- * version the fix was offered on.
- */
-export const AddMissingEnd = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.ADD_MISSING_END,
-});
-
-/**
- * Runs a lens's action on its diagram: shows it, or writes it as SVG or PNG.
- * Given the target the lens was made with (src/language/code-lens.ts), which
- * names a diagram of an open document, and acts on nothing else.
- */
-export const RunDiagramAction = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.DIAGRAM_ACTION,
-});
-
-/**
- * Lists the diagram blocks of the Markdown document in the active editor
- * and moves to the one picked (src/language/diagram-list.ts).
- */
-export const GoToDiagram = defineCommandContract<readonly [], void>({
-  id: COMMANDS.GO_TO_DIAGRAM,
-});
-
-/**
- * Shows the Diagram Dependencies view, at the diagram under the cursor
- * (src/includes/dependency-view.ts).
- */
-export const ShowDependencies = defineCommandContract<readonly [], void>({
-  id: COMMANDS.SHOW_DEPENDENCIES,
-});
-
-/** Opens what an item of the Diagram Dependencies view stands for. It is given the item. */
-export const OpenDependency = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.OPEN_DEPENDENCY,
-});
-
-/** Goes to the line that asked for a file listed in the Diagram Dependencies view. It is given the item. */
-export const GoToIncludeLine = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.GO_TO_INCLUDE_LINE,
-});
-
-/** Inserts a diagram template where a diagram can start (src/language/templates.ts). */
-export const InsertTemplate = defineCommandContract<readonly [], void>({
-  id: COMMANDS.INSERT_TEMPLATE,
 });
 
 /** What each kind of template is shown as, in the display language. */
@@ -505,49 +382,6 @@ function snippetTexts(l10n: { t(message: string): string }): Record<string, stri
     fork: l10n.t('Actions that run at the same time, each group after fork again.'),
   };
 }
-
-/**
- * Exports every named diagram, then inserts or updates the marked image
- * reference after each block. The only command that edits the document.
- */
-export const ExportAllAndUpdateRefs = defineCommandContract<readonly [], void>({
-  id: COMMANDS.EXPORT_ALL_UPDATE_REFS,
-});
-
-/** Shows the diagram under the cursor of a PlantUML file in a viewer, in the editor's group. */
-export const OpenPreview = defineCommandContract<readonly [], void>({
-  id: COMMANDS.OPEN_PREVIEW,
-});
-
-/** The same, in the group beside the editor. */
-export const OpenPreviewToSide = defineCommandContract<readonly [], void>({
-  id: COMMANDS.OPEN_PREVIEW_TO_SIDE,
-});
-
-/*
- * The viewer's context menu: take the next drag as marking an area to zoom
- * to, or move the view to an edge of the diagram or to its centre. Each is
- * given what the page set where the menu was opened (VIEWER_URI_CONTEXT),
- * which names the viewer, and acts on nothing else.
- */
-export const ZoomToArea = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.ZOOM_TO_AREA,
-});
-export const ScrollToTop = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.SCROLL_TO_TOP,
-});
-export const ScrollToBottom = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.SCROLL_TO_BOTTOM,
-});
-export const ScrollToLeftEdge = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.SCROLL_TO_LEFT_EDGE,
-});
-export const ScrollToRightEdge = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.SCROLL_TO_RIGHT_EDGE,
-});
-export const ScrollToCentre = defineCommandContract<readonly unknown[], void>({
-  id: COMMANDS.SCROLL_TO_CENTRE,
-});
 
 /** The worker client. An object with `dispose`, so the container shuts it down. */
 const Renderer: ServiceToken<RendererClient> = serviceToken<RendererClient>('plantuml.renderer');
@@ -636,35 +470,6 @@ interface ViewerSet {
 const Viewers: ServiceToken<ViewerSet> = serviceToken<ViewerSet>('plantuml.viewers');
 
 /**
- * Whether to draw with the dark palette.
- *
- * `auto` follows the editor; the other two pin it. Read per diagram rather than
- * captured, so changing either the theme or the setting affects the next render.
- */
-function isDark(theme: 'auto' | 'light' | 'dark'): boolean {
-  if (theme === 'light') {
-    return false;
-  }
-  if (theme === 'dark') {
-    return true;
-  }
-  const kind = vscode.window.activeColorTheme.kind;
-  return kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast;
-}
-
-/** The document to export from: its text, path and cursor line. */
-interface ActiveDocument {
-  text: string;
-  path: string;
-  /** The cursor line in the document's editor, or null when none is visible. */
-  line: number | null;
-  /** Kept for the reference updater, which edits the buffer. */
-  textDocument: vscode.TextDocument;
-  /** The document's version when `text` was read. */
-  version: number;
-}
-
-/**
  * A problem as the Problems panel shows it. The engine names lines, not
  * columns, so the whole line is underlined, from its first character past
  * the quote markers and indentation of the block's container.
@@ -682,357 +487,6 @@ function toDiagnostic(problem: BlockProblem, lines: readonly string[], container
   diagnostic.code = problem.code;
   diagnostic.source = EXTENSION_NAME;
   return diagnostic;
-}
-
-/**
- * The diagrams of `document`: the diagrams of a PlantUML file, named after
- * the file when there is one, or the diagram blocks of a Markdown document.
- */
-function diagramsOf(document: vscode.TextDocument, text: string): PlantUmlBlock[] {
-  return document.languageId === 'plantuml'
-    ? findFileDiagrams(text, withoutExtension(fileNameOf(document)))
-    : findPlantUmlBlocks(text);
-}
-
-/** The last segment of a document's path: `flows.puml`. */
-function fileNameOf(document: vscode.TextDocument): string {
-  return document.uri.path.slice(document.uri.path.lastIndexOf('/') + 1);
-}
-
-/** A file name without its extension, which names the only diagram of a PlantUML file. */
-function withoutExtension(file: string): string {
-  const dot = file.lastIndexOf('.');
-  return dot > 0 ? file.slice(0, dot) : file;
-}
-
-/**
- * A Markdown or PlantUML document that is a file, or will be one once saved:
- * one whose diagrams are checked for the Problems panel. A notebook's
- * Markdown cells and the read-only side of a diff are documents of these
- * languages too, but there is nowhere to export beside them, and their
- * problems are not the user's to fix there.
- */
-function isDiagramFile(document: vscode.TextDocument): boolean {
-  return (
-    (document.languageId === 'markdown' || document.languageId === 'plantuml') &&
-    (document.isUntitled || vscode.workspace.fs.isWritableFileSystem(document.uri.scheme) === true)
-  );
-}
-
-/** A Markdown document that is a file, or will be one once saved. */
-function isMarkdownFile(document: vscode.TextDocument): boolean {
-  return document.languageId === 'markdown' && isDiagramFile(document);
-}
-
-/**
- * The Markdown document to export from, or null when there is none or
- * the user declined to choose one.
- *
- * The active editor's document when that is Markdown. Otherwise — the
- * obvious moment to export is while looking at the preview, and a
- * focused webview leaves no active text editor at all — the previewed
- * document cannot be read from the API, so the choice is put to the user
- * rather than guessed from whichever Markdown editor happens to be
- * visible: that one may well be another document. A single open Markdown
- * document is taken without asking.
- */
-async function chooseMarkdownDocument(
-  context: OperationContext,
-  workspace: WorkspaceService,
-  words: ChoiceWords = exportWords(context.l10n)
-): Promise<vscode.TextDocument | null> {
-  const active = vscode.window.activeTextEditor;
-  if (active?.document.languageId === 'markdown') {
-    return active.document;
-  }
-
-  const open = vscode.workspace.textDocuments.filter(isMarkdownFile);
-  if (open.length === 0) {
-    void context.notify.warn(words.none);
-    return null;
-  }
-  if (open.length === 1) {
-    return open[0] ?? null;
-  }
-
-  // Visible documents first: the previewed one is usually among them.
-  const visible = new Set(
-    vscode.window.visibleTextEditors.map((editor) => editor.document.uri.toString())
-  );
-  const items = [
-    ...open.filter((document) => visible.has(document.uri.toString())),
-    ...open.filter((document) => !visible.has(document.uri.toString())),
-  ].map((document) => ({ label: workspace.relativePath(document.uri), document }));
-  const picked = await context.ask.one(items, { title: words.title });
-  return picked?.document ?? null;
-}
-
-/** What choosing a Markdown document says: with none open, and over the list of those that are. */
-interface ChoiceWords {
-  none: string;
-  title: string;
-}
-
-/** What choosing the document to export from says. */
-function exportWords(l10n: L10n): ChoiceWords {
-  return {
-    none: l10n.t('Open a Markdown file to export its diagrams.'),
-    title: l10n.t('Select the Markdown file to export diagrams from'),
-  };
-}
-
-/** A button on a notification, and what it does. */
-interface NoticeAction {
-  title: string;
-  run(): Promise<unknown>;
-}
-
-/**
- * Shows a notification with buttons. VS Code shows a notification without
- * buttons on a single line, so a message longer than that comes with one: a
- * way on from what it says.
- */
-async function notifyWith(
-  context: OperationContext,
-  severity: 'info' | 'warn' | 'error',
-  message: string,
-  actions: readonly NoticeAction[]
-): Promise<void> {
-  const choice = await context.notify[severity](message, {
-    actions: actions.map((action, index) => ({ title: action.title, value: index })),
-  });
-  if (choice !== undefined) {
-    await actions[choice]?.run();
-  }
-}
-
-/** A button that opens the Settings editor at this extension's setting `key`. */
-function settingsButton(context: OperationContext, key: string): NoticeAction {
-  return {
-    title: context.l10n.t('Open Settings'),
-    run: () => context.commands.execute('workbench.action.openSettings', `@id:${EXTENSION_ID}.${key}`),
-  };
-}
-
-/**
- * A button that selects `uri` in the Explorer view. With `orFolder`, a file
- * that may not be there: the folder it would be in is selected instead.
- */
-function explorerButton(context: OperationContext, uri: vscode.Uri, orFolder = false): NoticeAction {
-  return {
-    title: context.l10n.t('Show in Explorer'),
-    run: async (): Promise<void> => {
-      const there =
-        !orFolder ||
-        (await Promise.resolve(vscode.workspace.fs.stat(uri)).then(
-          () => true,
-          () => false
-        ));
-      await context.commands.execute('revealInExplorer', there ? uri : vscode.Uri.joinPath(uri, '..'));
-    },
-  };
-}
-
-/** A button that shows the Problems panel, where the diagnostics say what is wrong in a diagram. */
-function problemsButton(context: OperationContext): NoticeAction {
-  return {
-    title: context.l10n.t('Show Problems'),
-    run: () => context.commands.execute('workbench.actions.view.problems'),
-  };
-}
-
-/** A button that shows the extension's output channel. */
-function outputButton(context: OperationContext): NoticeAction {
-  return { title: context.l10n.t('Show Output'), run: () => showOutput(context) };
-}
-
-/**
- * Says that exporting needs a trusted workspace, with VS Code's own way of
- * granting it.
- */
-async function refuseUntrusted(context: OperationContext): Promise<void> {
-  await notifyWith(
-    context,
-    'warn',
-    context.l10n.t('Export is unavailable in Restricted Mode. Trust this workspace to export diagrams. You can still use the preview.'),
-    [{ title: context.l10n.t('Manage Workspace Trust'), run: (): Promise<unknown> => context.commands.execute('workbench.trust.manage') }]
-  );
-}
-
-/**
- * The document to export from, or null after explaining why there is
- * none: the document {@link pickDocument} finds, in a trusted workspace
- * and saved, so that there is a folder to write beside.
- */
-async function activeDocument(
-  context: OperationContext,
-  workspace: WorkspaceService,
-  plantUml: boolean,
-  target: ExportTarget | null = null
-): Promise<ActiveDocument | null> {
-  // Writing files is the one thing this extension promises not to do in
-  // an untrusted workspace. Checked here rather than through a command
-  // `enablement` clause: that only hides the command, leaving someone who
-  // went looking for it with no idea why it is missing.
-  if (!vscode.workspace.isTrusted) {
-    void refuseUntrusted(context);
-    return null;
-  }
-  const document = await pickDocument(context, workspace, plantUml, target);
-  if (document === null) {
-    return null;
-  }
-  if (document.textDocument.isUntitled) {
-    // There is no folder to write beside.
-    void context.notify.warn(context.l10n.t('Save the file before exporting.'));
-    return null;
-  }
-  return document;
-}
-
-/**
- * The document a command acts on, or null after explaining why there is
- * none: the document `target` names, else a Markdown document, or with
- * `plantUml`, the PlantUML file in the active editor. `words` are what
- * choosing a Markdown document says; an export's by default.
- *
- * `vscode.window` rather than the kit's editor service because export
- * needs the document's own URI to resolve a relative directory against,
- * and the cursor's line number rather than its text.
- */
-async function pickDocument(
-  context: OperationContext,
-  workspace: WorkspaceService,
-  plantUml: boolean,
-  target: ExportTarget | null,
-  words?: ChoiceWords
-): Promise<ActiveDocument | null> {
-  const active = vscode.window.activeTextEditor?.document;
-  const document =
-    target !== null
-      ? await vscode.workspace.openTextDocument(target.uri).then(
-          (opened) => opened,
-          () => null
-        )
-      : plantUml && active?.languageId === 'plantuml'
-        ? active
-        : await chooseMarkdownDocument(context, workspace, words);
-  if (document === null) {
-    return null;
-  }
-  const editor = vscode.window.visibleTextEditors.find(
-    (candidate) => candidate.document.uri.toString() === document.uri.toString()
-  );
-  return {
-    text: document.getText(),
-    path: document.uri.toString(),
-    line: target?.line ?? editor?.selection.active.line ?? null,
-    textDocument: document,
-    version: document.version,
-  };
-}
-
-/** A file and the line of a diagram in it, as the `.puml` preview names what it shows. */
-interface ExportTarget {
-  uri: vscode.Uri;
-  line: number;
-}
-
-/** The {@link ExportTarget} an export command was given, checked; null for anything else. */
-function exportTarget(value: unknown): ExportTarget | null {
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-  const { uri, line } = value as { uri?: unknown; line?: unknown };
-  return typeof uri === 'string' && typeof line === 'number' && Number.isInteger(line) && line >= 0
-    ? { uri: vscode.Uri.parse(uri), line }
-    : null;
-}
-
-/**
- * The diagram a command acts on in `document`: the block under the cursor,
- * or the only block when there is nothing to choose between — a document
- * picked from a list has no cursor. Null after saying where to put the
- * cursor.
- */
-async function diagramAtCursor(context: OperationContext, document: ActiveDocument): Promise<PlantUmlBlock | null> {
-  const blocks = diagramsOf(document.textDocument, document.text);
-  const atCursor = document.line === null ? null : blockAtLine(blocks, document.line);
-  const block = atCursor ?? (blocks.length === 1 ? (blocks[0] ?? null) : null);
-  if (block === null) {
-    await context.notify.warn(
-      document.textDocument.languageId === 'plantuml'
-        ? context.l10n.t('Place the cursor in the source code of the diagram you want to export.')
-        : context.l10n.t('Place the cursor inside the PlantUML code block you want to export.')
-    );
-  }
-  return block;
-}
-
-/** How the settings accessor is seen by the helpers below. */
-type SettingsReader = {
-  read(scope?: { resource: vscode.Uri }): { values: Record<string, unknown> };
-  inspect(
-    key: typeof CONFIG.INCLUDE_PATHS | typeof CONFIG.WORKSPACE_SYMBOLS_EXCLUDE,
-    scope?: { resource: vscode.Uri }
-  ): { globalValue?: unknown; workspaceValue?: unknown; workspaceFolderValue?: unknown } | undefined;
-};
-
-/** How the localisation service is seen by the helpers below. */
-type L10n = { t(message: string, ...args: string[]): string };
-
-/**
- * `plantumlLocal.includePaths` for `document` as written, the folder's value
- * first: a value of the wrong type is reported as such, where the validated
- * read would take it as no folders.
- */
-function includePathsOf(settings: SettingsReader, document: vscode.Uri): unknown {
-  const tiers = settings.inspect(CONFIG.INCLUDE_PATHS, { resource: document });
-  return tiers?.workspaceFolderValue ?? tiers?.workspaceValue ?? tiers?.globalValue ?? [];
-}
-
-/** `plantumlLocal.workspaceSymbols.exclude` for a workspace folder as written, read as {@link includePathsOf} reads. */
-function workspaceSymbolsExcludeOf(settings: SettingsReader, folder: vscode.Uri): unknown {
-  const tiers = settings.inspect(CONFIG.WORKSPACE_SYMBOLS_EXCLUDE, { resource: folder });
-  return tiers?.workspaceFolderValue ?? tiers?.workspaceValue ?? tiers?.globalValue ?? [];
-}
-
-/** Why a local include failed, in the user's language. */
-function includeLabels(l10n: L10n): IncludeLabels {
-  return {
-    untrusted: l10n.t('Local includes are unavailable in Restricted Mode. Trust this workspace to include files.'),
-    untitled: l10n.t('Save this document before including local files so their paths can be resolved.'),
-    notOnDisk: l10n.t('Local includes require a document saved on disk. Virtual documents are not supported.'),
-    outsideWorkspace: l10n.t(
-      "Open the folder containing this document as a workspace. Included files must be within that workspace folder."
-    ),
-    settingNotAList: l10n.t('Set plantumlLocal.includePaths to an array of folder paths, for example: ["includes", "styles"].'),
-    settingTooMany: (count, most) =>
-      l10n.t('plantumlLocal.includePaths has {0} entries. Reduce the list to {1} folders or fewer.', String(count), String(most)),
-    settingRefused: (folder) =>
-      l10n.t('Invalid include folder: {0}. In plantumlLocal.includePaths, use paths relative to the workspace folder that stay within it.', folder),
-    notRelative: l10n.t(
-      'Use a path relative to the file containing this directive. Absolute paths, drive letters, network shares, URLs, and ~ are not supported.'
-    ),
-    badName: l10n.t(
-      'Invalid file name. Use a non-empty name without reserved device names, colons, control characters, or a trailing dot or space.'
-    ),
-    versionControl: l10n.t('Files inside .git, .hg, or .svn folders cannot be included.'),
-    extension: (extensions) => l10n.t('Only files with these extensions can be included: {0}.', extensions),
-    outside: l10n.t('The path is outside the document\'s workspace folder. Move the file into that folder or correct the path.'),
-    missing: l10n.t('File not found. Check the path relative to the file containing this directive.'),
-    missingAnywhere: l10n.t(
-      'File not found relative to the file containing this directive or in the plantumlLocal.includePaths folders.'
-    ),
-    link: l10n.t('Files accessed through symbolic links or junctions cannot be included. Use a path within the workspace folder that does not pass through either.'),
-    notAFile: l10n.t('The path does not point to a regular file.'),
-    encoding: l10n.t('The file is not UTF-8 text. Save it with UTF-8 encoding.'),
-    nul: l10n.t('The file contains a NUL character and cannot be included as text.'),
-    unreadable: l10n.t('Could not read the file. Check that it exists and that you have permission to read it.'),
-    tooDeep: (most) => l10n.t('Includes are nested more than {0} levels deep. Reduce the nesting or check for files that include each other.', String(most)),
-    tooMany: (most) => l10n.t('This diagram includes more than {0} files. Reduce the number of included files.', String(most)),
-    tooLarge: (mebibytes) => l10n.t('The included files exceed the {0} MiB total size limit. Reduce their size or include fewer files.', String(mebibytes)),
-  };
 }
 
 /**
@@ -1101,29 +555,6 @@ function shortfallReason(shortfall: Shortfall, failures: readonly IncludeFailure
   }
 }
 
-/** What the Problems panel says of the problems of a diagram, in the user's language. */
-function problemLabels(l10n: L10n): ProblemLabels {
-  return {
-    errorMessage: (message) => errorMessage(message, l10n),
-    remoteReference: l10n.t('Loading files or themes from URLs (!include, !theme) is not supported. Use files in your workspace or bundled libraries and themes.'),
-    severalDiagrams: l10n.t(
-      'Each PlantUML code block can contain only one diagram. Move each diagram into a separate code block.'
-    ),
-    pages: l10n.t(
-      'Multi-page diagrams (newpage) are not supported. Split the pages into separate diagrams, each in its own code block.'
-    ),
-    missingEnd: (end) =>
-      l10n.t('The closing {0} line is missing. It has been added for rendering; the source is unchanged.', end),
-    beforeStart: (start) => l10n.t('Lines before {0} are ignored when rendering this diagram.', start),
-    formula: (tag) => l10n.t('The bundled engine does not draw {0} formulas; the formula is left out of the diagram.', tag),
-    embeddedDiagram: l10n.t('The bundled engine does not draw a diagram embedded with {{ … }}; it is left out of the diagram.'),
-    image: l10n.t('The bundled engine draws only images written inline as PNG (data:image/png;base64,…); any other image is drawn as placeholder text.'),
-    themeFrom: l10n.t('Use a bundled theme or a theme file in your workspace.'),
-    libraryNotBundled: (library) => libraryNotBundled(library, l10n),
-    emojiUnavailable: l10n.t('Emoji syntax (<:name:>) is not supported because emoji images are not included with this extension.'),
-  };
-}
-
 /**
  * The diagrams of `document` as the Problems panel checks them, for the
  * Diagram Dependencies view: none in a document it does not check, and in a
@@ -1179,53 +610,6 @@ function drawWith(
   );
 }
 
-/**
- * The export directory configured for `document`, or null after rejecting
- * a bad one.
- */
-function exportDirectory(
-  context: OperationContext,
-  settings: SettingsReader,
-  document: vscode.Uri
-): string | null {
-  const directory = String(settings.read({ resource: document }).values[CONFIG.EXPORT_DIRECTORY]);
-  // A mistyped value, not hostile input -- but `../..` or an absolute path
-  // would scatter files outside the document's folder, where no Markdown link
-  // could reach them.
-  const problem = checkRelativePath(directory);
-  if (problem !== undefined) {
-    void notifyWith(
-      context,
-      'error',
-      problem === 'empty'
-        ? context.l10n.t('No folder is set for exported images. Enter one in Settings, for example images.')
-        : context.l10n.t(
-            'The folder for exported images, {0}, cannot be used. In Settings, enter a folder inside the file\'s folder, for example images.',
-            directory
-          ),
-      [settingsButton(context, CONFIG.EXPORT_DIRECTORY)]
-    );
-    return null;
-  }
-  return directory;
-}
-
-/** When the changed diagrams of the document at `uri` are drawn again. */
-function updateModeOf(settings: SettingsReader, uri: vscode.Uri): UpdateMode {
-  const mode = settings.read({ resource: uri }).values[CONFIG.PREVIEW_UPDATE_MODE];
-  return mode === 'onSave' || mode === 'manual' ? mode : 'onChange';
-}
-
-/** The note on a diagram not drawn again since its file changed. */
-function notUpdatedNote(
-  l10n: { t(message: string, ...args: string[]): string },
-  mode: Exclude<UpdateMode, 'onChange'>
-): string {
-  return mode === 'onSave'
-    ? l10n.t('Preview is out of date. Save the file to refresh it.')
-    : l10n.t('Preview is out of date. Run "PlantUML Local: Clear Render Cache and Re-render" to refresh it.');
-}
-
 /** Prompts for a file name for a block that does not carry one. */
 async function askForName(context: OperationContext, format: ExportFormat): Promise<string | null> {
   const name = await context.ask.text({
@@ -1242,17 +626,6 @@ async function askForName(context: OperationContext, format: ExportFormat): Prom
           ),
   });
   return name ?? null;
-}
-
-/** The reason given for a diagram the engine drew as an error. */
-function engineErrorMessage(
-  l10n: L10n,
-  message: string,
-  line: number | null
-): string {
-  return line === null
-    ? l10n.t('PlantUML error: {0}', errorMessage(message, l10n))
-    : l10n.t('PlantUML error on line {0}: {1}', String(line), errorMessage(message, l10n));
 }
 
 /**
@@ -1457,53 +830,6 @@ function drawingDeps(
     pngScale: (): number => exportPngScale(settings, document),
     isDark: (): boolean => exportsDark(settings, document),
   };
-}
-
-/** The scale a PNG exported from `document` is drawn at: 1, 2 or 4 times the diagram's size. */
-function exportPngScale(settings: SettingsReader, document: vscode.Uri): number {
-  const scale = settings.read({ resource: document }).values[CONFIG.EXPORT_PNG_SCALE];
-  return PNG_SCALES.includes(scale as 1 | 2 | 4) ? Number(scale) : 2;
-}
-
-/**
- * Whether the images exported from `document` are drawn in dark colours.
- * Exports default to the light palette regardless of the editor theme: the
- * files face hosts like GitHub, whose background this extension does not
- * control, and a dark diagram on a white page reads as broken. `preview`
- * restores the old follow-the-editor behaviour.
- */
-function exportsDark(settings: SettingsReader, document: vscode.Uri): boolean {
-  const mode = settings.read({ resource: document }).values[CONFIG.EXPORT_THEME] as 'light' | 'dark' | 'preview';
-  if (mode === 'dark') {
-    return true;
-  }
-  if (mode === 'preview') {
-    return isDark(settings.read().values[CONFIG.THEME] as 'auto' | 'light' | 'dark');
-  }
-  return false;
-}
-
-/**
- * The diagrams of the document at `uri` as it is now: as an editor has it
- * open, unsaved changes and all, else as it is on disk; none once it cannot
- * be read. `container` says what kind of document it is.
- */
-async function diagramsNow(uri: vscode.Uri, container: 'markdown' | 'plantuml-file'): Promise<PlantUmlBlock[]> {
-  const open = vscode.workspace.textDocuments.find((document) => document.uri.toString() === uri.toString());
-  let text: string;
-  try {
-    text = open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
-  } catch {
-    return [];
-  }
-  return diagramsInText(uri, container, text);
-}
-
-/** The diagrams of `text`, the text of the document at `uri`: a Markdown document or a PlantUML file, as `container` says. */
-function diagramsInText(uri: vscode.Uri, container: 'markdown' | 'plantuml-file', text: string): PlantUmlBlock[] {
-  return container === 'markdown'
-    ? findPlantUmlBlocks(text)
-    : findFileDiagrams(text, withoutExtension(uri.path.slice(uri.path.lastIndexOf('/') + 1)));
 }
 
 /** How many of the things that changed the reason a drawing was not written names; past that, it ends in an ellipsis. */
@@ -2753,21 +2079,6 @@ async function announceExport(
     actions.push(nameButton(context, unnamed));
   }
   await notifyWith(context, warn ? 'warn' : 'info', message, actions);
-}
-
-/**
- * Shows the PlantUML Local output channel. The kit owns the channel, so it
- * is shown through the command VS Code gives each channel, named after the
- * channel's id: the extension's id and the name of the channel's log file.
- * That id is an internal detail of VS Code, so the list of channels stands in
- * if it ever changes.
- */
-async function showOutput(context: OperationContext): Promise<void> {
-  try {
-    await context.commands.execute(`workbench.action.output.show.${PACKAGE_ID}.${EXTENSION_NAME}.log`);
-  } catch {
-    await context.commands.execute('workbench.action.showOutputChannels');
-  }
 }
 
 /** A document of a folder export, and its diagrams. */
