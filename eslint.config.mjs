@@ -1,5 +1,76 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
 import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
+
+/**
+ * What each folder of src/ may import besides its own files: only folders
+ * listed above it here, so that no two folders read each other. Where
+ * `vscode` is not set, the folder does not import the `vscode` module
+ * either: its files are tested as plain modules. src/extension.ts, which
+ * wires the folders together, reads them all.
+ */
+const READS = {
+  core: { folders: [] },
+  grammar: { folders: [] },
+  document: { folders: ['core'] },
+  worker: { folders: ['core'] },
+  render: { folders: ['core', 'document'] },
+  includes: { folders: ['core', 'document', 'render'], vscode: true },
+  language: { folders: ['core', 'document', 'grammar', 'includes'], vscode: true },
+  export: { folders: ['core', 'document', 'grammar', 'render', 'includes'] },
+  diagnostics: { folders: ['core', 'document', 'render', 'includes'] },
+  preview: { folders: ['core', 'document', 'render', 'includes'] },
+  viewer: { folders: ['core', 'document', 'render', 'includes', 'export'] },
+};
+
+// A folder READS leaves out would be held to nothing, and one that reads a
+// folder listed below it could be read back: both stop the lint.
+const unlisted = readdirSync(join(import.meta.dirname, 'src'), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && !Object.hasOwn(READS, entry.name))
+  .map((entry) => `src/${entry.name}/`);
+if (unlisted.length > 0) {
+  throw new Error(`eslint.config.mjs: READS does not say what ${unlisted.join(', ')} may import.`);
+}
+Object.entries(READS).forEach(([folder, { folders }], index, all) => {
+  const above = all.slice(0, index).map(([name]) => name);
+  const below = folders.filter((name) => !above.includes(name));
+  if (below.length > 0) {
+    throw new Error(`eslint.config.mjs: in READS, ${folder} reads ${below.join(', ')}, which is not listed above it.`);
+  }
+});
+
+const importDirection = Object.entries(READS).map(([folder, { folders, vscode = false }]) => ({
+  files: [`src/${folder}/**/*.ts`],
+  rules: {
+    'no-restricted-imports': [
+      'error',
+      {
+        patterns: [
+          {
+            // Any import that leaves the folder, but for the folders it may read.
+            regex: folders.length === 0 ? '^\\.\\./' : `^\\.\\./(?!(?:${folders.join('|')})/)`,
+            message:
+              folders.length === 0
+                ? `src/${folder}/ imports no other folder of src/ (READS in eslint.config.mjs).`
+                : `src/${folder}/ imports only ${folders.map((name) => `src/${name}/`).join(', ')} (READS in eslint.config.mjs).`,
+          },
+        ],
+        ...(vscode
+          ? {}
+          : {
+              paths: [
+                {
+                  name: 'vscode',
+                  message: `src/${folder}/ is tested without VS Code and does not import vscode (READS in eslint.config.mjs).`,
+                },
+              ],
+            }),
+      },
+    ],
+  },
+}));
 
 export default tseslint.config(
   eslint.configs.recommended,
@@ -24,6 +95,7 @@ export default tseslint.config(
       'curly': ['error', 'all'],
     },
   },
+  ...importDirection,
   {
     // The tests are held to the same rules, but for these, which their idioms break.
     files: ['test/**/*.ts'],

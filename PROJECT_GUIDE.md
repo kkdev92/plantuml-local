@@ -135,6 +135,12 @@ Two architectural constraints worth knowing before you change things:
    parallel renders overwrite each other (documented upstream). Everything
    goes through `src/worker/queue.ts`.
 
+The folders of `src/` read each other in one direction only. `READS` in
+`eslint.config.mjs` lists what each may import, and `npm run lint` fails on an
+import that goes the other way and on a folder the list leaves out. Only
+`includes/`, `language/` and `extension.ts` import `vscode`; the other folders
+are tested as plain modules.
+
 ## Development Workflow
 
 ```bash
