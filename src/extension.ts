@@ -7,10 +7,8 @@ import {
   Workspace,
   checkRelativePath,
   createWebviewHtml,
-  debounce,
   defineExtension,
   defineModule,
-  defineStorage,
   escapeHtml,
   filterLogger,
   generateCSP,
@@ -23,7 +21,7 @@ import {
 import type MarkdownIt from 'markdown-it';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { realpath, rename as renameOnDisk } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
 
@@ -37,11 +35,6 @@ import {
   EXTENSION_ID,
   EXTENSION_NAME,
   INCLUDE_LIMITS,
-  MARKDOWN_EXTENSION,
-  PNG_PANEL_TYPE,
-  REFRESH_AGAIN_AFTER_MS,
-  REFRESH_AGAIN_WITHIN_MS,
-  REFRESH_DEBOUNCE_MS,
   SAVE_REFRESH_DELAY_MS,
   VIEWER_DEBOUNCE_MS,
   VIEWER_TYPE,
@@ -74,13 +67,11 @@ import {
   writeDocuments,
   type AutoExportCommit,
   type AutoExportRefusal,
-  type DrawingDeps,
   type DrawnDocument,
   type ExportFormat,
   type ExporterDeps,
   type ExportOutcome,
   type ExportResult,
-  type ReplaceTarget,
 } from './export/exporter';
 import { MAX_DOCUMENTS, findDocuments } from './export/folder';
 import {
@@ -91,17 +82,15 @@ import {
   type FreshnessReport,
   type FreshnessRow,
   type FreshnessState,
-  type OutputRead,
   type ReferenceProblem,
 } from './export/freshness';
-import { ExportLedger, artifactKey, sameKey, type ArtifactRecord, type RecordResult } from './export/history';
+import { artifactKey, sameKey, type ExportLedger, type ArtifactRecord, type RecordResult } from './export/history';
 import { RENDER_CONTRACT, canonicalJson, shippedRenderer, type Palette } from './export/manifest';
-import type { ExportRecords } from './export/ownership';
 import {
   PERMIT_LIMIT,
-  PermitStore,
   changedTerms,
   standingOf,
+  type PermitStore,
   type AutoExportPermit,
   type PermitResult,
   type PermitTerm,
@@ -113,10 +102,8 @@ import { splitLines } from './core/lines';
 import { documentColumnOf, documentLineOf } from './core/positions';
 import { hasStartLine, lineContext } from './core/shape';
 import { errorMessage, libraryNotBundled } from './core/messages';
-import { configuredMaxSvgSize } from './core/render-settings';
 import { lineAfterEdits, planReferenceEdits, type ReferenceEdit } from './export/references';
-import { replaceFile } from './export/rename';
-import { scanText, type ReplayReason } from './export/replay';
+import { scanText } from './export/replay';
 import {
   AddMissingEnd,
   AssignDiagramName,
@@ -151,7 +138,6 @@ import {
   activeDocument,
   diagramAtCursor,
   diagramsInText,
-  diagramsNow,
   diagramsOf,
   exportTarget,
   fileNameOf,
@@ -160,6 +146,7 @@ import {
   withoutExtension,
   type ActiveDocument,
 } from './features/documents';
+import { REPLAY_NAMED, drawingDeps, exporterDeps, readOutputFile, replayReasonText } from './features/exporting';
 import {
   explorerButton,
   notifyWith,
@@ -169,6 +156,22 @@ import {
   settingsButton,
   type NoticeAction,
 } from './features/notices';
+import { lazyPngPanel } from './features/png-panel';
+import {
+  Declarations,
+  Drawings,
+  Exports,
+  IncludeWatch,
+  Palettes,
+  Permits,
+  Renderer,
+  Renders,
+  RequestRefresh,
+  Viewers,
+  registerServices,
+  registerStores,
+  type ViewerSet,
+} from './features/services';
 import {
   exportDirectory,
   exportPngScale,
@@ -208,7 +211,7 @@ import {
   type MacroLabels,
   type MacroPlace,
 } from './language/macro-help';
-import { LibraryDeclarations, macroSources } from './language/macro-sources';
+import { macroSources, type LibraryDeclarations } from './language/macro-sources';
 import {
   diagramReading,
   macrosAt,
@@ -267,20 +270,24 @@ import {
 import { DependencyView, type ViewDiagram } from './includes/dependency-view';
 import { describeIncludeFailure } from './includes/describe';
 import { asWritten, definedWords, includeDirectives } from './includes/directives';
-import { DrawingRecords } from './includes/drawings';
 import { includeCompletions, includeDefinitions } from './includes/editor';
-import { accessFor, drawInDocuments, openSession, readingNow, type DrawDiagram, type Renderer as DiagramRenderer } from './includes/host';
+import { accessFor, openSession, readingNow, type Renderer as DiagramRenderer } from './includes/host';
 import { INCLUDE_EXTENSIONS } from './includes/path-policy';
 import { contextOf, type IncludeFailure } from './includes/session';
 import { ReadSnapshot } from './includes/snapshot';
 import { changeTo, pathKey } from './includes/tracking';
-import { IncludeWatcher } from './includes/watch';
 import { createPlantUmlPlugin, type PlantUmlPlugin } from './preview/plugin';
-import { refreshOnceMore, type Refresh } from './preview/refresh';
-import { RendererClient, defaultWorkerPath } from './render/client';
-import { shareRenders, type Hold, type Render, type SharedRender } from './render/memo';
-import { ThemePalettes } from './render/palette';
-import { DiagramViewer, parseRequest, viewerBody, type ViewerSnapshot, type ToolbarLabels, type ViewAction, type ViewerDeps } from './viewer/viewer';
+import type { RendererClient } from './render/client';
+import type { Render } from './render/memo';
+import type { ThemePalettes } from './render/palette';
+import {
+  DiagramViewer,
+  parseRequest,
+  viewerBody,
+  type ViewerSnapshot,
+  type ToolbarLabels,
+  type ViewerDeps,
+} from './viewer/viewer';
 
 /**
  * Extension entry point: wires VS Code, the markdown-it plugin and the render
@@ -291,40 +298,6 @@ import { DiagramViewer, parseRequest, viewerBody, type ViewerSnapshot, type Tool
 // The settings and the commands, where a test reads them to hold package.json
 // to them (test/integration/manifest.test.ts).
 export * from './features/contracts';
-
-/**
- * What earlier versions recorded of the files the export commands wrote,
- * kept in the workspace's state on this machine (src/export/ownership.ts):
- * read, and no longer written.
- */
-const ExportedFiles = defineStorage<ExportRecords>({
-  key: 'exportedFiles',
-  scope: 'workspace',
-  defaultValue: {},
-});
-
-/**
- * What the export commands wrote, per diagram, kept in the workspace's state
- * on this machine (src/export/history.ts). Taken as stored and checked
- * record by record there, since a later version may have written it.
- */
-const ExportHistory = defineStorage<unknown>({
-  key: 'exportHistory',
-  scope: 'workspace',
-  defaultValue: null,
-});
-
-/**
- * The diagrams whose SVG file may be exported again when their files are
- * saved, each as allowed by hand, kept in the workspace's state on this
- * computer (src/export/permits.ts). Taken as stored and checked permission
- * by permission there, since a later version may have written it.
- */
-const AutoExportPermits = defineStorage<unknown>({
-  key: 'svgAutoExport',
-  scope: 'workspace',
-  defaultValue: null,
-});
 
 /** What each kind of template is shown as, in the display language. */
 function templateNames(l10n: { t(message: string): string }): Record<string, string> {
@@ -383,50 +356,8 @@ function snippetTexts(l10n: { t(message: string): string }): Record<string, stri
   };
 }
 
-/** The worker client. An object with `dispose`, so the container shuts it down. */
-const Renderer: ServiceToken<RendererClient> = serviceToken<RendererClient>('plantuml.renderer');
-
-/**
- * Which palette a themed diagram can be read in, measured once per set of
- * `!theme` lines and shared by the preview and the export commands.
- */
-const Palettes: ServiceToken<ThemePalettes> = serviceToken<ThemePalettes>('plantuml.palettes');
-
-/** Renders shared by the preview and the diagnostics, so a diagram both need is drawn once. */
-const Renders: ServiceToken<SharedRender> = serviceToken<SharedRender>('plantuml.renders');
-
-/** The records of the exports in this window, and the files they are writing. */
-const Exports: ServiceToken<ExportLedger> = serviceToken<ExportLedger>('plantuml.exports');
-
-/** The diagrams whose SVG file may be exported again when their files are saved. */
-const Permits: ServiceToken<PermitStore> = serviceToken<PermitStore>('plantuml.permits');
-
-/** The last drawing of each diagram the shared renders drew for a document, with what it asked for. */
-const Drawings: ServiceToken<DrawingRecords> = serviceToken<DrawingRecords>('plantuml.drawings');
-
 /** The Diagram Dependencies view. An object with `dispose`, so the container removes it. */
 const Dependencies: ServiceToken<DependencyView> = serviceToken<DependencyView>('plantuml.dependencies');
-
-/**
- * What the files of the bundled libraries declare, and the paths upstream
- * gives them, shared by the completion and the Diagram Dependencies view.
- */
-const Declarations: ServiceToken<LibraryDeclarations> = serviceToken<LibraryDeclarations>('plantuml.declarations');
-
-/**
- * Watches the files that diagrams with local includes depend on. An object
- * with `dispose`, so the container stops the watchers.
- */
-const IncludeWatch: ServiceToken<IncludeWatcher> = serviceToken<IncludeWatcher>('plantuml.includeWatch');
-
-/**
- * Coalesces a burst of finished renders into one preview refresh, and
- * refreshes once more after refreshes that came close together.
- *
- * A function rather than an object, so the container cannot dispose it — the
- * preview's registration below cancels it instead.
- */
-const RequestRefresh: ServiceToken<Refresh> = serviceToken<Refresh>('plantuml.requestRefresh');
 
 /**
  * The markdown-it plugin.
@@ -436,38 +367,6 @@ const RequestRefresh: ServiceToken<Refresh> = serviceToken<Refresh>('plantuml.re
  * VS Code reads off `activate`.
  */
 const Plugin: ServiceToken<PlantUmlPlugin> = serviceToken<PlantUmlPlugin>('plantuml.plugin');
-
-/** The open diagram viewers, one per PlantUML file. */
-interface ViewerSet {
-  /** Shows the diagram at `line` of `document`, reusing the file's viewer if it has one. */
-  open(document: vscode.TextDocument, line: number | null, column: number): void;
-  /** Takes over a panel VS Code brought back after a restart, with what its page kept. */
-  restore(panel: vscode.WebviewPanel, state: unknown): Promise<void>;
-  /** Draws again what a viewer of `document` shows, after the file changed. */
-  update(document: vscode.TextDocument): void;
-  /** Says with `note`, in a viewer of `document`, that the file changed since it was drawn. */
-  changed(event: vscode.TextDocumentChangeEvent, note: string | null): boolean;
-  /** Draws every viewer again, after the palette changed. */
-  updateAll(): void;
-  /**
-   * Files changed (path key → saved or changed on disk): a viewer whose diagram
-   * includes one of them is drawn again under its file's update mode, or marked
-   * as not updated.
-   */
-  filesChanged(changes: ReadonlyMap<string, boolean>): void;
-  /**
-   * Has the page of the viewer that `context` names do `action`: the
-   * context its page set where its context menu was opened.
-   */
-  act(context: unknown, action: ViewAction): void;
-  /** Whether a viewer of the document at `uri` is open. */
-  shows(uri: vscode.Uri): boolean;
-  /** Fires with the document's URI when a viewer of it opens or closes. */
-  readonly onDidChangeShown: vscode.Event<vscode.Uri>;
-  /** Releases the event. */
-  dispose(): void;
-}
-const Viewers: ServiceToken<ViewerSet> = serviceToken<ViewerSet>('plantuml.viewers');
 
 /**
  * A problem as the Problems panel shows it. The engine names lines, not
@@ -581,35 +480,6 @@ function viewDiagrams(document: vscode.TextDocument, labels: ProblemLabels, view
     });
 }
 
-/**
- * Draws diagrams with their local includes, the setting and the words for
- * failures read through `settings` and `l10n`; `watch`, when given, follows
- * the files they include, and with `snapshot`, the reads of an export, each
- * drawing says what it was drawn from.
- */
-function drawWith(
-  renderer: DiagramRenderer,
-  settings: SettingsReader,
-  l10n: L10n,
-  watch?: IncludeWatcher,
-  snapshot?: ReadSnapshot
-): DrawDiagram {
-  return drawInDocuments(
-    renderer,
-    {
-      includePaths: (document) => includePathsOf(settings, document),
-      labels: includeLabels(l10n),
-      remember:
-        watch === undefined
-          ? undefined
-          : (key, paths): void => {
-              watch.remember(key, paths);
-            },
-    },
-    snapshot
-  );
-}
-
 /** Prompts for a file name for a block that does not carry one. */
 async function askForName(context: OperationContext, format: ExportFormat): Promise<string | null> {
   const name = await context.ask.text({
@@ -647,431 +517,6 @@ function relocateEngineErrors(
     return { ...failure, error: engineErrorMessage(context.l10n, blamed.message, line) };
   });
   return { ...outcome, failed };
-}
-
-/** A panel that draws SVGs into PNGs, one at a time, until it is disposed. */
-interface PngPanel {
-  draw(svg: string, width: number, height: number, background: string): Promise<Uint8Array>;
-  dispose(): void;
-}
-
-/**
- * Opens a panel that draws PNGs in a webview: the extension host has no
- * canvas, and a converter shipped instead would bring its own licence and
- * fonts. The panel opens beside the editor without taking the focus, and
- * says `body` meanwhile. It keeps its page while hidden behind another tab,
- * so switching tabs does not stop it.
- */
-function openPngPanel(l10n: { t(message: string, ...args: string[]): string }, body: string): PngPanel {
-  const media = vscode.Uri.joinPath(vscode.Uri.file(__dirname), '..', 'media', 'png');
-  const panel = vscode.window.createWebviewPanel(
-    PNG_PANEL_TYPE,
-    l10n.t('Exporting PNG…'),
-    { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-    { enableScripts: true, enableForms: false, retainContextWhenHidden: true, localResourceRoots: [media] }
-  );
-  const nonce = generateNonce();
-  panel.webview.html = createWebviewHtml({
-    title: 'PNG',
-    // The SVG is read as an image from a Blob URL.
-    csp: generateCSP(panel.webview, { nonce, imgSrc: ['blob:'] }),
-    scripts: [panel.webview.asWebviewUri(vscode.Uri.joinPath(media, 'png.js')).toString()],
-    nonce,
-    body: `<p>${escapeHtml(body)}</p>`,
-  });
-
-  // The drawing under way, whose request waits here until the page is
-  // ready for it: the page answers one at a time, in order.
-  let pending: ((result: Uint8Array | Error) => void) | null = null;
-  let request: unknown = null;
-  let ready = false;
-  let closed = false;
-  const closedError = (): Error => new Error(l10n.t('PNG export stopped because its panel was closed.'));
-  // The page is untrusted: only these three answers are acted on.
-  panel.webview.onDidReceiveMessage((message: unknown) => {
-    const { type, data, error } = (message ?? {}) as { type?: unknown; data?: unknown; error?: unknown };
-    if (type === 'ready') {
-      ready = true;
-      if (request !== null) {
-        void panel.webview.postMessage(request);
-        request = null;
-      }
-    } else if (type === 'png' && data instanceof Uint8Array) {
-      pending?.(data);
-    } else if (type === 'error') {
-      // A failure the page names (see media/png/png.js) has an explanation of
-      // its own; anything else is passed on as it came.
-      const detail = String(error);
-      const explained = errorMessage(detail, l10n);
-      pending?.(new Error(explained !== detail ? explained : l10n.t('PNG creation failed: {0}', detail)));
-    }
-  });
-  panel.onDidDispose(() => {
-    closed = true;
-    pending?.(closedError());
-  });
-
-  return {
-    draw: (svg, width, height, background): Promise<Uint8Array> =>
-      new Promise((resolve, reject) => {
-        if (closed) {
-          reject(closedError());
-          return;
-        }
-        const finish = (result: Uint8Array | Error): void => {
-          pending = null;
-          clearTimeout(timer);
-          if (result instanceof Error) {
-            reject(result);
-          } else {
-            resolve(result);
-          }
-        };
-        pending = finish;
-        const timer = setTimeout(() => {
-          finish(new Error(l10n.t('Creating the PNG took longer than 30 seconds, so it was stopped. Try exporting as SVG.')));
-          // An answer coming later would be taken for the next drawing's.
-          panel.dispose();
-        }, 30_000);
-        const drawing = { type: 'draw', svg, width, height, background };
-        if (ready) {
-          void panel.webview.postMessage(drawing);
-        } else {
-          request = drawing;
-        }
-      }),
-    dispose: (): void => {
-      panel.dispose();
-    },
-  };
-}
-
-/** A {@link PngPanel} opened at the first drawing, so a run that draws none opens none. */
-function lazyPngPanel(l10n: { t(message: string, ...args: string[]): string }, body: string): PngPanel {
-  let panel: PngPanel | null = null;
-  return {
-    draw: (svg, width, height, background): Promise<Uint8Array> => {
-      panel ??= openPngPanel(l10n, body);
-      return panel.draw(svg, width, height, background);
-    },
-    dispose: (): void => {
-      panel?.dispose();
-    },
-  };
-}
-
-/** Draws `svg` into a PNG of `width`×`height` pixels, in a panel that closes once it is back. */
-async function drawPng(
-  l10n: { t(message: string, ...args: string[]): string },
-  svg: string,
-  width: number,
-  height: number,
-  background: string
-): Promise<Uint8Array> {
-  const panel = openPngPanel(l10n, l10n.t('Creating a {0} × {1} pixel PNG…', String(width), String(height)));
-  try {
-    return await panel.draw(svg, width, height, background);
-  } finally {
-    panel.dispose();
-  }
-}
-
-/**
- * What drawing a diagram of `document` as it is exported needs, with
- * `render` to draw it: the palette and PNG scale set for the document, and
- * the reasons given for a diagram that cannot be drawn.
- */
-function drawingDeps(
-  l10n: L10n,
-  render: DrawingDeps['render'],
-  palettes: ThemePalettes,
-  settings: SettingsReader,
-  document: vscode.Uri
-): DrawingDeps {
-  return {
-    errorMessage: (message) => errorMessage(message, l10n),
-    render,
-    resolvePalette: (source, dark, included) => palettes.resolve(source, dark, included),
-    remoteReferenceMessage: l10n.t(
-      'Loading files or themes from URLs (!include, !theme) is not supported. Use files in your workspace or bundled libraries and themes.'
-    ),
-    emojiUnavailableMessage: l10n.t(
-      'Emoji syntax (<:name:>) is not supported because emoji images are not included with this extension.'
-    ),
-    severalDiagramsMessage: l10n.t(
-      'Each PlantUML code block can contain only one diagram. Move each diagram into a separate code block.'
-    ),
-    pagesMessage: l10n.t(
-      'Multi-page diagrams (newpage) are not supported. Split the pages into separate diagrams.'
-    ),
-    formulaMessage: (tag) => l10n.t('The bundled engine does not draw {0} formulas; the formula is left out of the diagram.', tag),
-    embeddedDiagramMessage: l10n.t('The bundled engine does not draw a diagram embedded with {{ … }}; it is left out of the diagram.'),
-    imageMessage: l10n.t('The bundled engine draws only images written inline as PNG (data:image/png;base64,…); any other image is drawn as placeholder text.'),
-    engineErrorMessage: (message, line) => engineErrorMessage(l10n, message, line),
-    pngTooLargeMessage: (width, height, fits) =>
-      fits === null
-        ? l10n.t(
-            'The PNG would be {0} × {1} pixels even at the smallest scale, over the size limit for PNG images. Export as SVG instead.',
-            String(width),
-            String(height)
-          )
-        : l10n.t(
-            'The PNG would be {0} × {1} pixels, over the size limit for PNG images. Set the PNG scale to {2} in Settings, or export as SVG.',
-            String(width),
-            String(height),
-            String(fits)
-          ),
-    pngFailedMessage: l10n.t('The PNG was not created correctly. Try exporting as SVG.'),
-    svgTooLargeMessage: (bytes) =>
-      l10n.t(
-        'The SVG text is {0} MiB, over the 32 MiB that can be copied. Export the diagram as an SVG file instead.',
-        String(Math.ceil(bytes / (1024 * 1024)))
-      ),
-    pngScale: (): number => exportPngScale(settings, document),
-    isDark: (): boolean => exportsDark(settings, document),
-  };
-}
-
-/** How many of the things that changed the reason a drawing was not written names; past that, it ends in an ellipsis. */
-const STALE_NAMED = 5;
-
-/**
- * Why a drawing was not written: what it was drawn from changed once it
- * was drawn — the diagram itself, where its includes are looked for, a file
- * it asked for found elsewhere or not at all, a file's text — each named
- * once, a file by its path in the workspace (`opened` gives it as VS Code
- * knows it).
- */
-function staleInputsMessage(
-  l10n: L10n,
-  workspace: WorkspaceService,
-  changes: readonly InputChange[],
-  opened: (path: string) => string
-): string {
-  const named = [
-    ...new Set(
-      changes.map((change): string => {
-        switch (change.change) {
-          case 'diagram':
-            return l10n.t('the diagram itself');
-          case 'context':
-            return l10n.t('where its included files are looked for');
-          case 'answer':
-            return change.path;
-          case 'file':
-            return workspace.relativePath(vscode.Uri.file(opened(change.file)));
-        }
-      })
-    ),
-  ];
-  const listed = named.slice(0, STALE_NAMED).join(', ') + (named.length > STALE_NAMED ? ', …' : '');
-  return l10n.t('What the diagram was drawn from changed during export, so it was not written: {0}. Export again.', listed);
-}
-
-/**
- * Resolves a path against the document's own folder and writes through
- * `vscode.workspace.fs`, so exporting works on remote and virtual file
- * systems rather than only on local disk; only a file replaced on disk is
- * renamed over with the file system's own rename (src/export/rename.ts).
- * With `snapshot`, the reads of one export, the diagrams are drawn from what
- * it read first, and each file written is recorded with what it was drawn
- * from.
- */
-function exporterDeps(
-  context: OperationContext,
-  renderer: DiagramRenderer,
-  palettes: ThemePalettes,
-  settings: SettingsReader,
-  exports: ExportLedger,
-  workspace: WorkspaceService,
-  document: vscode.Uri,
-  snapshot?: ReadSnapshot
-): ExporterDeps {
-  const draw = drawWith(renderer, settings, context.l10n, undefined, snapshot);
-  // What is at `uri`, or null when nothing is. Rejects when a folder is:
-  // renaming a file over a folder deletes the folder and all it holds.
-  const notAFolder = async (uri: vscode.Uri): Promise<vscode.FileStat | null> => {
-    let stat: vscode.FileStat;
-    try {
-      stat = await vscode.workspace.fs.stat(uri);
-    } catch (error: unknown) {
-      if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
-        return null;
-      }
-      throw error;
-    }
-    if ((stat.type & vscode.FileType.Directory) !== 0) {
-      throw new Error(
-        context.l10n.t('Cannot save to {0} because a folder with that name already exists.', workspace.relativePath(uri))
-      );
-    }
-    return stat;
-  };
-  return {
-    ...drawingDeps(context.l10n, (source, dark) => draw(source, dark, document.toString()), palettes, settings, document),
-    invalidNameMessage: context.l10n.t(
-      'Use 1–128 letters (A–Z, a–z), digits, hyphens, or underscores. Reserved file names such as CON are not allowed.'
-    ),
-    sameFileMessage: context.l10n.t('Multiple diagrams would be saved to the same file. Give each diagram a unique name or use separate export folders.'),
-    changedMessage: context.l10n.t('The image file changed during export, so it was not overwritten. Check it, then export again.'),
-    dirtyMessage: context.l10n.t('The image file is open with unsaved changes, so it was not overwritten. Save or revert it, then export again.'),
-    spoolChangedMessage: context.l10n.t('The temporary copy of the image changed during export, so it was not written. Export again.'),
-    toPng: (svg, width, height, background) => drawPng(context.l10n, svg, width, height, background),
-    resolve: (documentPath, relative) =>
-      vscode.Uri.joinPath(vscode.Uri.parse(documentPath), '..', relative).toString(),
-    readExisting: async (path): Promise<Uint8Array | null> => {
-      const uri = vscode.Uri.parse(path);
-      return (await notAFolder(uri)) === null ? null : vscode.workspace.fs.readFile(uri);
-    },
-    ownerOf: (path) => exports.ownerOf(path),
-    wroteBefore: (path, source, existing) => exports.wroteBefore(path, source, existing),
-    // Open with unsaved edits, it is someone's work, whoever wrote it last.
-    isDirty: (path) => vscode.workspace.textDocuments.some((open) => open.isDirty && open.uri.toString() === path),
-    rendererIdentity: () => shippedRenderer(__dirname, join(__dirname, '..', 'media', 'png', 'png.js'), HELP_ENGINE),
-    staleInputs: async ({ document, key, drawnFrom }): Promise<string | null> => {
-      if (drawnFrom === undefined) {
-        return null;
-      }
-      const uri = vscode.Uri.parse(document);
-      const reading = await readingNow(uri, { includePaths: (each) => includePathsOf(settings, each) });
-      // One without a name of its own is not found again: its text is the one asked for.
-      const block =
-        key === null
-          ? undefined
-          : (await diagramsNow(uri, key.container)).find((each) => each.nameBasis === key.nameBasis && each.name === key.name);
-      const changes = await recheckInputs(drawnFrom, block?.raw ?? null, reading.access, reading.openText);
-      return changes.length === 0 ? null : staleInputsMessage(context.l10n, workspace, changes, reading.opened);
-    },
-    record: (key, path, content, input) =>
-      exports.record(key, path, content, input, (error) => {
-        context.logger.warn(context.l10n.t(
-          'Could not save export history for {0}. You may be asked before overwriting this file next time. Details: {1}',
-          path,
-          error instanceof Error ? error.message : String(error)
-        ));
-      }),
-    lock: (path, task) => exports.lock(path, task),
-    confirmReplace: (targets, canKeep) => confirmReplace(context, workspace, targets, canKeep),
-    // Written beside the target first and renamed over it, so a write that
-    // fails part way leaves the old file in place, not half an image.
-    writeFile: async (path, content, replace): Promise<void> => {
-      const target = vscode.Uri.parse(path);
-      const folder = vscode.Uri.joinPath(target, '..');
-      const name = target.path.slice(target.path.lastIndexOf('/') + 1);
-      const random = randomBytes(4).toString('hex');
-      const temporary = vscode.Uri.joinPath(folder, `.${name}.${random}.tmp`);
-      await vscode.workspace.fs.createDirectory(folder);
-      try {
-        const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content;
-        await vscode.workspace.fs.writeFile(temporary, bytes);
-        if (replace && target.scheme === 'file') {
-          // In one step, so that the editors showing the file stay open.
-          await replaceFile({
-            rename: () => renameOnDisk(temporary.fsPath, target.fsPath),
-            windows: process.platform === 'win32',
-            wait: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
-            now: () => Date.now(),
-            refuseFolder: async () => {
-              await notAFolder(target);
-            },
-            fallback: async () => {
-              await vscode.workspace.fs.rename(temporary, target, { overwrite: true });
-            },
-          });
-        } else {
-          // VS Code's rename elsewhere than on disk, and for a new file, where
-          // it writes over no file put there since it was looked at.
-          await vscode.workspace.fs.rename(temporary, target, { overwrite: replace });
-        }
-      } catch (error: unknown) {
-        await Promise.resolve(vscode.workspace.fs.delete(temporary)).catch(() => undefined);
-        throw error;
-      }
-    },
-    // Past what an export holds in memory (src/export/buffer.ts), a drawing
-    // waits in a temporary file in the folder its file goes to, made when
-    // there is none, as writing the file would make it.
-    spool: async (path, bytes): Promise<{ file: string; made: string[] }> => {
-      const target = vscode.Uri.parse(path);
-      const folder = vscode.Uri.joinPath(target, '..');
-      const name = target.path.slice(target.path.lastIndexOf('/') + 1);
-      const file = vscode.Uri.joinPath(folder, `.${name}.${randomBytes(4).toString('hex')}.tmp`);
-      const made = await foldersMissing(folder);
-      try {
-        await vscode.workspace.fs.createDirectory(folder);
-        await vscode.workspace.fs.writeFile(file, bytes);
-      } catch (error: unknown) {
-        await Promise.resolve(vscode.workspace.fs.delete(file)).catch(() => undefined);
-        for (const madeFolder of [...made].reverse()) {
-          await deleteEmptyFolder(madeFolder);
-        }
-        throw error;
-      }
-      return { file: file.toString(), made: made.map((uri) => uri.toString()) };
-    },
-    readSpool: async (file): Promise<Uint8Array | null> => {
-      try {
-        return await vscode.workspace.fs.readFile(vscode.Uri.parse(file));
-      } catch (error: unknown) {
-        if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
-          return null;
-        }
-        throw error;
-      }
-    },
-    deleteSpool: async (file): Promise<void> => {
-      const uri = vscode.Uri.parse(file);
-      try {
-        await vscode.workspace.fs.delete(uri, { recursive: false });
-      } catch (error: unknown) {
-        if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) {
-          context.logger.warn(
-            context.l10n.t(
-              'Could not delete {0}, a temporary file of the export. You can delete it. Details: {1}',
-              workspace.relativePath(uri),
-              error instanceof Error ? error.message : String(error)
-            )
-          );
-        }
-      }
-    },
-    deleteFolder: (folder) => deleteEmptyFolder(vscode.Uri.parse(folder)),
-  };
-}
-
-/**
- * The file at `path`, read through `vscode.workspace.fs`, as the export
- * reads it: its bytes only when it is a file of at most `limit` bytes. A
- * link, even a broken one, says so: where it leads is not looked at.
- */
-async function readOutputFile(path: string, limit: number): Promise<OutputRead> {
-  const failed = (error: unknown): OutputRead =>
-    error instanceof vscode.FileSystemError && error.code === 'FileNotFound'
-      ? { kind: 'none' }
-      : { kind: 'failed', message: error instanceof Error ? error.message : String(error) };
-  const uri = vscode.Uri.parse(path);
-  let stat: vscode.FileStat;
-  try {
-    stat = await vscode.workspace.fs.stat(uri);
-  } catch (error: unknown) {
-    return failed(error);
-  }
-  if ((stat.type & vscode.FileType.SymbolicLink) !== 0) {
-    return { kind: 'link' };
-  }
-  if ((stat.type & vscode.FileType.File) === 0) {
-    return { kind: 'not-file' };
-  }
-  if (stat.size > limit) {
-    return { kind: 'too-large' };
-  }
-  try {
-    const bytes = await vscode.workspace.fs.readFile(uri);
-    // Grown since it was looked at: no more is made of it than of one that size.
-    return bytes.byteLength > limit ? { kind: 'too-large' } : { kind: 'bytes', bytes };
-  } catch (error: unknown) {
-    return failed(error);
-  }
 }
 
 /**
@@ -1139,25 +584,6 @@ const FRESHNESS_ICONS: Record<FreshnessState, string> = {
   unmanaged: 'circle-outline',
   unsupported: 'circle-slash',
 };
-
-/** How many of the lines that make an image's text uncertain a reason names; past that, it ends in an ellipsis. */
-const REPLAY_NAMED = 3;
-
-/** What makes an image's text uncertain, as it is written in the text, and the file it is in when not the diagram's own. */
-function replayReasonText(l10n: L10n, workspace: WorkspaceService, reason: ReplayReason): string {
-  const at = reason.what.indexOf(':');
-  const kind = reason.what.slice(0, at);
-  const name = reason.what.slice(at + 1);
-  const what =
-    kind === 'function'
-      ? `%${name}()`
-      : kind === 'theme'
-        ? `!theme ${name}`
-        : kind === 'library'
-          ? `<${name}>`
-          : l10n.t('a preprocessor line');
-  return reason.file === null ? what : l10n.t('{0} in {1}', what, workspace.relativePath(vscode.Uri.file(reason.file)));
-}
 
 /** Why an exported image is in its state, in the display language; files by their paths in the workspace. */
 function freshnessReasonText(l10n: L10n, workspace: WorkspaceService, reason: FreshnessReason): string {
@@ -1375,95 +801,6 @@ async function showFreshness(
   } else {
     await context.commands.execute('revealInExplorer', vscode.Uri.parse(picked.record.output));
   }
-}
-
-/**
- * The folders to make for `folder` to be there, outermost first: none when
- * it is there already.
- */
-async function foldersMissing(folder: vscode.Uri): Promise<vscode.Uri[]> {
-  const missing: vscode.Uri[] = [];
-  let at = folder;
-  for (;;) {
-    try {
-      await vscode.workspace.fs.stat(at);
-      return missing;
-    } catch (error: unknown) {
-      if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) {
-        throw error;
-      }
-    }
-    missing.unshift(at);
-    const parent = vscode.Uri.joinPath(at, '..');
-    if (parent.toString() === at.toString()) {
-      return missing;
-    }
-    at = parent;
-  }
-}
-
-/** Deletes `folder` when it is empty, and leaves it otherwise. Never rejects. */
-async function deleteEmptyFolder(folder: vscode.Uri): Promise<void> {
-  try {
-    if ((await vscode.workspace.fs.readDirectory(folder)).length === 0) {
-      // VS Code refuses to delete a folder that is not empty without `recursive`.
-      await vscode.workspace.fs.delete(folder, { recursive: false });
-    }
-  } catch {
-    // Gone already, or filled meanwhile: either way, not this export's to delete.
-  }
-}
-
-/**
- * Asks before replacing `targets`, files that hold something other than
- * their diagram: why a file an earlier version exported is asked about,
- * and that a file replaced becomes its diagram's own to replace without
- * asking. With `canKeep`, the files can be kept and the rest written.
- */
-function confirmReplace(
-  context: OperationContext,
-  workspace: WorkspaceService,
-  targets: readonly ReplaceTarget[],
-  canKeep: boolean
-): Promise<'replace' | 'keep' | undefined> {
-  const fileOf = (target: ReplaceTarget): string => workspace.relativePath(vscode.Uri.parse(target.path));
-  const replace = { title: context.l10n.t('Overwrite'), value: 'replace' as const };
-  const keep = { title: context.l10n.t('Keep Existing Files'), value: 'keep' as const };
-  const actions = canKeep ? [replace, keep] : [replace];
-  const earlier = targets.some((target) => target.byEarlierVersion);
-  const recorded = targets.every((target) => target.recorded);
-  // VS Code adds a Cancel button to a modal, which answers undefined.
-  const [only] = targets;
-  if (targets.length === 1 && only !== undefined) {
-    const detail = [
-      ...(earlier
-        ? [context.l10n.t('An earlier version of PlantUML Local exported this file. Exports are now recorded per diagram, so it asks once before overwriting such a file.')]
-        : []),
-      ...(recorded
-        ? [context.l10n.t("Once overwritten, the file is recorded as this diagram's export, and exporting the diagram again overwrites it without asking.")]
-        : []),
-    ];
-    return context.notify.warn(
-      context.l10n.t('{0} already exists and has different contents. Overwrite it?', fileOf(only)),
-      { modal: true, ...(detail.length > 0 ? { detail: detail.join('\n\n') } : {}), actions }
-    );
-  }
-  const files = targets.map((target) =>
-    target.byEarlierVersion ? context.l10n.t('{0} (exported by an earlier version)', fileOf(target)) : fileOf(target)
-  );
-  const detail = [
-    files.join('\n'),
-    ...(earlier
-      ? [context.l10n.t('Files exported by an earlier version of PlantUML Local are asked about once, as exports are now recorded per diagram.')]
-      : []),
-    ...(recorded
-      ? [context.l10n.t("Once overwritten, each file is recorded as its diagram's export, and exporting the diagrams again overwrites them without asking.")]
-      : []),
-  ];
-  return context.notify.warn(
-    context.l10n.t('{0} files already exist and have different contents. Overwrite them?', String(targets.length)),
-    { modal: true, detail: detail.join('\n\n'), actions }
-  );
 }
 
 /**
@@ -2197,112 +1534,8 @@ function applyReferenceEdits(
 }
 
 export const plantuml = defineModule('plantuml', (module): undefined => {
-  module.settings.add(Settings);
-  module.storage.add(ExportedFiles);
-  module.storage.add(ExportHistory);
-  module.storage.add(AutoExportPermits);
-
-  module.services.singleton(Renderer, {
-    inject: { logger: Log, settings: Settings.token, l10n: Localization },
-    create: ({ logger, settings, l10n }) =>
-      new RendererClient(
-        defaultWorkerPath(),
-        // plantumlLocal.logLevel can only make the channel quieter: VS Code
-        // owns the channel's level, and an extension cannot raise it. Read on
-        // every entry, so a change applies without a reload.
-        filterLogger(logger, () => settings.read().values[CONFIG.LOG_LEVEL]),
-        undefined,
-        undefined,
-        l10n,
-        () => {
-          return configuredMaxSvgSize(settings.read().values[CONFIG.MAX_SVG_SIZE]);
-        }
-      ),
-  });
-
-  module.services.singleton(Palettes, {
-    inject: { renderer: Renderer },
-    create: ({ renderer }) => new ThemePalettes((source, dark) => renderer.render(source, dark)),
-  });
-
-  module.services.singleton(Exports, {
-    inject: { history: ExportHistory.token, earlier: ExportedFiles.token },
-    create: ({ history, earlier }) => new ExportLedger(history, () => earlier.get()),
-  });
-
-  module.services.singleton(Permits, {
-    inject: { permits: AutoExportPermits.token },
-    create: ({ permits }) => new PermitStore(permits),
-  });
-
-  module.services.singleton(IncludeWatch, () => new IncludeWatcher());
-
-  module.services.singleton(Drawings, () => new DrawingRecords());
-
-  // Read from the package, each library when it is first asked for.
-  module.services.singleton(Declarations, () => new LibraryDeclarations(join(__dirname, 'declarations')));
-
-  module.services.singleton(Renders, {
-    inject: { renderer: Renderer, settings: Settings.token, l10n: Localization, watch: IncludeWatch, drawings: Drawings },
-    create: ({ renderer, settings, l10n, watch, drawings }) => {
-      const shared = shareRenders(drawWith(renderer, settings, l10n, watch));
-      // Cleared when what a drawing reads may have changed: the search
-      // folders, the workspace folders or trust; or by the user.
-      return Object.assign(drawings.around(shared), {
-        clear(): void {
-          shared.clear();
-          drawings.outdateAll();
-        },
-        // Recorded as every drawing is: the list of a diagram's
-        // dependencies shows the last one.
-        hold(holder: string): Hold {
-          const hold = shared.hold(holder);
-          return {
-            render: drawings.around(hold.render),
-            finish: (): void => {
-              hold.finish();
-            },
-          };
-        },
-        release(holder: string): void {
-          shared.release(holder);
-        },
-      });
-    },
-  });
-
-  module.services.singleton(RequestRefresh, {
-    inject: { commands: Commands },
-    create: ({ commands }) => {
-      const refresh = refreshOnceMore(
-        () => {
-          // The Markdown previews are VS Code's Markdown extension's. Not
-          // started, it shows none to refresh, and running its command would
-          // start it; in another extension host it is not known here, and is
-          // asked.
-          if (vscode.extensions.getExtension(MARKDOWN_EXTENSION)?.isActive === false) {
-            return;
-          }
-          // Disabled, it is not known here either, and its command is not
-          // there: no preview is shown to refresh.
-          void commands.execute('markdown.preview.refresh').catch(() => undefined);
-        },
-        { within: REFRESH_AGAIN_WITHIN_MS, after: REFRESH_AGAIN_AFTER_MS }
-      );
-      const asked = debounce(refresh, REFRESH_DEBOUNCE_MS);
-      return Object.assign(
-        (): void => {
-          asked();
-        },
-        {
-          cancel: (): void => {
-            asked.cancel();
-            refresh.cancel();
-          },
-        }
-      );
-    },
-  });
+  registerStores(module);
+  registerServices(module);
 
   module.services.singleton(Plugin, {
     inject: {
