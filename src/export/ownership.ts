@@ -10,7 +10,7 @@
  * about any other file.
  */
 
-import { createHash } from 'node:crypto';
+import { sha256 } from '../core/digest';
 
 /** What was last written to an exported file, and from which document. */
 export interface ExportRecord {
@@ -20,11 +20,6 @@ export interface ExportRecord {
 
 /** The records, by the URI of the exported file. */
 export type ExportRecords = Readonly<Record<string, ExportRecord>>;
-
-/** The SHA-256 of `bytes`, in hex. */
-export function sha256(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex');
-}
 
 /**
  * Whether `existing`, the file at `path`, is what was last written there

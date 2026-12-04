@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { isLastExport, sha256, withExport, type ExportRecords } from '../../src/export/ownership';
+import { sha256 } from '../../src/core/digest';
+import { isLastExport, withExport, type ExportRecords } from '../../src/export/ownership';
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 

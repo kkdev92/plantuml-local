@@ -19,9 +19,10 @@
  * the state arrives through {@link HistoryStore}.
  */
 
+import { sha256 } from '../core/digest';
 import type { NameBasis, PlantUmlBlock } from '../document/blocks';
 import { canonicalJson, isInputManifest, type InputManifest } from './manifest';
-import { isLastExport, sha256, type ExportRecords } from './ownership';
+import { isLastExport, type ExportRecords } from './ownership';
 
 /** Which diagram an exported file was written for. */
 export interface ArtifactKey {

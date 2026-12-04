@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { columnIn, engineLineType, lineType, withoutInnerComment } from '../../src/core/engine-lines';
 import {
-  columnIn,
   conditionalLines,
   declarationsOf,
-  engineLineType,
-  lineType,
   readUntilCommaOrClose,
-  withoutInnerComment,
   type Declaration,
   type Definition,
 } from '../../src/language/declarations';

@@ -1,5 +1,6 @@
+import { lineType } from '../core/engine-lines';
 import { callNamedAt, goesOnFrom, writtenArguments } from './calls';
-import { declarationsOf, lineType } from './declarations';
+import { declarationsOf } from './declarations';
 import { diagramLinesAt, placeIn, readDiagram, type DiagramText } from './macro-help';
 import {
   definitionsFor,

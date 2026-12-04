@@ -9,10 +9,10 @@ import {
   hasRemoteReference,
   isDiagramFence,
 } from '../core/constants';
+import { hasLocalInclude } from '../core/local-files';
 import { notationLabel, unsupportedKinds } from '../core/notation';
 import { diagramShape } from '../core/shape';
 import type { DiagramRender, IncludedStyle, RenderLog } from '../core/types';
-import { hasLocalInclude } from '../includes/describe';
 import { changeTo } from '../includes/tracking';
 import { drawReadable } from '../render/palette';
 import { recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';

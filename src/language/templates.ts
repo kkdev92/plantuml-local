@@ -11,8 +11,8 @@
  */
 
 import { splitLines } from '../core/lines';
+import { lineContext } from '../core/shape';
 import { findPlantUmlBlocks, isProseLine } from '../document/blocks';
-import { lineContext } from './completion';
 
 /** A snippet to insert at `line` and `character`. */
 export interface TemplateEdit {

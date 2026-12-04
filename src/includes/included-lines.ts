@@ -1,5 +1,5 @@
+import { WHITESPACE, javaTrim, withoutInnerComment } from '../core/engine-lines';
 import { splitLines } from '../core/lines';
-import { WHITESPACE, javaTrim, withoutInnerComment } from '../language/declarations';
 
 /**
  * The lines the bundled engine (`@plantuml/core` 1.2026.9) runs of a file

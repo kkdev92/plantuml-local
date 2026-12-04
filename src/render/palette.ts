@@ -1,8 +1,8 @@
 import { DIAGRAM_BACKDROP } from '../core/constants';
 import { bundledLibrary } from '../core/libraries';
 import { splitLines } from '../core/lines';
+import { firstLocalIncludeLine } from '../core/local-files';
 import type { DiagramRender, IncludedStyle } from '../core/types';
-import { firstLocalIncludeLine } from '../includes/describe';
 
 /**
  * The palette a diagram that picks a `!theme` is drawn in.

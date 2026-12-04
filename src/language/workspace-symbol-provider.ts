@@ -3,10 +3,10 @@ import { join, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
 
 import { ANALYSIS_LIMITS, WORKSPACE_SYMBOL_LIMITS } from '../core/constants';
+import { sha256 } from '../core/digest';
 import { splitLines } from '../core/lines';
 import type { MessageLocalizer } from '../core/messages';
-import { MARKDOWN, PLANTUML, SKIPPED } from '../export/folder';
-import { sha256 } from '../export/ownership';
+import { MARKDOWN, PLANTUML, SKIPPED } from '../document/files';
 import { readIncludeFile, type ReadRefusal } from '../includes/reader';
 import { isWithin } from '../includes/resolver';
 import { pathKey } from '../includes/tracking';

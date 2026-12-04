@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import * as vscode from 'vscode';
 
 import { INCLUDE_LIMITS } from '../core/constants';
+import { hasLocalInclude } from '../core/local-files';
 import type {
   DeliveredFile,
   DiagramRender,
@@ -14,7 +15,7 @@ import type {
 } from '../core/types';
 import { RenderFailure, type Drawing } from '../render/client';
 import { includeAccess } from './access';
-import { describeIncludeFailure, describeIncludeFailures, hasLocalInclude, type IncludeLabels } from './describe';
+import { describeIncludeFailure, describeIncludeFailures, type IncludeLabels } from './describe';
 import { DrawingFailure } from './drawings';
 import { INCLUDE_EXTENSIONS } from './path-policy';
 import { contextOf, IncludeSession, inputRequestsOf, type IncludeAccess, type IncludeFailureReason } from './session';

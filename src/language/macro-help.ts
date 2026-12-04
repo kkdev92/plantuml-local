@@ -1,10 +1,11 @@
 import { ANALYSIS_LIMITS } from '../core/constants';
+import { lineType } from '../core/engine-lines';
 import { libraryFileName } from '../core/libraries';
 import { splitLines } from '../core/lines';
 import { forEachCodeLine } from '../core/shape';
 import { goesOnFrom, readsFrom, type Call } from './calls';
 import { diagramAt } from './completion';
-import { lineType, type Parameter } from './declarations';
+import type { Parameter } from './declarations';
 import { callablesNamed, type DiagramLines, type Macro, type MacroEntry, type MacroKind, type Macros, type Origin } from './macros';
 import { protect, protectedAt, type CodeLine } from './protected';
 

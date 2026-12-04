@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { sha256 } from '../../src/core/digest';
 import { digestOf, OutputBuffer, sameDigest, type SpoolDeps } from '../../src/export/buffer';
-import { sha256 } from '../../src/export/ownership';
 
 /** Files spool writes, by name, and what it did with them, in order. */
 function makeSpool(made: readonly (readonly string[])[] = []): SpoolDeps & {

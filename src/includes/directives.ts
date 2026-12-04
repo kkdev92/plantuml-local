@@ -1,6 +1,5 @@
-import { forEachCodeLine } from '../core/shape';
+import { forEachCodeLine, PROCEDURE } from '../core/shape';
 import type { IncludeKind } from '../core/types';
-import { PROCEDURE } from '../language/folding';
 
 /**
  * Where the local includes of a diagram's text are written, and the path

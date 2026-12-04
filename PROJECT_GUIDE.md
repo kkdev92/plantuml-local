@@ -54,10 +54,12 @@ Open the folder in VS Code and press `F5`. An Extension Development Host starts 
 
 ```text
 src/
-├── core/            constants, shared types and the source checks the previews,
-│                    the Problems panel and the export share
+├── core/            constants, shared types, how the engine reads a line, and
+│                    the source checks the previews, the Problems panel and
+│                    the export share
 ├── diagnostics/     the problems of each diagram, for the Problems panel
-├── document/        finds the diagram blocks of a Markdown or PlantUML file
+├── document/        finds the diagram blocks of a Markdown or PlantUML file,
+│                    and tells such files by their names
 ├── export/          writes the diagram blocks of a document as SVG or PNG
 │                    files — one, a file's or a folder's — with the image
 │                    links and the record of the files written and what each
@@ -69,8 +71,9 @@ src/
 │                    fences: TextMate grammars written as TypeScript, built
 │                    into dist/syntaxes/
 ├── includes/        local !include, !includesub and !theme … from: which file
-│                    may be read, reading and watching it, and the editor's
-│                    path completion and Go to Definition
+│                    may be read, reading and watching it, the editor's path
+│                    completion and Go to Definition, and the read-only view
+│                    of a bundled library's file
 ├── language/        editing help: completion, templates, folding, symbols, the
 │                    actions above each diagram, quick fixes, Go to Diagram,
 │                    the hovers' built-in help and Markdown, the help on style

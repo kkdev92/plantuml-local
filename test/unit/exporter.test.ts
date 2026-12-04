@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
+import { sha256 } from '../../src/core/digest';
 import { findFileDiagrams, findPlantUmlBlocks } from '../../src/document/blocks';
 import { OUTPUT_BUFFER_LIMIT, OutputBuffer } from '../../src/export/buffer';
 import {
@@ -30,7 +31,7 @@ import {
 } from '../../src/export/exporter';
 import { ExportLedger, type ArtifactKey, type RecordResult } from '../../src/export/history';
 import { isInputManifest, type RendererIdentity } from '../../src/export/manifest';
-import { sha256, type ExportRecords } from '../../src/export/ownership';
+import type { ExportRecords } from '../../src/export/ownership';
 import type { DiagramRender, DrawingLog, DrawnInputs } from '../../src/core/types';
 
 /** What the renderer hands the exporter for `svg`: no local include failed. */

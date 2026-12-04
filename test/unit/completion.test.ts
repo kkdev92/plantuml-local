@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { lineContext } from '../../src/core/shape';
 import {
   DIRECTIVES,
   expandSnippet,
-  lineContext,
   mightSuggest,
   readCompletionData,
   SNIPPETS,

@@ -13,9 +13,9 @@
  * Like the exporter, this module has no dependency on the `vscode` module.
  */
 
+import { sha256 } from '../core/digest';
 import type { OutputRead } from './freshness';
 import { sameKey, type ArtifactKey, type ArtifactRecord } from './history';
-import { sha256 } from './ownership';
 
 /**
  * Why the SVG file is not one to export again with no one asked: it is not

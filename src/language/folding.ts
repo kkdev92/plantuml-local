@@ -21,7 +21,7 @@
  */
 
 import { splitLines } from '../core/lines';
-import { DATA, END, FLOATING_TEXT, LABEL_COLON, NOTE, START, noteEnd } from '../core/shape';
+import { DATA, END, FLOATING_TEXT, LABEL_COLON, NOTE, PROCEDURE, START, noteEnd } from '../core/shape';
 
 /** A range to fold: the lines after `start`, up to and including `end`. */
 export interface Fold {
@@ -30,15 +30,6 @@ export interface Fold {
   /** A block comment, which folds with its last line. */
   comment: boolean;
 }
-
-/**
- * A procedure or function body. A function with `!return` on its first line
- * has no end line.
- */
-export const PROCEDURE = {
-  open: /^\s*!(?:(?:unquoted|final)\s+)*(?:procedure\s|function\s(?!.*\)\s*!?return\b))|^\s*!definelong\s/i,
-  close: /^\s*!end\s*(?:function|procedure|definelong)\b/i,
-};
 
 /**
  * Sections, by kind: the line that opens one and the line that closes it.

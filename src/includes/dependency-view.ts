@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { COMMANDS, DEPENDENCIES_VIEW } from '../core/constants';
 import type { MessageLocalizer } from '../core/messages';
 import type { DrawnRequest, LibraryRead } from '../core/types';
-import { LIBRARY_SCHEME, libraryPath } from '../language/library-view';
+import { LIBRARY_SCHEME, libraryPath } from './library-view';
 import { dependencyTree, type DependencyNode, type LineNode, type RequestNode } from './dependency-tree';
 import { includeDirectives } from './directives';
 import { requestKey, type DrawingRecord, type DrawingRecords } from './drawings';
