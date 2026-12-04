@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The VSIX of a release is on its GitHub release, with a signed statement
+  of where it was built.** Once the Marketplace has taken a release, the
+  workflow that publishes it attaches the same file to the release on GitHub
+  and records a build provenance attestation for it.
+  `gh attestation verify plantuml-local-<version>.vsix --repo kkdev92/plantuml-local`
+  checks that a file is one this repository's publishing workflow built.
+  Releases up to 1.0.1 have neither.
+
 ## [1.0.1] - 2026-12-04
 
 ### Changed

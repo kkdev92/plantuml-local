@@ -508,6 +508,7 @@ Exporting on save (`src/export/auto-sync.ts`, the permissions in `src/export/per
 - `@plantuml/core` is pinned to one exact version, never earlier than 1.2026.6, the first MIT-licensed release (see `package.json`), and its engine files are copied into the package (no CDN at build or run time): `plantuml.js`, `viz-global.cjs` and the OpenIconic icons verbatim, and the `!theme` library rebuilt without the themes this extension does not ship.
 - Copyright and licence notices for every third-party component shipped in the VSIX are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), with full licence texts under `third-party/`.
 - happy-dom ships a self-signed TLS certificate (private key included) for HTTPS emulation in its fetch stack. This extension never uses that stack; the build replaces the certificate module with an empty stub, and `verify-vsix` fails the build if key material reappears in the bundle.
+- The workflow that publishes a release (`.github/workflows/publish.yml`) stops when the release's tag is not the version in `package.json`. Once the Marketplace has taken the VSIX, it attaches that file to the release on GitHub and records a build provenance attestation for it: a signed statement that this workflow built the file from that tag of this repository. `gh attestation verify plantuml-local-<version>.vsix --repo kkdev92/plantuml-local` checks a file against it. Releases up to 1.0.1 carry neither.
 
 ### Denial-of-service containment
 
