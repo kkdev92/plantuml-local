@@ -1,0 +1,97 @@
+# Previewing
+
+A guide to [PlantUML Local](../README.md#usage). The other guides: [Writing](writing.md) · [Finding and renaming](navigating.md) · [Problems](problems.md) · [Includes and libraries](includes.md) · [Exporting](exporting.md).
+
+## Previewing `.puml` files
+
+*PlantUML Local: Open Diagram Preview to the Side* — the preview button in the
+title bar of a `.puml` file's editor — opens a panel showing the diagram under
+the cursor. The panel stays with that file while the focus moves elsewhere,
+lists the file's diagrams when it holds several, and draws the diagram again as
+the file changes. Running the command again in the same file brings its panel
+back rather than opening another. *Open Diagram Preview* does the same in the
+editor's own group (or hold Alt on the button). A panel left open comes back
+when VS Code restarts. It restores a unique diagram ID, or a lone diagram
+named after the file. Otherwise, choose the diagram again from the list.
+
+![A .puml file beside its diagram preview, with the Outline view listing its diagrams](../images/puml-preview.png)
+
+The diagram is first fitted to the panel, never past 100% — the size the
+diagram gives itself, which PlantUML's `scale` sets. The buttons above it zoom
+out and in, fit it, and show it at 100%; so do the keys `-`, `+`, `0` and `1`.
+Ctrl+wheel (Cmd on macOS) or a pinch zooms at the pointer, the wheel scrolls,
+dragging moves the diagram, and the arrow keys move it by 40 pixels (200 with
+Shift). *Zoom to Area* (`Z`) has the next drag mark an area instead, and zooms
+to fit that area in the panel; Esc leaves it without zooming. `Home` and `End`
+scroll to the top and the bottom of the diagram, with Shift to its left and
+right edges, and `C` to its centre; the panel's context menu has these too.
+None of these keys does anything while the list of diagrams has the focus.
+The panel keeps each diagram’s zoom and position as you edit or hide the
+panel. For unnamed diagrams or duplicate IDs, it follows the opening line.
+If that line is replaced or the diagram becomes ambiguous, choose it again
+to start at Fit. Copy and export use the selected diagram’s current text,
+including edits waiting for a preview refresh. The PNG button beside them exports
+the diagram shown as *Export Diagram as PNG* does, at its own size and scale
+rather than the zoom of the panel, and in the palette of exports: light,
+whatever the editor theme, unless `plantumlLocal.exportTheme` says otherwise.
+
+Turn on *Minimap* to see the whole diagram and an outline of the current
+view. Click the small image to centre the view there at the current zoom.
+It appears when the diagram extends beyond the view and the panel has room.
+The toggle starts off and lasts until the panel closes or VS Code restarts.
+
+The Copy button puts that same PNG on the clipboard instead of in a file, to
+paste into a chat, a slide or a document; so do Ctrl+C (Cmd+C on macOS) in the
+panel and *Copy* in its context menu. The panel says when the image is on the
+clipboard, or why it is not: a diagram the PNG button would not export, such
+as one with an error or one past the size limit of a PNG, is not copied either.
+*Copy SVG* puts the diagram's SVG on the clipboard as text instead — what
+*Export Diagram as SVG* would write, to paste into a file or a tool that takes
+SVG — and a notice says when it is there, or why it is not. The size limit of
+a PNG does not apply to it; an SVG over 32 MiB is not copied, and the notice
+then offers *Export as SVG*, as it does when the clipboard does not take the
+text.
+
+For a screen reader, the image and the drawing area carry the diagram's name:
+the title it draws, else its name — the id on its start line, or the file's
+name for a file's only diagram — else its place in the file, as *Diagram 2 of
+flows*. As you type, the diagram is drawn again and again; the screen reader
+is told only what that comes to — that it was rendered, or why not — once
+drawing settles, and is not told it again until it changes. It also hears the
+zoom the buttons, keys, wheel and *Zoom to Area* leave and what came of a
+copy, and VS Code reads out the notice of an export itself. Tab goes from the
+list to the zoom buttons, which are one stop, then on through PNG, Copy and
+Copy SVG to the drawing area, showing where the focus is; Enter or Space
+presses a button. On the zoom buttons, the left and right arrow keys move
+between them, round from either end, rather than moving the diagram.
+
+The panel shows the SVG as an image, so nothing in it can run, and loads
+nothing but its own script and stylesheet.
+
+## Actions above each diagram
+
+*Preview*, *Export SVG* and *Export PNG* sit above the first line of each
+diagram — the `@start…` line in a `.puml` file, the opening fence of a block
+in Markdown — and act on that diagram, wherever the cursor is. In a `.puml`
+file, *Preview* opens the file's preview beside the editor on that diagram. In
+Markdown, it selects the block and opens VS Code's Markdown preview beside the
+editor, which follows the editor's scrolling rather than the block. The two
+exports write the diagram as *Export Diagram as SVG* and *Export Diagram as
+PNG* do, under the same conditions: a saved file in a trusted workspace, and a
+name for the diagram, asked for when it has none. A block holding several
+diagrams, which cannot be exported as one, gets *Preview* only, and a `.puml`
+file with no `@start…` line, whose lines are meant to be included, gets
+nothing. `plantumlLocal.codeLens.enabled` turns the actions off, per folder if
+wanted; so does VS Code's `editor.codeLens`, for every extension's.
+
+## Going to a diagram in a Markdown file
+
+*PlantUML Local: Go to Diagram in Document…* lists the diagram blocks of the
+Markdown file in the editor — named or not, drawn or not, in a block quote or
+a list item — each with its line, the kind its start line declares, the
+heading above it and its title or first line, and moves the cursor to the
+block picked. The list filters on all of that: `mind` finds the mind map,
+`Orders` the blocks under that heading. Edited while the list is open, the
+file is read again, so a pick lands where the block is then. Nothing is drawn
+for the list, and VS Code's own outline of the headings is as it was. From the
+block, the *Preview* action above it opens the Markdown preview.
