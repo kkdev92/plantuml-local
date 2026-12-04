@@ -41,6 +41,7 @@ import { drawingDeps } from './exporting';
 import { refuseUntrusted } from './notices';
 import { Exports, Palettes, Renderer, Renders, Viewers, type ViewerSet } from './services';
 import { isDark, notUpdatedNote, updateModeOf } from './settings';
+import { sourceLabels } from './words';
 
 /** Declares the open previews of PlantUML files. */
 export function registerViewers(module: ModuleBuilder): void {
@@ -61,7 +62,7 @@ export function registerViewers(module: ModuleBuilder): void {
           return 'svg' in source ? source : { error: source.error ?? drawing.pngFailedMessage };
         },
         labels: {
-          errorMessage: (message) => errorMessage(message, l10n),
+          ...sourceLabels(l10n),
           diagram: (position) => l10n.t('Diagram {0}', String(position)),
           unnamed: (position, file) => l10n.t('Diagram {0} of {1}', String(position), file),
           entry: (name, line) => l10n.t('{0} (line {1})', name, String(line)),
@@ -70,18 +71,9 @@ export function registerViewers(module: ModuleBuilder): void {
           gone: l10n.t('The selected diagram could not be identified. Select it again from the list.'),
           choose: l10n.t('Select a diagram from the list.'),
           empty: l10n.t('No diagrams found in this file.'),
-          remoteReference: l10n.t(
-            'Loading files or themes from URLs (!include, !theme) is not supported. Use files in your workspace or bundled libraries and themes.'
-          ),
-          emojiUnavailable: l10n.t(
-            'Emoji syntax (<:name:>) is not supported because emoji images are not included with this extension.'
-          ),
           pages: l10n.t(
             'Multi-page diagrams (newpage) are not supported. Split the pages into separate diagrams, each with its own start and end lines.'
           ),
-          formula: (tag) => l10n.t('The bundled engine does not draw {0} formulas; the formula is left out of the diagram.', tag),
-          embeddedDiagram: l10n.t('The bundled engine does not draw a diagram embedded with {{ … }}; it is left out of the diagram.'),
-          image: l10n.t('The bundled engine draws only images written inline as PNG (data:image/png;base64,…); any other image is drawn as placeholder text.'),
           engineError: (message, line) =>
             line === null
               ? l10n.t('PlantUML error: {0}', errorMessage(message, l10n))
