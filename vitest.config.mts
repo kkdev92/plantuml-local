@@ -40,6 +40,7 @@ export default defineConfig({
         // Thin wiring over vscode + kit; exercised by the integration
         // tests against the built bundle instead.
         'src/extension.ts',
+        'src/features/**',
         // Worker entry and engine loading need the real 8.5 MB engine;
         // covered by test/integration/worker.test.ts.
         'src/worker/index.ts',

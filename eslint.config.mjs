@@ -23,6 +23,10 @@ const READS = {
   diagnostics: { folders: ['core', 'document', 'render', 'includes'] },
   preview: { folders: ['core', 'document', 'render', 'includes'] },
   viewer: { folders: ['core', 'document', 'render', 'includes', 'export'] },
+  features: {
+    folders: ['core', 'grammar', 'document', 'worker', 'render', 'includes', 'language', 'export', 'diagnostics', 'preview', 'viewer'],
+    vscode: true,
+  },
 };
 
 // A folder READS leaves out would be held to nothing, and one that reads a
