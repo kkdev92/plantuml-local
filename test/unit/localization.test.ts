@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-import { errorMessage, type MessageLocalizer } from '../../src/core/messages';
+import { errorMessage, RENDER_STOPS, type MessageLocalizer } from '../../src/core/messages';
 import { findFileDiagrams, findPlantUmlBlocks, isValidBlockName } from '../../src/document/blocks';
 import { withIncludeReason } from '../../src/includes/describe';
 
@@ -135,6 +135,16 @@ describe('renderer error messages', () => {
     expect(translated).not.toBe(en);
     expect(translated).toMatch(/[ぁ-んァ-ヶ一-龠]/);
     expect(translated).not.toMatch(/\{\d+\}/);
+  });
+
+  it('has words in both languages for each reason the renderer itself stops a render for', () => {
+    const stops = Object.values(RENDER_STOPS);
+    expect(stops.length).toBeGreaterThan(0);
+    for (const stop of stops) {
+      const en = errorMessage(stop, english);
+      expect(en, stop).not.toBe(stop);
+      expect(errorMessage(stop, ja), stop).not.toBe(en);
+    }
   });
 
   it('keeps size information and points to the setting rather than the engine option', () => {

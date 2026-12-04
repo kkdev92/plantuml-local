@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import { DEFAULT_MAX_SVG_SIZE, RENDER_TIMEOUT_MS, WORKER_IDLE_TIMEOUT_MS } from '../core/constants';
-import { englishMessages, type MessageLocalizer } from '../core/messages';
+import { englishMessages, RENDER_STOPS, type MessageLocalizer } from '../core/messages';
 import { recognizeGraphvizCrash } from './engine-error';
 import type {
   IncludeLoader,
@@ -143,7 +143,7 @@ export class RendererClient {
 
   dispose(): void {
     this.stopIdleTimer();
-    this.failAll('Extension deactivated');
+    this.failAll(RENDER_STOPS.deactivated);
     void this.worker?.terminate();
     this.worker = null;
     // Nothing is drawn any more: what was waiting for a turn goes on, to find that out.
@@ -259,7 +259,7 @@ export class RendererClient {
       return;
     }
     this.log.warn(this.l10n.t('Rendering timed out after {0} ms. Restarting the render worker.', String(this.timeoutMs)));
-    this.settle(id)?.reject(new Error('Rendering timed out'));
+    this.settle(id)?.reject(new Error(RENDER_STOPS.timedOut));
 
     // The serial queue behind the hung render is wedged — replace the
     // worker. Requests still pending were queued behind the hung one and
@@ -361,7 +361,7 @@ export class RendererClient {
       this.log.debug(this.l10n.t('Render worker stopped (exit code: {0}).', String(code)));
       if (this.worker === created) {
         this.worker = null;
-        this.onWorkerEnded('Render worker exited');
+        this.onWorkerEnded(RENDER_STOPS.workerExited);
       }
     });
 

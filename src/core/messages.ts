@@ -10,6 +10,21 @@ export const englishMessages: MessageLocalizer = {
   t: (message, ...args) => message.replace(/\{(\d+)\}/g, (placeholder, index: string) => args[Number(index)] ?? placeholder),
 };
 
+/**
+ * Why the renderer's client fails a render the engine did not fail: the
+ * message of the error it rejects with. What tells one from another later,
+ * the code of a problem and the words shown for it, reads the message from
+ * here, so that it is written once.
+ */
+export const RENDER_STOPS = {
+  /** The render took longer than its time limit. */
+  timedOut: 'Rendering timed out',
+  /** The worker ended while it drew the diagram. */
+  workerExited: 'Render worker exited',
+  /** The extension is being deactivated. */
+  deactivated: 'Extension deactivated',
+} as const;
+
 /** Separates the location added by recognizeEngineError, including parentheses in a path. */
 export function splitErrorLocation(message: string): { detail: string; origin: string; line: string } | null {
   const line = /, line (\d+)\)$/.exec(message);
@@ -57,11 +72,11 @@ export function errorMessage(message: string, l10n: MessageLocalizer): string {
 
 function translateDetail(detail: string, l10n: MessageLocalizer): string {
   switch (detail) {
-    case 'Rendering timed out':
+    case RENDER_STOPS.timedOut:
       return l10n.t('Rendering timed out. Try simplifying the diagram or reducing the number of included files.');
-    case 'Render worker exited':
+    case RENDER_STOPS.workerExited:
       return l10n.t('The diagram renderer stopped unexpectedly. Run "PlantUML Local: Clear Render Cache and Re-render" to try again.');
-    case 'Extension deactivated':
+    case RENDER_STOPS.deactivated:
       return l10n.t('Rendering stopped because PlantUML Local was deactivated.');
     case 'PlantUML rendering failed':
       return l10n.t('PlantUML could not render this diagram. Check its source code and try again.');
