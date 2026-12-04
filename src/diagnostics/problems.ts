@@ -19,6 +19,7 @@
 import { EMOJI_UNAVAILABLE, remoteReferenceLine } from '../core/constants';
 import { bundledLibrary } from '../core/libraries';
 import { splitLines } from '../core/lines';
+import { RENDER_STOPS } from '../core/messages';
 import { notationLabel, unsupportedNotations } from '../core/notation';
 import { diagramShape } from '../core/shape';
 import type { PlantUmlBlock } from '../document/blocks';
@@ -159,7 +160,7 @@ export function renderProblems(
       // gives the size and points to the setting that passes that option.
       return atStart(PROBLEM_CODES.LIM001, labels.errorMessage(message));
     }
-    if (message === 'Rendering timed out') {
+    if (message === RENDER_STOPS.timedOut) {
       return atStart(PROBLEM_CODES.RUN001, labels.errorMessage(message));
     }
     return atStart(PROBLEM_CODES.RUN002, labels.errorMessage(message));

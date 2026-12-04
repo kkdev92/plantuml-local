@@ -14,6 +14,7 @@ import { realpath } from 'node:fs/promises';
 import * as vscode from 'vscode';
 
 import { AUTO_EXPORT_DELAY_MS, COMMANDS, CONFIG } from '../core/constants';
+import { RENDER_STOPS } from '../core/messages';
 import { blockAtLine, isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { lookAtOutput, sameLook, type OutputLook, type OutputRefusal } from '../export/auto-export';
 import { SaveSync, stopsToTell, watchedFiles, type SyncOutcome, type SyncStop } from '../export/auto-sync';
@@ -905,7 +906,7 @@ export function registerAutoExport(module: ModuleBuilder): void {
           draw: async (source, dark, load) => {
             await renderer.whenIdle();
             if (stopped) {
-              throw new Error('Extension deactivated');
+              throw new Error(RENDER_STOPS.deactivated);
             }
             return renderer.draw(source, dark, load);
           },
