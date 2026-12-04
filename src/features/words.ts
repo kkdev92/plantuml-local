@@ -43,11 +43,26 @@ export function includeLabels(l10n: L10n): IncludeLabels {
   };
 }
 
-/** What the Problems panel says of the problems of a diagram, in the user's language. */
-export function problemLabels(l10n: L10n): ProblemLabels {
+/**
+ * What is said of a diagram's source wherever it is checked: in the Markdown
+ * preview, in the preview of a PlantUML file and in the Problems panel.
+ */
+export function sourceLabels(
+  l10n: L10n
+): Pick<ProblemLabels, 'errorMessage' | 'remoteReference' | 'emojiUnavailable' | 'formula' | 'embeddedDiagram' | 'image'> {
   return {
     errorMessage: (message) => errorMessage(message, l10n),
     remoteReference: l10n.t('Loading files or themes from URLs (!include, !theme) is not supported. Use files in your workspace or bundled libraries and themes.'),
+    emojiUnavailable: l10n.t('Emoji syntax (<:name:>) is not supported because emoji images are not included with this extension.'),
+    formula: (tag) => l10n.t('The bundled engine does not draw {0} formulas; the formula is left out of the diagram.', tag),
+    embeddedDiagram: l10n.t('The bundled engine does not draw a diagram embedded with {{ … }}; it is left out of the diagram.'),
+    image: l10n.t('The bundled engine draws only images written inline as PNG (data:image/png;base64,…); any other image is drawn as placeholder text.'),
+  };
+}
+
+/** What is said of a code block that is not one whole diagram, in the Markdown preview and in the Problems panel. */
+export function blockLabels(l10n: L10n): Pick<ProblemLabels, 'severalDiagrams' | 'pages' | 'missingEnd' | 'beforeStart'> {
+  return {
     severalDiagrams: l10n.t(
       'Each PlantUML code block can contain only one diagram. Move each diagram into a separate code block.'
     ),
@@ -57,12 +72,16 @@ export function problemLabels(l10n: L10n): ProblemLabels {
     missingEnd: (end) =>
       l10n.t('The closing {0} line is missing. It has been added for rendering; the source is unchanged.', end),
     beforeStart: (start) => l10n.t('Lines before {0} are ignored when rendering this diagram.', start),
-    formula: (tag) => l10n.t('The bundled engine does not draw {0} formulas; the formula is left out of the diagram.', tag),
-    embeddedDiagram: l10n.t('The bundled engine does not draw a diagram embedded with {{ … }}; it is left out of the diagram.'),
-    image: l10n.t('The bundled engine draws only images written inline as PNG (data:image/png;base64,…); any other image is drawn as placeholder text.'),
+  };
+}
+
+/** What the Problems panel says of the problems of a diagram, in the user's language. */
+export function problemLabels(l10n: L10n): ProblemLabels {
+  return {
+    ...sourceLabels(l10n),
+    ...blockLabels(l10n),
     themeFrom: l10n.t('Use a bundled theme or a theme file in your workspace.'),
     libraryNotBundled: (library) => libraryNotBundled(library, l10n),
-    emojiUnavailable: l10n.t('Emoji syntax (<:name:>) is not supported because emoji images are not included with this extension.'),
   };
 }
 
