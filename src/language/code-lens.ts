@@ -5,7 +5,7 @@
  */
 
 import { diagramShape, hasStartLine } from '../core/shape';
-import type { PlantUmlBlock } from '../export/blocks';
+import type { PlantUmlBlock } from '../document/blocks';
 
 /** What a lens does with its diagram: shows it, or writes it as SVG or PNG. */
 export type DiagramAction = 'preview' | 'svg' | 'png';

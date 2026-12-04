@@ -1,5 +1,5 @@
 import { lineBreaks, splitLines } from '../core/lines';
-import { findFileDiagrams, type PlantUmlBlock } from '../export/blocks';
+import { findFileDiagrams, type PlantUmlBlock } from '../document/blocks';
 
 export interface TextChange {
   rangeOffset: number;

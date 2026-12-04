@@ -10,7 +10,7 @@
 
 import { splitLines } from '../core/lines';
 import { forEachCodeLine, START } from '../core/shape';
-import { findPlantUmlBlocks, proseLinesOf } from '../export/blocks';
+import { findPlantUmlBlocks, proseLinesOf } from '../document/blocks';
 
 /** One block of a document, as the list shows it. */
 export interface DiagramEntry {

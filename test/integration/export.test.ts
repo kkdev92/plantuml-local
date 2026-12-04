@@ -5,7 +5,7 @@ import { Worker } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { RenderResponseMessage } from '../../src/core/types';
-import { findFileDiagrams, findPlantUmlBlocks } from '../../src/export/blocks';
+import { findFileDiagrams, findPlantUmlBlocks } from '../../src/document/blocks';
 import { exportAll, svgSize, type ExporterDeps } from '../../src/export/exporter';
 
 /**

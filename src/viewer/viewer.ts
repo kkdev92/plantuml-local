@@ -25,7 +25,7 @@ import { DIAGRAM_BACKDROP, EMOJI_UNAVAILABLE, hasRemoteReference } from '../core
 import { notationLabel, unsupportedKinds } from '../core/notation';
 import { diagramShape } from '../core/shape';
 import type { DiagramRender, IncludedStyle } from '../core/types';
-import { blockAtLine, type PlantUmlBlock } from '../export/blocks';
+import { blockAtLine, type PlantUmlBlock } from '../document/blocks';
 import type { PngSource } from '../export/exporter';
 import { withIncludeReason } from '../includes/describe';
 import { changeTo } from '../includes/tracking';

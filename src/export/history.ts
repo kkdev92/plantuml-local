@@ -19,7 +19,7 @@
  * the state arrives through {@link HistoryStore}.
  */
 
-import type { NameBasis, PlantUmlBlock } from './blocks';
+import type { NameBasis, PlantUmlBlock } from '../document/blocks';
 import { canonicalJson, isInputManifest, type InputManifest } from './manifest';
 import { isLastExport, sha256, type ExportRecords } from './ownership';
 

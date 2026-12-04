@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, isProseLine, isValidBlockName } from '../../src/export/blocks';
+import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, isProseLine, isValidBlockName } from '../../src/document/blocks';
 
 const md = (...lines: string[]): string => lines.join('\n');
 

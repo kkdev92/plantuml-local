@@ -5,7 +5,7 @@ import type { DiagramRender, IncludedStyle } from '../core/types';
 import { withIncludeReason } from '../includes/describe';
 import { recognizeEngineError } from '../render/engine-error';
 import { drawReadable } from '../render/palette';
-import { isValidBlockName, type PlantUmlBlock } from './blocks';
+import { isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { digestOf, OutputBuffer, sameDigest, type Digest, type Held, type SpoolDeps } from './buffer';
 import { artifactKey, sameKey, type ArtifactKey, type ArtifactRecord, type RecordResult } from './history';
 import { canonicalJson, inputManifest, type InputManifest, type RendererIdentity } from './manifest';

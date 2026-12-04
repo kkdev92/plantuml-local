@@ -57,13 +57,14 @@ src/
 ├── core/            constants, shared types and the source checks the previews,
 │                    the Problems panel and the export share
 ├── diagnostics/     the problems of each diagram, for the Problems panel
-├── export/          finds the diagram blocks of a Markdown or PlantUML file and
-│                    writes them as SVG or PNG files — one, a file's or a
-│                    folder's — with the image links and the record of the
-│                    files written and what each was drawn from, checks
-│                    whether the images exported are still what an export
-│                    would write, and exports the SVG files of the diagrams
-│                    allowed again when their files are saved
+├── document/        finds the diagram blocks of a Markdown or PlantUML file
+├── export/          writes the diagram blocks of a document as SVG or PNG
+│                    files — one, a file's or a folder's — with the image
+│                    links and the record of the files written and what each
+│                    was drawn from, checks whether the images exported are
+│                    still what an export would write, and exports the SVG
+│                    files of the diagrams allowed again when their files are
+│                    saved
 ├── grammar/         syntax highlighting for PlantUML files and ```plantuml
 │                    fences: TextMate grammars written as TypeScript, built
 │                    into dist/syntaxes/

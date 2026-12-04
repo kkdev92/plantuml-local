@@ -4,7 +4,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { errorMessage, type MessageLocalizer } from '../../src/core/messages';
-import { findFileDiagrams, findPlantUmlBlocks, isValidBlockName } from '../../src/export/blocks';
+import { findFileDiagrams, findPlantUmlBlocks, isValidBlockName } from '../../src/document/blocks';
 import { withIncludeReason } from '../../src/includes/describe';
 
 const root = join(__dirname, '../..');

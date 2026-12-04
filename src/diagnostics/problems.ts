@@ -21,7 +21,7 @@ import { bundledLibrary } from '../core/libraries';
 import { splitLines } from '../core/lines';
 import { notationLabel, unsupportedNotations } from '../core/notation';
 import { diagramShape } from '../core/shape';
-import type { PlantUmlBlock } from '../export/blocks';
+import type { PlantUmlBlock } from '../document/blocks';
 import { withIncludeReason } from '../includes/describe';
 import { includeLineOf, type IncludeAsk } from '../includes/directives';
 import { GRAPHVIZ_CRASHED, recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';

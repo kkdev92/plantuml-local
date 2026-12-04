@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DiagramRender } from '../../src/core/types';
-import { findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../../src/export/blocks';
+import { findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../../src/document/blocks';
 import {
   checkFreshness,
   FRESHNESS_LIMITS,

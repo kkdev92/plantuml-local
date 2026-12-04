@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { checkSource, PROBLEM_CODES, renderProblems, type ProblemLabels } from '../../src/diagnostics/problems';
-import { findPlantUmlBlocks, type PlantUmlBlock } from '../../src/export/blocks';
+import { findPlantUmlBlocks, type PlantUmlBlock } from '../../src/document/blocks';
 
 const LABELS: ProblemLabels = {
   errorMessage: (message) => message,
