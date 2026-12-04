@@ -14,9 +14,9 @@ import { createVscodeStub } from './helpers/vscode-stub';
  * `assertManifestMatches` compares the part both sides state: command ids, and
  * each setting's type, default, allowed values and scope. It also holds
  * `engines.vscode` to the floor of the kit this extension is built on, which
- * nothing else compares. The declarations live in src/extension.ts, which
- * imports `vscode`, so this reads them from the built bundle the way the other
- * integration tests do. Requires `npm run bundle`.
+ * nothing else compares. The declarations live in src/features/contracts.ts,
+ * and the bundle exports them: this reads them from the built bundle the way
+ * the other integration tests do. Requires `npm run bundle`.
  */
 
 const extensionPath = join(__dirname, '../../dist/extension.js');

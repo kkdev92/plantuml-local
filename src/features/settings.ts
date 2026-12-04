@@ -25,7 +25,7 @@ export function isDark(theme: 'auto' | 'light' | 'dark'): boolean {
   return kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast;
 }
 
-/** How the settings accessor is seen by the helpers below. */
+/** How the settings accessor is seen by the features' helpers. */
 export type SettingsReader = {
   read(scope?: { resource: vscode.Uri }): { values: Record<string, unknown> };
   inspect(
@@ -34,7 +34,7 @@ export type SettingsReader = {
   ): { globalValue?: unknown; workspaceValue?: unknown; workspaceFolderValue?: unknown } | undefined;
 };
 
-/** How the localisation service is seen by the helpers below. */
+/** How the localisation service is seen by the features' helpers. */
 export type L10n = { t(message: string, ...args: string[]): string };
 
 /**

@@ -8,8 +8,8 @@ import tseslint from 'typescript-eslint';
  * What each folder of src/ may import besides its own files: only folders
  * listed above it here, so that no two folders read each other. Where
  * `vscode` is not set, the folder does not import the `vscode` module
- * either: its files are tested as plain modules. src/extension.ts, which
- * wires the folders together, reads them all.
+ * either: its files are tested as plain modules. src/features, which wires
+ * the folders to VS Code, reads them all, and src/extension.ts reads it.
  */
 const READS = {
   core: { folders: [] },

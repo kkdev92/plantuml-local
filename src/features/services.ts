@@ -114,7 +114,7 @@ export const IncludeWatch: ServiceToken<IncludeWatcher> = serviceToken<IncludeWa
  * refreshes once more after refreshes that came close together.
  *
  * A function rather than an object, so the container cannot dispose it — the
- * preview's registration below cancels it instead.
+ * preview's registration cancels it instead (src/features/preview.ts).
  */
 export const RequestRefresh: ServiceToken<Refresh> = serviceToken<Refresh>('plantuml.requestRefresh');
 

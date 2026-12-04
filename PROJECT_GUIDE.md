@@ -67,8 +67,9 @@ src/
 │                    still what an export would write, and exports the SVG
 │                    files of the diagrams allowed again when their files are
 │                    saved
-├── features/        what extension.ts wires, a file for each feature: the
-│                    commands and the providers as VS Code calls them, with
+├── features/        what the extension contributes to VS Code, a file for each
+│                    feature: its commands and providers, written with vscode
+│                    and @kkdev92/vscode-ext-kit over the folders here, and
 │                    the settings and the commands the extension declares
 ├── grammar/         syntax highlighting for PlantUML files and ```plantuml
 │                    fences: TextMate grammars written as TypeScript, built
@@ -95,8 +96,8 @@ src/
 ├── worker/          render worker: DOM shims, engine loading, serial queue,
 │                    SVG sanitiser, approximate text metrics, include loader,
 │                    network guard, bundled libraries
-└── extension.ts     commands and wiring: vscode + @kkdev92/vscode-ext-kit + the
-                     above
+└── extension.ts     the entry point: the features, in the order they are
+                     declared
 media/               the pages of the .puml preview and of the PNG panel, and the
                      Markdown preview's stylesheet
 types/               what VS Code gives those pages, for their type check
@@ -141,8 +142,8 @@ Two architectural constraints worth knowing before you change things:
 The folders of `src/` read each other in one direction only. `READS` in
 `eslint.config.mjs` lists what each may import, and `npm run lint` fails on an
 import that goes the other way and on a folder the list leaves out. Only
-`includes/`, `language/`, `features/` and `extension.ts` import `vscode`; the
-other folders are tested as plain modules.
+`includes/`, `language/` and `features/` import `vscode`; the other folders are
+tested as plain modules.
 
 ## Development Workflow
 
