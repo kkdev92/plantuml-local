@@ -30,7 +30,7 @@ afterEach(() => {
 
 describe('RendererClient', () => {
   it('rejects a hung render after the timeout instead of waiting forever', async () => {
-    client = new RendererClient(hangWorkerPath, log, 250);
+    client = new RendererClient(hangWorkerPath, log, { timeoutMs: 250 });
 
     await expect(client.render('@startuml\nA -> B\n@enduml', false)).rejects.toThrow(
       'Rendering timed out'
@@ -40,9 +40,12 @@ describe('RendererClient', () => {
 
   it('logs timeouts in Japanese without changing the renderer error used by callers', async () => {
     const japanese = JSON.parse(readFileSync(join(__dirname, '../../l10n/bundle.l10n.ja.json'), 'utf8')) as Record<string, string>;
-    client = new RendererClient(hangWorkerPath, log, 250, undefined, {
-      t: (message, ...args) => (japanese[message] ?? message).replace(/\{(\d+)\}/g,
-        (placeholder, index: string) => args[Number(index)] ?? placeholder),
+    client = new RendererClient(hangWorkerPath, log, {
+      timeoutMs: 250,
+      l10n: {
+        t: (message, ...args) => (japanese[message] ?? message).replace(/\{(\d+)\}/g,
+          (placeholder, index: string) => args[Number(index)] ?? placeholder),
+      },
     });
     await expect(client.render('@startuml\nA -> B\n@enduml', false)).rejects.toThrow('Rendering timed out');
     expect(log.warn).toHaveBeenCalledWith('描画が 250 ミリ秒以内に完了しなかったため、描画用ワーカーを再起動します。');
@@ -53,7 +56,7 @@ describe('RendererClient', () => {
     // test moves the clock, never while the new worker is still starting,
     // which on a busy machine can take longer than the limit itself.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    client = new RendererClient(wedgeWorkerPath, log, 250);
+    client = new RendererClient(wedgeWorkerPath, log, { timeoutMs: 250 });
 
     const hung = client.render('@startuml\nHANG\n@enduml', false);
     const queued = client.render('@startuml\nA -> B\n@enduml', false);
@@ -77,7 +80,7 @@ describe('RendererClient', () => {
     // under a limit of 250 ms: it waited 200 ms behind the first and then
     // took 200 ms itself.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    client = new RendererClient(stepWorkerPath, log, 250);
+    client = new RendererClient(stepWorkerPath, log, { timeoutMs: 250 });
 
     const first = client.render('first', false);
     const second = expect(client.render('second', false)).resolves.toBe('<svg>second</svg>');
@@ -93,7 +96,7 @@ describe('RendererClient', () => {
 
   it('stops a render that hangs a full time limit after its turn came', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    client = new RendererClient(stepWorkerPath, log, 250);
+    client = new RendererClient(stepWorkerPath, log, { timeoutMs: 250 });
 
     const first = client.render('first', false);
     let ended = false;
@@ -127,7 +130,7 @@ describe('RendererClient', () => {
 
   it('passes the configured SVG edge limit to the engine on each render', async () => {
     let maxSvgSize = 1;
-    client = new RendererClient(realWorkerPath, log, undefined, undefined, undefined, () => maxSvgSize);
+    client = new RendererClient(realWorkerPath, log, { maxSvgSize: () => maxSvgSize });
 
     await expect(client.render('@startuml\nAlice -> Bob : Hello\n@enduml', false)).rejects.toThrow('max 1');
 
@@ -193,7 +196,7 @@ describe('RendererClient', () => {
 
     it('draws the renders queued behind the one it ended on with a new worker', async () => {
       log.debug.mockClear();
-      client = new RendererClient(exitWorkerPath, log, 60_000);
+      client = new RendererClient(exitWorkerPath, log, { timeoutMs: 60_000 });
 
       const lost = expect(client.render('EXIT', false)).rejects.toThrow('Render worker exited');
       // It never started, so it is not failed with the one the worker ended on.
@@ -211,7 +214,7 @@ describe('RendererClient', () => {
     });
 
     it('does the same when the worker ends by an error', async () => {
-      client = new RendererClient(exitWorkerPath, log, 60_000);
+      client = new RendererClient(exitWorkerPath, log, { timeoutMs: 60_000 });
 
       const lost = expect(client.render('THROW', false)).rejects.toThrow('worker broke');
       const queued = expect(client.render('A -> B', false)).resolves.toBe('<svg>A -> B</svg>');
@@ -221,7 +224,7 @@ describe('RendererClient', () => {
 
     it('fails the renders that wait when the new worker ends too before it has drawn any', async () => {
       log.debug.mockClear();
-      client = new RendererClient(exitWorkerPath, log, 60_000);
+      client = new RendererClient(exitWorkerPath, log, { timeoutMs: 60_000 });
 
       const first = expect(client.render('EXIT', false)).rejects.toThrow('Render worker exited');
       const second = expect(client.render('EXIT', false)).rejects.toThrow('Render worker exited');
@@ -238,7 +241,7 @@ describe('RendererClient', () => {
   });
 
   it('rejects everything outstanding on dispose', async () => {
-    client = new RendererClient(hangWorkerPath, log, 60_000);
+    client = new RendererClient(hangWorkerPath, log, { timeoutMs: 60_000 });
     const pending = client.render('@startuml\nA -> B\n@enduml', false);
 
     client.dispose();
@@ -248,12 +251,12 @@ describe('RendererClient', () => {
 
   describe('waiting for a turn', () => {
     it('lets through at once when nothing is in flight', async () => {
-      client = new RendererClient(wedgeWorkerPath, log, 60_000);
+      client = new RendererClient(wedgeWorkerPath, log, { timeoutMs: 60_000 });
       await expect(client.whenIdle()).resolves.toBeUndefined();
     });
 
     it('waits for the renders in flight, and lets a caller drawing one after another ask for its next first', async () => {
-      client = new RendererClient(wedgeWorkerPath, log, 60_000);
+      client = new RendererClient(wedgeWorkerPath, log, { timeoutMs: 60_000 });
       const renderer = client;
       const order: string[] = [];
       // A caller drawing two diagrams in a row, as a preview does.
@@ -270,7 +273,7 @@ describe('RendererClient', () => {
 
     it('keeps waiting while a render hangs, and lets through once it has timed out', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      client = new RendererClient(wedgeWorkerPath, log, 250);
+      client = new RendererClient(wedgeWorkerPath, log, { timeoutMs: 250 });
       const hung = client.render('@startuml\nHANG\n@enduml', false);
       const timedOut = expect(hung).rejects.toThrow('Rendering timed out');
       let through = false;
@@ -286,7 +289,7 @@ describe('RendererClient', () => {
     });
 
     it('lets through what waits once the client is disposed', async () => {
-      client = new RendererClient(hangWorkerPath, log, 60_000);
+      client = new RendererClient(hangWorkerPath, log, { timeoutMs: 60_000 });
       const pending = client.render('@startuml\nA -> B\n@enduml', false);
       const turn = client.whenIdle();
       client.dispose();
@@ -300,7 +303,7 @@ describe('RendererClient', () => {
     it('shuts the worker down once it has been idle, and restarts on demand', async () => {
       // The worker holds the engine, the WASM and any sprite library a
       // diagram pulled in; that should not outlive the editing session.
-      client = new RendererClient(realWorkerPath, log, 30_000, 150);
+      client = new RendererClient(realWorkerPath, log, { timeoutMs: 30_000, idleTimeoutMs: 150 });
 
       const first = await client.render('@startuml\nAlice -> Bob : Hello\n@enduml', false);
       expect(first).toContain('Hello');
@@ -319,7 +322,7 @@ describe('RendererClient', () => {
 
     it('does not shut down while a render is still in flight', async () => {
       // Idle window far shorter than the render it must not interrupt.
-      client = new RendererClient(hangWorkerPath, log, 800, 100);
+      client = new RendererClient(hangWorkerPath, log, { timeoutMs: 800, idleTimeoutMs: 100 });
 
       await expect(client.render('@startuml\nA -> B\n@enduml', false)).rejects.toThrow(
         'Rendering timed out'

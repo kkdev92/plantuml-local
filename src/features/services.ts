@@ -199,11 +199,9 @@ export function registerServices(module: ModuleBuilder): void {
         // owns the channel's level, and an extension cannot raise it. Read on
         // every entry, so a change applies without a reload.
         filterLogger(logger, () => settings.read().values[CONFIG.LOG_LEVEL]),
-        undefined,
-        undefined,
-        l10n,
-        () => {
-          return configuredMaxSvgSize(settings.read().values[CONFIG.MAX_SVG_SIZE]);
+        {
+          l10n,
+          maxSvgSize: (): number => configuredMaxSvgSize(settings.read().values[CONFIG.MAX_SVG_SIZE]),
         }
       ),
   });

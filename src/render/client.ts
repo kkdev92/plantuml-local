@@ -50,6 +50,18 @@ export class RenderFailure extends Error {
     super(message);
   }
 }
+/** What a {@link RendererClient} can be told besides where its worker is and where it logs. */
+export interface RendererOptions {
+  /** How long a render may take, in milliseconds: {@link RENDER_TIMEOUT_MS} when left out. */
+  timeoutMs?: number;
+  /** How long the worker may be idle before it is stopped, in milliseconds: {@link WORKER_IDLE_TIMEOUT_MS} when left out. */
+  idleTimeoutMs?: number;
+  /** The words of what is logged: English when left out. */
+  l10n?: MessageLocalizer;
+  /** The longest edge an SVG may have, asked at each render: {@link DEFAULT_MAX_SVG_SIZE} when left out. */
+  maxSvgSize?: () => number;
+}
+
 export class RendererClient {
   private worker: Worker | null = null;
   private nextId = 1;
@@ -73,14 +85,21 @@ export class RendererClient {
    */
   private takingOver = false;
 
+  private readonly timeoutMs: number;
+  private readonly idleTimeoutMs: number;
+  private readonly l10n: MessageLocalizer;
+  private readonly maxSvgSize: () => number;
+
   constructor(
     private readonly workerPath: string,
     private readonly log: RenderLog,
-    private readonly timeoutMs: number = RENDER_TIMEOUT_MS,
-    private readonly idleTimeoutMs: number = WORKER_IDLE_TIMEOUT_MS,
-    private readonly l10n: MessageLocalizer = englishMessages,
-    private readonly maxSvgSize: () => number = () => DEFAULT_MAX_SVG_SIZE
-  ) {}
+    options: RendererOptions = {}
+  ) {
+    this.timeoutMs = options.timeoutMs ?? RENDER_TIMEOUT_MS;
+    this.idleTimeoutMs = options.idleTimeoutMs ?? WORKER_IDLE_TIMEOUT_MS;
+    this.l10n = options.l10n ?? englishMessages;
+    this.maxSvgSize = options.maxSvgSize ?? ((): number => DEFAULT_MAX_SVG_SIZE);
+  }
 
   /** Renders `source`; `load` answers its local includes, which fail without one. */
   render(source: string, dark: boolean, load?: IncludeLoader): Promise<string> {
