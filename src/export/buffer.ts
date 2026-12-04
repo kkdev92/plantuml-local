@@ -20,7 +20,7 @@
  * the files arrive through {@link SpoolDeps}.
  */
 
-import { sha256 } from './ownership';
+import { sha256 } from '../core/digest';
 
 /** The most bytes of drawings held in memory at once. */
 export const OUTPUT_BUFFER_LIMIT = 64 * 1024 * 1024;

@@ -1,7 +1,7 @@
+import { engineLineType, type EngineLineType } from '../core/engine-lines';
 import { forEachCodeLine } from '../core/shape';
 import type { LibraryRead, ReplayFinding } from '../core/types';
 import { BUILTINS } from '../grammar/preprocessor';
-import { engineLineType, type EngineLineType } from '../language/declarations';
 import { AUDITED_LIBRARIES, AUDITED_THEMES, VOLATILE_FUNCTIONS } from './audit';
 
 /**

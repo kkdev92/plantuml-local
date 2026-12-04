@@ -1,5 +1,5 @@
+import { hasLocalInclude } from '../core/local-files';
 import type { DiagramRender } from '../core/types';
-import { hasLocalInclude } from '../includes/describe';
 
 /**
  * Lets the preview and the diagnostics share renders.

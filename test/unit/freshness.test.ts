@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { sha256 } from '../../src/core/digest';
 import type { DiagramRender } from '../../src/core/types';
 import { findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../../src/document/blocks';
 import {
@@ -13,7 +14,6 @@ import {
 } from '../../src/export/freshness';
 import { artifactKey, type ArtifactKey, type ArtifactRecord } from '../../src/export/history';
 import { inputManifest, RENDER_CONTRACT, type InputManifest, type RendererIdentity } from '../../src/export/manifest';
-import { sha256 } from '../../src/export/ownership';
 import { recheckInputs, type DrawnFrom, type InputChange } from '../../src/export/recheck';
 
 const DOC = 'file:///repo/docs/design.md';

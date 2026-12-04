@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
+import { sha256 } from '../../src/core/digest';
 import { findFileDiagrams, findPlantUmlBlocks } from '../../src/document/blocks';
 import {
   artifactKey,
@@ -15,7 +16,6 @@ import {
   type History,
 } from '../../src/export/history';
 import { inputManifest, type InputManifest } from '../../src/export/manifest';
-import { sha256 } from '../../src/export/ownership';
 
 const DOC = 'file:///repo/docs/design.md';
 

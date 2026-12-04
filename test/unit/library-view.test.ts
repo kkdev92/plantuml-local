@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { splitLines } from '../../src/core/lines';
 import type { Declaration } from '../../src/language/declarations';
-import { libraryOfPath, libraryPath, libraryText, LIBRARY_SCHEME } from '../../src/language/library-view';
+import { libraryOfPath, libraryPath, libraryText, LIBRARY_SCHEME } from '../../src/includes/library-view';
 
 const assets = join(__dirname, '../../assets');
 

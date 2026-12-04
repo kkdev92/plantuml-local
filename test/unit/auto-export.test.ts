@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { sha256 } from '../../src/core/digest';
 import { lookAtOutput, sameLook, type OutputLook } from '../../src/export/auto-export';
 import type { OutputRead } from '../../src/export/freshness';
 import type { ArtifactKey, ArtifactRecord } from '../../src/export/history';
-import { sha256 } from '../../src/export/ownership';
 
 const DOC = 'file:///repo/docs/design.md';
 const OUTPUT = 'file:///repo/docs/images/orders.svg';

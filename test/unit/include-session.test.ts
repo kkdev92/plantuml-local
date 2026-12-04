@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { INCLUDE_LIMITS } from '../../src/core/constants';
+import { hasLocalInclude } from '../../src/core/local-files';
 import type { IncludeRequestMessage } from '../../src/core/types';
 import { includeAccess, type DocumentFacts } from '../../src/includes/access';
 import {
   describeIncludeFailure,
   describeIncludeFailures,
-  hasLocalInclude,
   withIncludeReason,
   type IncludeLabels,
 } from '../../src/includes/describe';

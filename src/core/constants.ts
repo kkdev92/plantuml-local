@@ -205,12 +205,12 @@ export const AUTO_EXPORT_DELAY_MS = 500;
 /**
  * Hard ceiling for a single render, in milliseconds.
  *
- * Renders normally finish in well under a second (the first one pays
- * ~0.4 s of WASM initialisation). Pathological input, however, can spin
- * the engine indefinitely, and because renders are serialised a hung
- * render wedges every render queued behind it. On timeout the client
- * rejects the request and restarts the worker, which draws the renders
- * that were queued behind it.
+ * Renders normally finish in well under a second (the first one, which
+ * also initialises the WASM, in around half a second). Pathological input,
+ * however, can spin the engine indefinitely, and because renders are
+ * serialised a hung render wedges every render queued behind it. On
+ * timeout the client rejects the request and restarts the worker, which
+ * draws the renders that were queued behind it.
  *
  * The ceiling runs from when the worker gets to a render, not from when
  * it was asked for: a render waiting behind others is not hung.

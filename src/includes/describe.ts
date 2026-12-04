@@ -1,38 +1,11 @@
 import { MAX_SEARCH_FOLDERS, type SearchFoldersProblem } from './resolver';
 import type { IncludeFailure, IncludeFailureReason } from './session';
-import { splitLines } from '../core/lines';
 import { splitErrorLocation } from '../core/messages';
 
 /**
  * Says why a local include failed, in words the caller localised
- * (vscode.l10n), and tells which diagrams can have one at all.
+ * (vscode.l10n).
  */
-
-/**
- * A line that may ask for a local file: `!include`, `!include_once` or
- * `!include_many` with anything but a library (`<…>`) or a URL, a variable
- * included; `!includesub` of a file (`file!PART`, where the sub of the
- * diagram itself has no `!`); `!theme … from` a folder rather than a
- * library or a URL. A source without one never makes the engine ask, so it
- * is drawn without a loader and shared between documents as before.
- */
-const LOCAL_FILE_LINES: readonly RegExp[] = [
-  /^[ \t]*!include(?:_once|_many)?\b(?![ \t]*(?:<|https?:\/\/))/i,
-  /^[ \t]*!includesub[ \t]+[^<\s][^!\n]*!/i,
-  /^[ \t]*!theme[ \t]+\S.*?[ \t]from[ \t]+(?!<|https?:\/\/)\S/i,
-];
-
-const asksForLocalFile = (line: string): boolean => LOCAL_FILE_LINES.some((pattern) => pattern.test(line));
-
-/** Whether `source` may include a local file. */
-export function hasLocalInclude(source: string): boolean {
-  return splitLines(source).some(asksForLocalFile);
-}
-
-/** The line (from 0) of the first line of `source` that may include a local file, or -1. */
-export function firstLocalIncludeLine(source: string): number {
-  return splitLines(source).findIndex(asksForLocalFile);
-}
 
 /**
  * The path the engine asked the loader for, when an error message of its

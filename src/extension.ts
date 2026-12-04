@@ -118,7 +118,7 @@ import { recheckInputs, type InputChange } from './export/recheck';
 import { findColors, hexOf, rgbOf } from './core/colors';
 import { splitLines } from './core/lines';
 import { documentColumnOf, documentLineOf } from './core/positions';
-import { hasStartLine } from './core/shape';
+import { hasStartLine, lineContext } from './core/shape';
 import { errorMessage, libraryNotBundled } from './core/messages';
 import { configuredMaxSvgSize } from './core/render-settings';
 import { lineAfterEdits, planReferenceEdits, type ReferenceEdit } from './export/references';
@@ -127,7 +127,6 @@ import { scanText, type ReplayReason } from './export/replay';
 import {
   diagramAt,
   expandSnippet,
-  lineContext,
   mightSuggest,
   readCompletionData,
   suggest,
@@ -189,7 +188,7 @@ import {
   helpMarkdown,
   inlineCode,
 } from './language/hover';
-import { LIBRARY_SCHEME, libraryOfPath, libraryPath, libraryText } from './language/library-view';
+import { LIBRARY_SCHEME, libraryOfPath, libraryPath, libraryText } from './includes/library-view';
 import { settingAt, settingHelp, settingSuggestions, type StyleNames } from './language/style';
 import { templatePlace } from './language/templates';
 import { missingEndAt, namesDiagram, unnamedAt, withName } from './language/code-actions';
@@ -5842,7 +5841,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
         };
       };
 
-      /** The read-only view of file `key` of the bundled library `library` (src/language/library-view.ts). */
+      /** The read-only view of file `key` of the bundled library `library` (src/includes/library-view.ts). */
       const libraryUri = (library: string, key: string): vscode.Uri =>
         vscode.Uri.from({ scheme: LIBRARY_SCHEME, path: libraryPath(library, key, libraries.fileName(library, key)) });
 

@@ -1,0 +1,34 @@
+/**
+ * Tells which diagrams can read a local file at all, from their source and
+ * before anything is drawn: the shared renders, the palette and the
+ * previews ask it, as the reading of the files themselves does
+ * (src/includes/).
+ */
+
+import { splitLines } from './lines';
+
+/**
+ * A line that may ask for a local file: `!include`, `!include_once` or
+ * `!include_many` with anything but a library (`<…>`) or a URL, a variable
+ * included; `!includesub` of a file (`file!PART`, where the sub of the
+ * diagram itself has no `!`); `!theme … from` a folder rather than a
+ * library or a URL. A source without one never makes the engine ask, so it
+ * is drawn without a loader and shared between documents as before.
+ */
+const LOCAL_FILE_LINES: readonly RegExp[] = [
+  /^[ \t]*!include(?:_once|_many)?\b(?![ \t]*(?:<|https?:\/\/))/i,
+  /^[ \t]*!includesub[ \t]+[^<\s][^!\n]*!/i,
+  /^[ \t]*!theme[ \t]+\S.*?[ \t]from[ \t]+(?!<|https?:\/\/)\S/i,
+];
+
+const asksForLocalFile = (line: string): boolean => LOCAL_FILE_LINES.some((pattern) => pattern.test(line));
+
+/** Whether `source` may include a local file. */
+export function hasLocalInclude(source: string): boolean {
+  return splitLines(source).some(asksForLocalFile);
+}
+
+/** The line (from 0) of the first line of `source` that may include a local file, or -1. */
+export function firstLocalIncludeLine(source: string): number {
+  return splitLines(source).findIndex(asksForLocalFile);
+}

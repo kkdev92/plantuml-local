@@ -17,9 +17,9 @@
  */
 
 import { splitLines } from '../core/lines';
-import { DATA, END, START } from '../core/shape';
+import { DATA, END, PROCEDURE, START } from '../core/shape';
 import { DECLARED_ID } from '../document/blocks';
-import { PROCEDURE, textEnd } from './folding';
+import { textEnd } from './folding';
 
 export interface Declaration {
   /** The alias, or the name when there is no alias. */

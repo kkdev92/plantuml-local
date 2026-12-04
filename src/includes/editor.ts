@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 
+import { lineContext } from '../core/shape';
 import { findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
-import { lineContext } from '../language/completion';
 import { includeDirectives, includePathOf, themeFolderOf } from './directives';
 import { accessFor, asOpened, type IncludeHost } from './host';
 import { includeEntries, includeTarget } from './targets';

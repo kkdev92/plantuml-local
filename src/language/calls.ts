@@ -2,13 +2,12 @@ import {
   WHITESPACE,
   columnIn,
   columnOut,
-  declaredName,
   lineType,
-  nameEnd,
   withoutInnerComment,
   type CutLine,
   type LineType,
-} from './declarations';
+} from '../core/engine-lines';
+import { declaredName, nameEnd } from './declarations';
 
 /**
  * The call the cursor is in, for the parameter hints: the procedure,
