@@ -163,6 +163,26 @@ describe('declarationsOf', () => {
     ]);
   });
 
+  it('reads no constant in a body, and no function whose line goes on with anything but what it returns', () => {
+    expect(names(['!procedure P()', '!define INNER 1', '!endprocedure', '!define OUTER 2'])).toEqual(['P', 'OUTER']);
+    // After its brackets a function's line returns or ends: `r…` or `!…` that
+    // is neither `return` nor `!return` declares nothing, and opens no body.
+    const declared = declarationsOf([
+      '!function $f() rest',
+      '!$a = 1',
+      '!function $g() !rest',
+      '!$b = 2',
+      '!function $h() x',
+      '!$c = 3',
+    ]);
+    expect(declared.map((d) => (d.type === 'definition' ? [d.name, d.body] : []))).toEqual([
+      ['$a', undefined],
+      ['$b', undefined],
+      ['$h', undefined],
+      ['$c', 4],
+    ]);
+  });
+
   it('reads `!undef`, which names a variable', () => {
     expect(declarationsOf(['!undef $x', '!undef  FOO'])).toEqual([
       { type: 'undef', name: '$x', line: 0, conditional: false },
@@ -235,6 +255,20 @@ describe('declarationsOf', () => {
         'participant G',
       ])
     ).toEqual([false, false, true, true, true, false, false, false, false, true, true, false, false, true, true, false]);
+  });
+
+  it('leaves an `!endif` or `!endwhile` that closes nothing without effect on the lines after it, in a body as outside one', () => {
+    expect(conditionalLines(['!endif', '!endwhile', '!if 1', 'participant A', '!endif', 'participant B'])).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+    ]);
+    expect(
+      conditionalLines(['!procedure $p()', '!endif', '!if 1', 'participant A', '!endif', 'participant B', '!endprocedure'])
+    ).toEqual([false, false, false, true, true, false, false]);
   });
 
   it('reads the variable of a `!foreach` with what it runs through', () => {

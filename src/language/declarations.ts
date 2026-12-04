@@ -25,7 +25,7 @@
  * them.
  */
 
-import { WHITESPACE, columnIn, lineType, withoutInnerComment } from '../core/engine-lines';
+import { WHITESPACE, columnIn, lineType, withoutInnerComment, type LineType } from '../core/engine-lines';
 
 /** What declares a name. */
 export type DefinitionKind =
@@ -406,6 +406,199 @@ export function declaredName(line: string): { start: number; end: number } | nul
   return name === null ? null : { start: columnIn(cut, name.start), end: columnIn(cut, name.end - 1) + 1 };
 }
 
+/**
+ * What a line does to how deep the `!if`, `!while` and `!foreach` around the
+ * next line are: it opens one (1), closes one (-1), or neither (0). A line
+ * that closes one that was never opened leaves the depth at 0.
+ */
+function blockStep(type: LineType): -1 | 0 | 1 {
+  if (type === 'if' || type === 'while' || type === 'foreach') {
+    return 1;
+  }
+  return type === 'endif' || type === 'endwhile' || type === 'endforeach' ? -1 : 0;
+}
+
+/** What a line that declares is given besides what is read from it. */
+interface DeclaringLine {
+  /** Where the line is, and what may leave it out. */
+  placed: Placed;
+  /** The comment lines right above the line, when there are any. */
+  documented: { comment?: string };
+  /** Columns of what is left of the line without its inner comment, as columns of the line. */
+  span(start: number, end: number): { start: number; end: number };
+}
+
+/** A definition read from its line, and whether a body follows it, up to its end line. */
+interface DefinitionRead {
+  definition: Definition;
+  opens: boolean;
+}
+
+/** `!define NAME(…) text`, and `!definelong NAME(…)`, whose body follows. */
+function legacyDefinitionOf(
+  reader: Reader,
+  type: 'legacy-define' | 'legacy-definelong',
+  at: DeclaringLine
+): DefinitionRead | null {
+  reader.at += 1;
+  reader.eat(type === 'legacy-define' ? 'define' : 'definelong');
+  reader.skipSpaces();
+  const signature = readSignature(reader, type === 'legacy-definelong');
+  if (signature === null) {
+    return null;
+  }
+  const definition: Definition = {
+    type: 'definition',
+    kind: type === 'legacy-define' ? 'define' : 'definelong',
+    name: signature.name.name,
+    parameters: signature.parameters,
+    ...at.placed,
+    ...at.span(signature.name.start, signature.name.end),
+    last: at.placed.line,
+    ...at.documented,
+  };
+  if (type === 'legacy-define') {
+    definition.value = reader.rest();
+  }
+  return { definition, opens: type === 'legacy-definelong' };
+}
+
+/** `!define NAME text`, which the engine keeps as a global variable. */
+function constantOf(reader: Reader, at: DeclaringLine): Definition | null {
+  reader.at += 1;
+  reader.eat('define');
+  reader.skipSpaces();
+  const name = reader.name();
+  if (name === null) {
+    return null;
+  }
+  reader.skipSpaces();
+  return {
+    type: 'definition',
+    kind: 'constant',
+    name: name.name,
+    ...at.placed,
+    ...at.span(name.start, name.end),
+    last: at.placed.line,
+    ...at.documented,
+    value: reader.rest(),
+  };
+}
+
+/**
+ * An assignment: `!$name = …`, `?=`, `!global`, `!local`. As EaterAffectation
+ * reads it, `local` or `global` is a scope unless `=` follows it. Outside a
+ * body (`inBody` false) the engine refuses `!local`.
+ */
+function variableOf(reader: Reader, at: DeclaringLine, inBody: boolean): Definition | null {
+  reader.at += 1;
+  reader.skipSpaces();
+  let name = reader.name();
+  let scope: 'global' | 'local' | undefined;
+  if (name !== null && (name.name === 'local' || name.name === 'global')) {
+    reader.skipSpaces();
+    if (reader.peek() !== '?' && reader.peek() !== '=') {
+      scope = name.name;
+      name = reader.name();
+    }
+  }
+  if (name === null) {
+    return null;
+  }
+  reader.skipSpaces();
+  const unset = reader.eat('?');
+  if (!reader.eat('=')) {
+    return null;
+  }
+  if (scope === 'local' && !inBody) {
+    return null;
+  }
+  reader.skipSpaces();
+  return {
+    type: 'definition',
+    kind: 'variable',
+    name: name.name,
+    ...at.placed,
+    ...at.span(name.start, name.end),
+    last: at.placed.line,
+    ...(scope === undefined ? {} : { scope }),
+    ...(unset ? { ifUnset: true as const } : {}),
+    ...at.documented,
+    value: reader.rest(),
+  };
+}
+
+/** `!undef NAME`. */
+function undefinitionOf(reader: Reader, at: DeclaringLine): Undefinition | null {
+  reader.at += 1;
+  reader.eat('undef');
+  reader.skipSpaces();
+  const name = reader.name();
+  return name === null ? null : { type: 'undef', name: name.name, ...at.placed };
+}
+
+/**
+ * `!function` and `!procedure`. A function returns on its line with
+ * `return …` or `!return …`; anything else opens a body.
+ */
+function callableOf(reader: Reader, type: 'function' | 'procedure', at: DeclaringLine): DefinitionRead | null {
+  const flags = readFlags(reader, type);
+  const signature = flags === null ? null : readSignature(reader, false);
+  if (flags === null || signature === null) {
+    return null;
+  }
+  const definition: Definition = {
+    type: 'definition',
+    kind: type,
+    name: signature.name.name,
+    parameters: signature.parameters,
+    ...at.placed,
+    ...at.span(signature.name.start, signature.name.end),
+    last: at.placed.line,
+    ...(flags.final ? { final: true } : {}),
+    ...(flags.unquoted ? { unquoted: true } : {}),
+    ...at.documented,
+  };
+  const returns = type === 'function' && (reader.peek() === 'r' || reader.peek() === '!');
+  if (!returns) {
+    return { definition, opens: true };
+  }
+  if (!reader.eat(reader.peek() === 'r' ? 'return' : '!return')) {
+    return null;
+  }
+  reader.skipSpaces();
+  definition.value = reader.rest();
+  return { definition, opens: false };
+}
+
+/** `!foreach $name in …`, which sets the variable for the loop (EaterForeach). */
+function loopVariableOf(reader: Reader, at: DeclaringLine): Definition | null {
+  reader.at += 1;
+  reader.eat('foreach');
+  reader.skipSpaces();
+  const name = reader.name();
+  if (name === null) {
+    return null;
+  }
+  reader.skipSpaces();
+  if (!reader.eat('in')) {
+    return null;
+  }
+  reader.skipSpaces();
+  return {
+    type: 'definition',
+    kind: 'variable',
+    name: name.name,
+    ...at.placed,
+    conditional: true,
+    ...at.span(name.start, name.end),
+    last: at.placed.line,
+    foreach: true,
+    ...at.documented,
+    value: reader.rest(),
+  };
+}
+
 /** A procedure, function or `!definelong` whose body is still being read. */
 interface OpenBody {
   definition: Definition;
@@ -494,205 +687,63 @@ function read(lines: readonly string[], numbers: readonly number[] | undefined, 
       ...(sub === null ? {} : { sub }),
     };
 
-    if (body !== null) {
+    if (body === null) {
+      depth = Math.max(0, depth + blockStep(type));
+    } else if (type === 'end-function') {
+      body.definition.last = number;
+      body = null;
+      return;
+    } else {
       // In a body only what a call runs: its blocks, its variables, its includes.
-      if (type === 'end-function') {
-        body.definition.last = number;
-        body = null;
-        return;
-      }
-      if (type === 'if' || type === 'while' || type === 'foreach') {
-        body.depth += 1;
-      } else if (type === 'endif' || type === 'endwhile' || type === 'endforeach') {
-        body.depth = Math.max(0, body.depth - 1);
-      }
-    } else if (type === 'if' || type === 'while' || type === 'foreach') {
-      depth += 1;
-    } else if (type === 'endif' || type === 'endwhile' || type === 'endforeach') {
-      depth = Math.max(0, depth - 1);
+      body.depth = Math.max(0, body.depth + blockStep(type));
     }
 
-    const documented = above === '' ? {} : { comment: above };
+    const at: DeclaringLine = { placed, documented: above === '' ? {} : { comment: above }, span };
     const reader = trimmed(line);
+    let declaration: Declaration | null = null;
     switch (type) {
       case 'legacy-define':
-      case 'legacy-definelong': {
-        if (body !== null) {
-          return;
-        }
-        reader.at += 1;
-        reader.eat(type === 'legacy-define' ? 'define' : 'definelong');
-        reader.skipSpaces();
-        const signature = readSignature(reader, type === 'legacy-definelong');
-        if (signature === null) {
-          return;
-        }
-        const definition: Definition = {
-          type: 'definition',
-          kind: type === 'legacy-define' ? 'define' : 'definelong',
-          name: signature.name.name,
-          parameters: signature.parameters,
-          ...placed,
-          ...span(signature.name.start, signature.name.end),
-          last: number,
-          ...documented,
-        };
-        if (type === 'legacy-define') {
-          definition.value = reader.rest();
-        } else {
-          body = { definition, depth: 0 };
-        }
-        declarations.push(definition);
-        return;
-      }
-      case 'affectation-define': {
-        if (body !== null) {
-          return;
-        }
-        reader.at += 1;
-        reader.eat('define');
-        reader.skipSpaces();
-        const name = reader.name();
-        if (name === null) {
-          return;
-        }
-        reader.skipSpaces();
-        declarations.push({
-          type: 'definition',
-          kind: 'constant',
-          name: name.name,
-          ...placed,
-          ...span(name.start, name.end),
-          last: number,
-          ...documented,
-          value: reader.rest(),
-        });
-        return;
-      }
-      case 'affectation': {
-        // EaterAffectation: `local` or `global` is a scope unless `=` follows it.
-        reader.at += 1;
-        reader.skipSpaces();
-        let name = reader.name();
-        let scope: 'global' | 'local' | undefined;
-        if (name !== null && (name.name === 'local' || name.name === 'global')) {
-          reader.skipSpaces();
-          if (reader.peek() !== '?' && reader.peek() !== '=') {
-            scope = name.name;
-            name = reader.name();
-          }
-        }
-        if (name === null) {
-          return;
-        }
-        reader.skipSpaces();
-        const unset = reader.eat('?');
-        if (!reader.eat('=')) {
-          return;
-        }
-        // Outside a body the engine refuses `!local`.
-        if (scope === 'local' && body === null) {
-          return;
-        }
-        reader.skipSpaces();
-        declarations.push({
-          type: 'definition',
-          kind: 'variable',
-          name: name.name,
-          ...placed,
-          ...span(name.start, name.end),
-          last: number,
-          ...(scope === undefined ? {} : { scope }),
-          ...(unset ? { ifUnset: true as const } : {}),
-          ...documented,
-          value: reader.rest(),
-        });
-        return;
-      }
-      case 'undef': {
-        reader.at += 1;
-        reader.eat('undef');
-        reader.skipSpaces();
-        const name = reader.name();
-        if (name !== null) {
-          declarations.push({ type: 'undef', name: name.name, ...placed });
-        }
-        return;
-      }
+      case 'legacy-definelong':
       case 'function':
       case 'procedure': {
+        // In a body only what a call runs is read: no definition.
         if (body !== null) {
           return;
         }
-        const flags = readFlags(reader, type);
-        const signature = flags === null ? null : readSignature(reader, false);
-        if (flags === null || signature === null) {
+        const defined =
+          type === 'function' || type === 'procedure' ? callableOf(reader, type, at) : legacyDefinitionOf(reader, type, at);
+        if (defined === null) {
           return;
         }
-        const definition: Definition = {
-          type: 'definition',
-          kind: type,
-          name: signature.name.name,
-          parameters: signature.parameters,
-          ...placed,
-          ...span(signature.name.start, signature.name.end),
-          last: number,
-          ...(flags.final ? { final: true } : {}),
-          ...(flags.unquoted ? { unquoted: true } : {}),
-          ...documented,
-        };
-        // A function returns on its line with `return …` or `!return …`; anything else opens a body.
-        const returns = type === 'function' && (reader.peek() === 'r' || reader.peek() === '!');
-        if (returns) {
-          if (!reader.eat(reader.peek() === 'r' ? 'return' : '!return')) {
-            return;
-          }
-          reader.skipSpaces();
-          definition.value = reader.rest();
-        } else {
-          body = { definition, depth: 0 };
+        if (defined.opens) {
+          body = { definition: defined.definition, depth: 0 };
         }
-        declarations.push(definition);
-        return;
+        declaration = defined.definition;
+        break;
       }
-      case 'foreach': {
-        // EaterForeach: `!foreach $name in …` sets the variable for the loop.
-        reader.at += 1;
-        reader.eat('foreach');
-        reader.skipSpaces();
-        const name = reader.name();
-        if (name === null) {
-          return;
-        }
-        reader.skipSpaces();
-        if (!reader.eat('in')) {
-          return;
-        }
-        reader.skipSpaces();
-        declarations.push({
-          type: 'definition',
-          kind: 'variable',
-          name: name.name,
-          ...placed,
-          conditional: true,
-          ...span(name.start, name.end),
-          last: number,
-          foreach: true,
-          ...documented,
-          value: reader.rest(),
-        });
-        return;
-      }
+      case 'affectation-define':
+        declaration = body === null ? constantOf(reader, at) : null;
+        break;
+      case 'affectation':
+        declaration = variableOf(reader, at, body !== null);
+        break;
+      case 'undef':
+        declaration = undefinitionOf(reader, at);
+        break;
+      case 'foreach':
+        declaration = loopVariableOf(reader, at);
+        break;
       case 'include':
       case 'includesub': {
         const include = includeOf(line, type);
-        if (include !== null) {
-          declarations.push({ type: 'include', ...include, ...placed, ...span(include.start, include.end) });
-        }
-        return;
+        declaration = include === null ? null : { type: 'include', ...include, ...placed, ...span(include.start, include.end) };
+        break;
       }
       default:
-        return;
+        break;
+    }
+    if (declaration !== null) {
+      declarations.push(declaration);
     }
   });
   return declarations;
