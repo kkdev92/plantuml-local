@@ -195,7 +195,7 @@ export function contextOf(access: IncludeAccess): IncludeContext {
 }
 
 /** How a request that failed for `reason` ended, in words that stay the same in every language. */
-export function outcomeOf(reason: IncludeFailureReason): RequestOutcome {
+function outcomeOf(reason: IncludeFailureReason): RequestOutcome {
   switch (reason.kind) {
     case 'unavailable':
       return `unavailable:${reason.why}`;

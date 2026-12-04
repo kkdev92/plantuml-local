@@ -10,7 +10,7 @@
  * characters of the encoding regardless of what follows, so matching the
  * prefix checks the container without decoding the payload.
  */
-export const PNG_SIGNATURE_BASE64 = 'iVBORw0KGg';
+const PNG_SIGNATURE_BASE64 = 'iVBORw0KGg';
 
 /** Nothing outside the base64 alphabet, so no second URI can be smuggled in. */
 const INLINE_PNG = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;

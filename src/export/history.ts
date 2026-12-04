@@ -51,7 +51,7 @@ export interface ArtifactRecord {
 }
 
 /** The version of the shape the records are stored in. */
-export const HISTORY_VERSION = 2;
+const HISTORY_VERSION = 2;
 
 /** The most files recorded, and the most bytes the records take as JSON. */
 export const HISTORY_LIMITS = { artifacts: 2000, bytes: 16 * 1024 * 1024 } as const;

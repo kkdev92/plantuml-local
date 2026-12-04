@@ -19,9 +19,6 @@ export const COLOR = re`#\w+(?:[-\\|/]\w+)?`;
  */
 export const COLORS = re`#(?:\w+(?:[-\\|/]\w+)?;)?(?:(?i:text|back|header|line|line\.dashed|line\.dotted|line\.bold|shadowing)(?::\w+(?:[-\\|/]\w+)?)?(?:;|(?![\w;:.])))+|${COLOR}`;
 
-/** `<<stereotype>>`, possibly several in a row. */
-export const STEREO = re`<<.+?>>(?:${SP}*<<.+?>>)*`;
-
 /** Any single or double quote, straight or curly (`%q%g` upstream). */
 const QUOTE = re`['"\x{2018}\x{2019}\x{201C}\x{201D}]`;
 

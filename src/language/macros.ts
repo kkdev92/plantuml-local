@@ -171,7 +171,7 @@ export interface DiagramLines {
 export type AnalysisLimits = { readonly [K in keyof typeof ANALYSIS_LIMITS]: number };
 
 /** The key of a procedure, function or macro: its name and number of parameters, which the engine tells apart (TFunctionSignature). */
-export function callableKey(name: string, parameters: number): string {
+function callableKey(name: string, parameters: number): string {
   return `${name}/${parameters}`;
 }
 
