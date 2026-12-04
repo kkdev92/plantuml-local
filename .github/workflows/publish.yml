@@ -14,7 +14,8 @@ permissions:
 
 jobs:
   test:
-    # `package` and `publish` hang off this job, so a manual run skips all three.
+    # `package`, `publish` and `attach` hang off this job, so a manual run skips
+    # all four.
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
     steps:
@@ -25,6 +26,20 @@ jobs:
           node-version: 24.x
           check-latest: true
           cache: npm
+
+      # The Marketplace takes the version from package.json, and the release
+      # is found by its tag. A tag that names another version would publish
+      # one version under the name of another, and a tag cannot be moved.
+      - name: Check that the tag is the version in package.json
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The release is tagged $TAG, and package.json says $version: the tag has to be v$version."
+            exit 1
+          fi
+          echo "The tag $TAG is the version in package.json."
 
       - name: Install dependencies
         run: npm ci
@@ -115,6 +130,43 @@ jobs:
 
       - name: Publish to Marketplace
         run: npx @vscode/vsce publish --packagePath plantuml-local.vsix --azure-credential
+
+  # Once the Marketplace has taken the VSIX, the same file goes on the release,
+  # with a signed statement that this workflow built it from this tag of this
+  # repository, which `gh attestation verify` checks against a file. After
+  # `publish`, so that a release that was not approved leaves neither behind.
+  #
+  # A job of its own: it holds the permissions to sign and to write to the
+  # release, and runs nothing from the repository — no checkout and no
+  # install, only the VSIX that `package` verified.
+  attach:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the VSIX
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plantuml-local-vsix
+
+      - name: Name the VSIX after its version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: mv plantuml-local.vsix "plantuml-local-${TAG#v}.vsix"
+
+      - name: Attest where the VSIX was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: plantuml-local-*.vsix
+
+      - name: Attach the VSIX to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" "plantuml-local-${TAG#v}.vsix" --repo "$GITHUB_REPOSITORY"
 
   # The manual run. It signs in the way `publish` does and asks the Marketplace
   # whether that identity may publish as kkdev92 (`vsce verify-pat` accepts an
