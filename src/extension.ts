@@ -1,17 +1,9 @@
 import {
   Commands,
   Localization,
-  Log,
   Notifications,
-  Operations,
-  Workspace,
-  createWebviewHtml,
   defineExtension,
   defineModule,
-  escapeHtml,
-  filterLogger,
-  generateCSP,
-  generateNonce,
   serviceToken,
   type OperationContext,
   type ServiceToken,
@@ -29,14 +21,9 @@ import {
   EXTENSION_ID,
   EXTENSION_NAME,
   INCLUDE_LIMITS,
-  SAVE_REFRESH_DELAY_MS,
-  VIEWER_DEBOUNCE_MS,
-  VIEWER_TYPE,
-  VIEWER_URI_CONTEXT,
   remoteReferenceIn,
 } from './core/constants';
 import { findPlantUmlBlocks, isProseLine, isValidBlockName, type PlantUmlBlock } from './document/blocks';
-import { preparePng, type ExportFormat } from './export/exporter';
 import { findColors, hexOf, rgbOf } from './core/colors';
 import { splitLines } from './core/lines';
 import { documentColumnOf, documentLineOf } from './core/positions';
@@ -47,49 +34,30 @@ import { registerExportAll, registerFolderExport } from './features/bulk-export'
 import {
   AddMissingEnd,
   AssignDiagramName,
-  ClearCache,
   GoToDiagram,
   GoToIncludeLine,
   InsertTemplate,
   OpenDependency,
-  OpenPreview,
-  OpenPreviewToSide,
-  ScrollToBottom,
-  ScrollToCentre,
-  ScrollToLeftEdge,
-  ScrollToRightEdge,
-  ScrollToTop,
   Settings,
   ShowDependencies,
-  ZoomToArea,
 } from './features/contracts';
-import { diagramsOf, fileNameOf, isDiagramFile, withoutExtension, type ActiveDocument } from './features/documents';
-import { copyBlock, exportBlock, registerExportCommands, registerExportMenu } from './features/export';
-import { drawingDeps } from './features/exporting';
+import { diagramsOf, fileNameOf, isDiagramFile, withoutExtension } from './features/documents';
+import { registerExportCommands, registerExportMenu } from './features/export';
 import { registerFreshness } from './features/freshness';
-import { refuseUntrusted } from './features/notices';
+import { Plugin, registerPreviewPlugin, registerPreviewRefresh, registerRedraws } from './features/preview';
 import {
   Declarations,
   Drawings,
-  Exports,
   IncludeWatch,
   Palettes,
-  Renderer,
   Renders,
-  RequestRefresh,
   Viewers,
   registerServices,
   registerStores,
   type ViewerSet,
 } from './features/services';
-import {
-  includePathsOf,
-  isDark,
-  notUpdatedNote,
-  updateModeOf,
-  workspaceSymbolsExcludeOf,
-  type L10n,
-} from './features/settings';
+import { includePathsOf, isDark, workspaceSymbolsExcludeOf, type L10n } from './features/settings';
+import { registerViewerCommands, registerViewers } from './features/viewer';
 import { includeLabels, problemLabels } from './features/words';
 import {
   diagramAt,
@@ -180,16 +148,7 @@ import { openSession } from './includes/host';
 import { INCLUDE_EXTENSIONS } from './includes/path-policy';
 import type { IncludeFailure } from './includes/session';
 import { changeTo } from './includes/tracking';
-import { createPlantUmlPlugin, type PlantUmlPlugin } from './preview/plugin';
 import type { Render } from './render/memo';
-import {
-  DiagramViewer,
-  parseRequest,
-  viewerBody,
-  type ViewerSnapshot,
-  type ToolbarLabels,
-  type ViewerDeps,
-} from './viewer/viewer';
 
 /**
  * Extension entry point: wires VS Code, the markdown-it plugin and the render
@@ -260,15 +219,6 @@ function snippetTexts(l10n: { t(message: string): string }): Record<string, stri
 
 /** The Diagram Dependencies view. An object with `dispose`, so the container removes it. */
 const Dependencies: ServiceToken<DependencyView> = serviceToken<DependencyView>('plantuml.dependencies');
-
-/**
- * The markdown-it plugin.
- *
- * A service rather than a local because three things need the same instance:
- * the clear-cache command, the theme watcher, and the `extendMarkdownIt` value
- * VS Code reads off `activate`.
- */
-const Plugin: ServiceToken<PlantUmlPlugin> = serviceToken<PlantUmlPlugin>('plantuml.plugin');
 
 /**
  * A problem as the Problems panel shows it. The engine names lines, not
@@ -385,508 +335,10 @@ function viewDiagrams(document: vscode.TextDocument, labels: ProblemLabels, view
 export const plantuml = defineModule('plantuml', (module): undefined => {
   registerStores(module);
   registerServices(module);
-
-  module.services.singleton(Plugin, {
-    inject: {
-      renders: Renders,
-      palettes: Palettes,
-      requestRefresh: RequestRefresh,
-      logger: Log,
-      l10n: Localization,
-      settings: Settings.token,
-    },
-    create: ({ renders, palettes, requestRefresh, logger, l10n, settings }) =>
-      createPlantUmlPlugin({
-        isDark: () => isDark(settings.read().values[CONFIG.THEME]),
-        render: renders,
-        resolvePalette: (source, dark, included) => palettes.resolve(source, dark, included),
-        requestRefresh,
-        escapeHtml,
-        hideExportedImages: () => settings.read().values[CONFIG.HIDE_EXPORTED_IMAGES],
-        updateMode: (document) => updateModeOf(settings, vscode.Uri.parse(document)),
-        log: filterLogger(logger, () => settings.read().values[CONFIG.LOG_LEVEL]),
-        labels: {
-          errorMessage: (message) => errorMessage(message, l10n),
-          rendered: (bytes) => l10n.t('Diagram rendered (SVG size: {0} bytes).', String(bytes)),
-          renderFailed: (message) => l10n.t('Could not render the diagram: {0}', message),
-          loading: l10n.t('Rendering diagram…'),
-          failedTitle: l10n.t('Could not render the diagram'),
-          emptySource: l10n.t('There is no PlantUML code to render.'),
-          remoteReference: l10n.t(
-            'Loading files or themes from URLs (!include, !theme) is not supported. Use files in your workspace or bundled libraries and themes.'
-          ),
-          emojiUnavailable: l10n.t(
-            'Emoji syntax (<:name:>) is not supported because emoji images are not included with this extension.'
-          ),
-          severalDiagrams: l10n.t(
-            'Each PlantUML code block can contain only one diagram. Move each diagram into a separate code block.'
-          ),
-          pages: l10n.t(
-            'Multi-page diagrams (newpage) are not supported. Split the pages into separate diagrams, each in its own code block.'
-          ),
-          missingEnd: (end) =>
-            l10n.t('The closing {0} line is missing. It has been added for rendering; the source is unchanged.', end),
-          beforeStart: (start) => l10n.t('Lines before {0} are ignored when rendering this diagram.', start),
-          formula: (tag) => l10n.t('The bundled engine does not draw {0} formulas; the formula is left out of the diagram.', tag),
-          embeddedDiagram: l10n.t('The bundled engine does not draw a diagram embedded with {{ … }}; it is left out of the diagram.'),
-          image: l10n.t('The bundled engine draws only images written inline as PNG (data:image/png;base64,…); any other image is drawn as placeholder text.'),
-          notUpdated: (mode) => notUpdatedNote(l10n, mode),
-          includeFailed: (path, reason) => l10n.t('Could not include {0}: {1}', path, reason),
-        },
-      }),
-  });
-
-  module.services.singleton(Viewers, {
-    inject: { renders: Renders, palettes: Palettes, l10n: Localization, settings: Settings.token,
-      operations: Operations, renderer: Renderer, exports: Exports, workspace: Workspace },
-    create: ({ renders, l10n, operations, ...services }): ViewerSet => {
-      const { settings, palettes } = services;
-      const deps: Omit<ViewerDeps, 'exportPng' | 'copySvgText'> = {
-        render: renders,
-        resolvePalette: (source, dark, included) => palettes.resolve(source, dark, included),
-        isDark: () => isDark(settings.read().values[CONFIG.THEME]),
-        // As the PNG button exports it, but with the previews' renders: the
-        // diagram shown is often drawn in that palette already.
-        copyPng: async (uri, diagram) => {
-          const drawing = drawingDeps(l10n, (source, dark) => renders(source, dark, uri), palettes, settings, vscode.Uri.parse(uri));
-          const source = await preparePng(drawing, diagram);
-          return 'svg' in source ? source : { error: source.error ?? drawing.pngFailedMessage };
-        },
-        labels: {
-          errorMessage: (message) => errorMessage(message, l10n),
-          diagram: (position) => l10n.t('Diagram {0}', String(position)),
-          unnamed: (position, file) => l10n.t('Diagram {0} of {1}', String(position), file),
-          entry: (name, line) => l10n.t('{0} (line {1})', name, String(line)),
-          rendering: l10n.t('Rendering diagram…'),
-          rendered: (name) => l10n.t('Rendered {0}.', name),
-          gone: l10n.t('The selected diagram could not be identified. Select it again from the list.'),
-          choose: l10n.t('Select a diagram from the list.'),
-          empty: l10n.t('No diagrams found in this file.'),
-          remoteReference: l10n.t(
-            'Loading files or themes from URLs (!include, !theme) is not supported. Use files in your workspace or bundled libraries and themes.'
-          ),
-          emojiUnavailable: l10n.t(
-            'Emoji syntax (<:name:>) is not supported because emoji images are not included with this extension.'
-          ),
-          pages: l10n.t(
-            'Multi-page diagrams (newpage) are not supported. Split the pages into separate diagrams, each with its own start and end lines.'
-          ),
-          formula: (tag) => l10n.t('The bundled engine does not draw {0} formulas; the formula is left out of the diagram.', tag),
-          embeddedDiagram: l10n.t('The bundled engine does not draw a diagram embedded with {{ … }}; it is left out of the diagram.'),
-          image: l10n.t('The bundled engine draws only images written inline as PNG (data:image/png;base64,…); any other image is drawn as placeholder text.'),
-          engineError: (message, line) =>
-            line === null
-              ? l10n.t('PlantUML error: {0}', errorMessage(message, l10n))
-              : l10n.t('PlantUML error on line {0}: {1}', String(line), errorMessage(message, l10n)),
-          otherPalette: (dark) =>
-            dark
-              ? l10n.t('Using a dark background to keep this diagram readable.')
-              : l10n.t('Using a light background to keep this diagram readable.'),
-        },
-      };
-      const open = new Map<string, { viewer: DiagramViewer; document: vscode.TextDocument; version: number; reveal(): void }>();
-      // Which files have a viewer changes what the diagnostics check.
-      const shown = new vscode.EventEmitter<vscode.Uri>();
-      const media = vscode.Uri.joinPath(vscode.Uri.file(__dirname), '..', 'media', 'viewer');
-      const toolbar: ToolbarLabels = {
-        selectDiagram: l10n.t('Select a diagram'),
-        toolbar: l10n.t('Diagram zoom'),
-        zoomOut: l10n.t('Zoom Out'),
-        zoomIn: l10n.t('Zoom In'),
-        fit: l10n.t('Fit to Window'),
-        actualSize: l10n.t('Actual Size'),
-        zoomToArea: l10n.t('Zoom to Area'),
-        minimap: {
-          label: l10n.t('Minimap'),
-          help: l10n.t('Show the whole diagram and the current view. Click the image to move. Tab to the drawing area to pan with the arrow keys.'),
-          fits: l10n.t('Shown when the diagram extends beyond the view.'),
-          small: l10n.t('Hidden because the drawing area is too small.'),
-        },
-        // The page puts the percentage in place of {0}.
-        zoomLevel: l10n.t('Zoom {0}', '{0}'),
-        exportPng: l10n.t('Export Diagram as PNG'),
-        copySvgText: l10n.t('Copy Diagram as SVG Text'),
-        copySvgButton: l10n.t('Copy SVG'),
-        copy: {
-          text: l10n.t('Copy'),
-          label: l10n.t('Copy Diagram as PNG'),
-          copying: l10n.t('Copying the diagram…'),
-          copied: l10n.t('Copied the diagram to the clipboard.'),
-          // The page puts the reason in place of {0}.
-          failed: l10n.t('Could not copy the diagram: {0}', '{0}'),
-          unmade: l10n.t('The PNG was not created correctly. Try exporting as SVG.'),
-          unwritten: l10n.t('The clipboard did not take the image. Try again, or save it with the PNG button.'),
-        },
-      };
-
-      /** Takes over `panel` for `document`: its options, its page and its messages. */
-      const attach = (panel: vscode.WebviewPanel, document: vscode.TextDocument): DiagramViewer => {
-        const key = document.uri.toString();
-        const name = fileNameOf(document);
-        // Set on a restored panel too: it comes back with the options of the
-        // session that saved it, naming the folder that version was installed in.
-        panel.webview.options = { enableScripts: true, enableForms: false, localResourceRoots: [media] };
-        const nonce = generateNonce();
-        panel.webview.html = createWebviewHtml({
-          title: name,
-          // Blob URLs are how the page shows the SVG, as an image.
-          csp: generateCSP(panel.webview, { nonce, imgSrc: ['blob:'] }),
-          styles: [panel.webview.asWebviewUri(vscode.Uri.joinPath(media, 'viewer.css')).toString()],
-          // zoom.js first: the page takes its zoom from it.
-          scripts: ['zoom.js', 'viewer.js'].map((file) => panel.webview.asWebviewUri(vscode.Uri.joinPath(media, file)).toString()),
-          nonce,
-          body: viewerBody(toolbar, escapeHtml),
-        });
-        function capture(snapshot: ViewerSnapshot): ActiveDocument {
-          return { text: snapshot.text, path: key, line: snapshot.block.openLine, textDocument: entry.document, version: entry.version };
-        }
-        async function write(format: ExportFormat, context: OperationContext, doc: ActiveDocument, snapshot: ViewerSnapshot): Promise<void> {
-          if (!vscode.workspace.isTrusted) {
-            return refuseUntrusted(context);
-          }
-          if (doc.textDocument.isUntitled) {
-            await context.notify.warn(l10n.t('Save the file before exporting.'));
-            return;
-          }
-          await exportBlock(format, context, services, doc, snapshot.block, snapshot.blocks);
-        }
-        const viewer: DiagramViewer = new DiagramViewer(
-          { post: (message): Promise<boolean> => Promise.resolve(panel.webview.postMessage(message)) },
-          {
-            ...deps,
-            exportPng: async (snapshot): Promise<void> => {
-              const doc = capture(snapshot);
-              await operations.run('plantumlLocal.viewer.exportPng', context => write('png', context, doc, snapshot));
-            },
-            copySvgText: async (snapshot): Promise<void> => {
-              const doc = capture(snapshot);
-              await operations.run('plantumlLocal.viewer.copySvg', context => copyBlock(context, services, doc, snapshot.block, async () => {
-                const live = await currentDocument();
-                if (live && live === available() && open.get(key) === entry) {
-                  synchronize(live);
-                  const now = viewer.snapshot(snapshot.targetToken);
-                  if (now) {
-                    return write('svg', context, capture(now), now);
-                  }
-                }
-                await context.notify.warn(l10n.t('The file has changed. Check the diagram again.'));
-              }));
-            },
-          },
-          withoutExtension(name),
-          key
-        );
-        const entry = {
-          viewer,
-          document,
-          version: document.version,
-          reveal: (): void => {
-            panel.reveal();
-          },
-        };
-        open.set(key, entry);
-        shown.fire(document.uri);
-        function available(): vscode.TextDocument | undefined {
-          return vscode.workspace.textDocuments.find(d => d.uri.toString() === key && !d.isClosed && d.languageId === 'plantuml');
-        }
-        async function currentDocument(): Promise<vscode.TextDocument | undefined> {
-          const live = available();
-          if (live) {
-            return live;
-          }
-          try {
-            await vscode.workspace.openTextDocument(document.uri);
-            return available();
-          } catch {
-            return undefined;
-          }
-        }
-        function synchronize(doc: vscode.TextDocument): string {
-          const text = doc.getText();
-          if (doc !== entry.document || doc.version !== entry.version) {
-            viewer.reconcile(text);
-          }
-          entry.document = doc;
-          entry.version = doc.version;
-          return text;
-        }
-        let minimapEnabled = false;
-        panel.webview.onDidReceiveMessage(async (message: unknown) => {
-          if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'setMinimap') {
-            if (!Array.isArray(message) && 'enabled' in message && typeof message.enabled === 'boolean') {
-              minimapEnabled = message.enabled;
-            }
-            return;
-          }
-          const request = parseRequest(message);
-          if (request?.type === 'ready') {
-            void panel.webview.postMessage({ type: 'minimapState', enabled: minimapEnabled });
-          }
-          if (!request) {
-            return;
-          }
-          const live = available() ?? await currentDocument();
-          if (open.get(key) !== entry) {
-            return;
-          }
-          if (!live || live !== available()) {
-            await viewer.receive(request, '');
-            return;
-          }
-          await viewer.receive(request, synchronize(live));
-        });
-        panel.onDidDispose(() => {
-          viewer.dispose();
-          open.delete(key);
-          shown.fire(document.uri);
-        });
-        return viewer;
-      };
-
-      return {
-        open: (document, line, column): void => {
-          const existing = open.get(document.uri.toString());
-          if (existing !== undefined) {
-            existing.viewer.sync(document.getText(), undefined, document !== existing.document);
-            existing.version = document.version;
-            existing.document = document;
-            existing.reveal();
-            void existing.viewer.show(document.getText(), line);
-            return;
-          }
-          const panel = vscode.window.createWebviewPanel(
-            VIEWER_TYPE,
-            l10n.t('Preview: {0}', fileNameOf(document)),
-            column
-          );
-          // Drawn once the page asks, as it does each time it is created.
-          attach(panel, document).select(document.getText(), line);
-        },
-        restore: async (panel, state): Promise<void> => {
-          // What the page kept, which is no more trusted than the page.
-          const kept = (typeof state === 'object' && state !== null && !Array.isArray(state) ? state : {}) as {
-            uri?: unknown;
-            name?: unknown;
-          };
-          let document: vscode.TextDocument | undefined;
-          if (typeof kept.uri === 'string') {
-            try {
-              document = await vscode.workspace.openTextDocument(vscode.Uri.parse(kept.uri));
-            } catch {
-              document = undefined;
-            }
-          }
-          // A file that is gone, or already has its panel, gets none back.
-          if (document?.languageId !== 'plantuml' || open.has(document.uri.toString())) {
-            panel.dispose();
-            return;
-          }
-          attach(panel, document).restore(kept, document.getText());
-        },
-        update: (document): void => {
-          const entry = open.get(document.uri.toString());
-          if (entry && !document.isClosed) {
-            const text = document.getText();
-            entry.viewer.sync(text, undefined, document !== entry.document || document.version !== entry.version);
-            entry.document = document;
-            entry.version = document.version;
-            void entry.viewer.update(text);
-          }
-        },
-        changed: (event, note): boolean => {
-          const doc = event.document;
-          const entry = open.get(doc.uri.toString());
-          if (!entry) {
-            return false;
-          }
-          const replaced = doc !== entry.document || doc.version <= entry.version;
-          entry.document = doc;
-          entry.version = doc.version;
-          return entry.viewer.changed(doc.getText(), event.contentChanges, replaced, note);
-        },
-        updateAll: (): void => {
-          for (const entry of open.values()) {
-            void entry.viewer.update(entry.document.getText());
-          }
-        },
-        filesChanged: (changes): void => {
-          for (const entry of open.values()) {
-            const change = entry.viewer.dependsOn(changes);
-            if (change === 'none') {
-              continue;
-            }
-            const mode = updateModeOf(settings, entry.document.uri);
-            if (mode === 'onChange' || (mode === 'onSave' && change === 'saved')) {
-              void entry.viewer.update(entry.document.getText());
-            } else {
-              void entry.viewer.stale(notUpdatedNote(l10n, mode));
-            }
-          }
-        },
-        act: (context, action): void => {
-          // What the page set, which is no more trusted than the page.
-          const uri = typeof context === 'object' && context !== null ? (context as Record<string, unknown>)[VIEWER_URI_CONTEXT] : undefined;
-          const entry = typeof uri === 'string' ? open.get(uri) : undefined;
-          if (entry !== undefined) {
-            void entry.viewer.act(action);
-          }
-        },
-        shows: (uri): boolean => open.has(uri.toString()),
-        onDidChangeShown: shown.event,
-        dispose: (): void => {
-          shown.dispose();
-        },
-      };
-    },
-  });
-  module.commands.handle(ClearCache, {
-    inject: { plugin: Plugin, renders: Renders, viewers: Viewers },
-    execute: async (context: OperationContext, _args, { plugin, renders, viewers }): Promise<void> => {
-      // The shared renders first, or the preview would get them back.
-      renders.clear();
-      plugin.clearCache();
-      viewers.updateAll();
-      context.logger.info(context.l10n.t('PlantUML render cache cleared.'));
-      await context.notify.info(context.l10n.t('PlantUML render cache cleared.'));
-    },
-  });
-
-  module.raw.register({
-    id: 'plantuml.includeAccess',
-    inject: { plugin: Plugin, renders: Renders, viewers: Viewers, watch: IncludeWatch },
-    bind: ({ registrations }, { plugin, renders, viewers, watch }): undefined => {
-      // A diagram with a local include reads other files, or some at last,
-      // once the search folders or the workspace folders change, or the
-      // workspace is trusted.
-      const redraw = (): void => {
-        renders.clear();
-        plugin.clearCache();
-        viewers.updateAll();
-      };
-      registrations.own(
-        vscode.workspace.onDidChangeConfiguration((event) => {
-          if (event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.INCLUDE_PATHS}`)) {
-            redraw();
-          }
-        })
-      );
-      registrations.own(vscode.workspace.onDidGrantWorkspaceTrust(redraw));
-      registrations.own(vscode.workspace.onDidChangeWorkspaceFolders(redraw));
-      // And it is drawn again when a file it includes changes.
-      registrations.own(
-        watch.onDidChange((changes) => {
-          plugin.filesChanged(changes);
-          viewers.filesChanged(changes);
-        })
-      );
-      return undefined;
-    },
-  });
-
-  /** Opens the viewer for the PlantUML file in the editor, in `column`. */
-  const openPreview =
-    (column: number) =>
-    async (context: OperationContext, _args: readonly [], { viewers }: { viewers: ViewerSet }): Promise<void> => {
-      const editor = vscode.window.activeTextEditor;
-      if (editor?.document.languageId !== 'plantuml') {
-        await context.notify.warn(context.l10n.t('Open a PlantUML file to preview its diagrams.'));
-        return;
-      }
-      viewers.open(editor.document, editor.selection.active.line, column);
-    };
-  module.commands.handle(OpenPreview, {
-    inject: { viewers: Viewers },
-    execute: openPreview(vscode.ViewColumn.Active),
-  });
-  module.commands.handle(OpenPreviewToSide, {
-    inject: { viewers: Viewers },
-    execute: openPreview(vscode.ViewColumn.Beside),
-  });
-
-  const viewActions = [
-    [ZoomToArea, 'zoomToArea'],
-    [ScrollToTop, 'top'],
-    [ScrollToBottom, 'bottom'],
-    [ScrollToLeftEdge, 'left'],
-    [ScrollToRightEdge, 'right'],
-    [ScrollToCentre, 'centre'],
-  ] as const;
-  for (const [contract, action] of viewActions) {
-    module.commands.handle(contract, {
-      inject: { viewers: Viewers },
-      execute: (_context: OperationContext, args, { viewers }): void => {
-        viewers.act(args[0], action);
-      },
-    });
-  }
-
-  module.raw.register({
-    id: 'plantuml.viewerUpdates',
-    inject: { viewers: Viewers, settings: Settings.token, l10n: Localization },
-    bind: ({ registrations }, { viewers, settings, l10n }): undefined => {
-      // Draws a viewer again once its file has stopped changing, or with
-      // onSave once it is saved, and every viewer when the palette may have
-      // changed with the theme or setting. With onSave or manual, a change
-      // only marks the diagram shown as not updated.
-      const timers = new Map<string, ReturnType<typeof setTimeout>>();
-      registrations.own(
-        vscode.workspace.onDidChangeTextDocument((event) => {
-          if (event.document.languageId !== 'plantuml' || event.contentChanges.length === 0) {
-            return;
-          }
-          const mode = updateModeOf(settings, event.document.uri);
-          if (!viewers.changed(event, mode === 'onChange' ? null : notUpdatedNote(l10n, mode))) {
-            return;
-          }
-          const key = event.document.uri.toString();
-          clearTimeout(timers.get(key));
-          timers.set(
-            key,
-            setTimeout(() => {
-              timers.delete(key);
-              viewers.update(event.document);
-            }, VIEWER_DEBOUNCE_MS)
-          );
-        })
-      );
-      registrations.own(
-        vscode.workspace.onDidSaveTextDocument((document) => {
-          if (document.languageId === 'plantuml' && updateModeOf(settings, document.uri) === 'onSave') {
-            viewers.update(document);
-          }
-        })
-      );
-      registrations.own(
-        vscode.window.onDidChangeActiveColorTheme(() => {
-          viewers.updateAll();
-        })
-      );
-      registrations.own(
-        vscode.workspace.onDidChangeConfiguration((event) => {
-          if (
-            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.THEME}`) ||
-            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.PREVIEW_UPDATE_MODE}`)
-          ) {
-            viewers.updateAll();
-          }
-        })
-      );
-      // Registered during activation, as VS Code requires, so the panels open
-      // when the window closed come back with it.
-      registrations.own(
-        vscode.window.registerWebviewPanelSerializer(VIEWER_TYPE, {
-          deserializeWebviewPanel: (panel, state: unknown) => viewers.restore(panel, state),
-        })
-      );
-      registrations.defer(() => {
-        for (const timer of timers.values()) {
-          clearTimeout(timer);
-        }
-      });
-      return undefined;
-    },
-  });
-
+  registerPreviewPlugin(module);
+  registerViewers(module);
+  registerRedraws(module);
+  registerViewerCommands(module);
   registerExportCommands(module);
 
   module.raw.register({
@@ -983,70 +435,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
   registerFreshness(module);
   registerAutoExport(module);
   registerFolderExport(module);
-
-  module.raw.register({
-    id: 'plantuml.preview',
-    inject: {
-      plugin: Plugin,
-      renders: Renders,
-      viewers: Viewers,
-      requestRefresh: RequestRefresh,
-      settings: Settings.token,
-      l10n: Localization,
-    },
-    bind: ({ registrations, logger }, { plugin, renders, viewers, requestRefresh, settings, l10n }): undefined => {
-      // A colour-theme flip and a `theme` change both invalidate every cached
-      // SVG: the palette is baked into the rendered output rather than applied
-      // by CSS afterwards.
-      registrations.own(
-        vscode.window.onDidChangeActiveColorTheme(() => {
-          logger.debug(l10n.t('VS Code colour theme changed. Refreshing diagram previews.'));
-          plugin.clearCache();
-        })
-      );
-      registrations.own(
-        settings.watch(CONFIG.THEME, undefined, () => {
-          plugin.clearCache();
-        })
-      );
-      // VS Code's preview does not render again on a save, so with onSave the
-      // saved blocks are taken for the ones to draw and the preview refreshed,
-      // once the update the save itself scheduled there has passed.
-      let afterSave: ReturnType<typeof setTimeout> | undefined;
-      registrations.own(
-        vscode.workspace.onDidSaveTextDocument((document) => {
-          if (document.languageId === 'markdown' && updateModeOf(settings, document.uri) === 'onSave') {
-            const sources = findPlantUmlBlocks(document.getText()).map((block) => block.source);
-            plugin.accept(document.uri.toString(), sources);
-            clearTimeout(afterSave);
-            afterSave = setTimeout(() => {
-              requestRefresh();
-            }, SAVE_REFRESH_DELAY_MS);
-          }
-        })
-      );
-      registrations.own(
-        vscode.workspace.onDidChangeConfiguration((event) => {
-          if (event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.PREVIEW_UPDATE_MODE}`)) {
-            requestRefresh();
-          }
-          if (event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.MAX_SVG_SIZE}`)) {
-            renders.clear();
-            plugin.clearCache();
-            viewers.updateAll();
-            requestRefresh();
-          }
-        })
-      );
-
-      registrations.defer(() => {
-        clearTimeout(afterSave);
-        // A pending refresh would fire into a preview that is going away.
-        requestRefresh.cancel();
-      });
-      return undefined;
-    },
-  });
+  registerPreviewRefresh(module);
 
   module.raw.register({
     id: 'plantuml.diagnostics',
