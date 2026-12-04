@@ -1,6 +1,6 @@
 import { EXPORT_FRAGMENT } from '../core/constants';
 import { splitLines } from '../core/lines';
-import { isValidBlockName, type PlantUmlBlock } from './blocks';
+import { isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { artifactKey, sameKey, type ArtifactKey, type ArtifactRecord } from './history';
 import { RENDER_CONTRACT, type InputManifest, type Palette, type RendererIdentity } from './manifest';
 import { sha256 } from './ownership';

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 
-import { findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../export/blocks';
+import { findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
 import { lineContext } from '../language/completion';
 import { includeDirectives, includePathOf, themeFolderOf } from './directives';
 import { accessFor, asOpened, type IncludeHost } from './host';

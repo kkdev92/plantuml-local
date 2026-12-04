@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
-import { findFileDiagrams, findPlantUmlBlocks } from '../../src/export/blocks';
+import { findFileDiagrams, findPlantUmlBlocks } from '../../src/document/blocks';
 import {
   artifactKey,
   ExportLedger,

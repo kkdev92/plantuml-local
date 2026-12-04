@@ -61,7 +61,7 @@ import {
   isProseLine,
   isValidBlockName,
   type PlantUmlBlock,
-} from './export/blocks';
+} from './document/blocks';
 import { lookAtOutput, sameLook, type OutputLook, type OutputRefusal } from './export/auto-export';
 import { SaveSync, stopsToTell, watchedFiles, type SyncOutcome, type SyncStop } from './export/auto-sync';
 import { OutputBuffer } from './export/buffer';

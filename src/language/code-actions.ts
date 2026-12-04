@@ -12,7 +12,7 @@
 
 import { splitLines } from '../core/lines';
 import { diagramShape } from '../core/shape';
-import { findFileDiagrams, findPlantUmlBlocks, isValidBlockName } from '../export/blocks';
+import { findFileDiagrams, findPlantUmlBlocks, isValidBlockName } from '../document/blocks';
 
 /** A block's opening fence, up to its language, and the word after it. */
 const FENCE = /^(.*?(?:`{3,}|~{3,})[ \t]*(?:plantuml|puml))(?=[ \t]|$)(?:[ \t]+(\S+))?/;

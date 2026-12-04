@@ -1,6 +1,6 @@
 import { RENAME_LIMITS } from '../core/constants';
 import { splitLines } from '../core/lines';
-import { blockAtLine, findPlantUmlBlocks, type PlantUmlBlock } from '../export/blocks';
+import { blockAtLine, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
 
 /**
  * Renaming the alias of a sequence diagram's participant in a Markdown

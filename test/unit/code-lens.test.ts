@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findFileDiagrams, findPlantUmlBlocks } from '../../src/export/blocks';
+import { findFileDiagrams, findPlantUmlBlocks } from '../../src/document/blocks';
 import { DIAGRAM_ACTIONS, diagramLenses, diagramTarget, targetBlock, type DiagramTarget } from '../../src/language/code-lens';
 
 const lines = (...rows: string[]): string => rows.join(String.fromCharCode(10));

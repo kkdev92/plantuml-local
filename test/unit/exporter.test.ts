@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
-import { findFileDiagrams, findPlantUmlBlocks } from '../../src/export/blocks';
+import { findFileDiagrams, findPlantUmlBlocks } from '../../src/document/blocks';
 import { OUTPUT_BUFFER_LIMIT, OutputBuffer } from '../../src/export/buffer';
 import {
   addBackground,

@@ -30,7 +30,7 @@
 import { WORKSPACE_SYMBOL_LIMITS } from '../core/constants';
 import { splitLines } from '../core/lines';
 import { DATA, START } from '../core/shape';
-import { DECLARED_ID, findFileDiagrams, findPlantUmlBlocks } from '../export/blocks';
+import { DECLARED_ID, findFileDiagrams, findPlantUmlBlocks } from '../document/blocks';
 import { MARKDOWN, PLANTUML, SKIPPED } from '../export/folder';
 import { conditionalLines, declarationsOf, type Definition } from './declarations';
 import { declarations as declared, type Declaration as Declared } from './symbols';

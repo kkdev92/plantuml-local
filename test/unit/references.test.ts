@@ -1,7 +1,7 @@
 import MarkdownIt from 'markdown-it';
 import { describe, expect, it } from 'vitest';
 
-import { findPlantUmlBlocks } from '../../src/export/blocks';
+import { findPlantUmlBlocks } from '../../src/document/blocks';
 import { lineAfterEdits, managedReferenceOf, planReferenceEdits, type ReferenceEdit } from '../../src/export/references';
 
 const md = (...lines: string[]): string => lines.join('\n');

@@ -1,6 +1,6 @@
 import { EXPORT_FRAGMENT } from '../core/constants';
 import { splitLines } from '../core/lines';
-import { findPlantUmlBlocks, type PlantUmlBlock } from './blocks';
+import { findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
 
 /**
  * Plans the image-reference lines that follow exported diagrams.

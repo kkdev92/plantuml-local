@@ -18,7 +18,7 @@
 
 import { splitLines } from '../core/lines';
 import { DATA, END, START } from '../core/shape';
-import { DECLARED_ID } from '../export/blocks';
+import { DECLARED_ID } from '../document/blocks';
 import { PROCEDURE, textEnd } from './folding';
 
 export interface Declaration {
