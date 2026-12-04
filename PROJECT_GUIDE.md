@@ -21,7 +21,7 @@ Use the rows that apply to your change when preparing a merge candidate.
 | Change | What to check |
 | --- | --- |
 | Rendering, includes or editor behavior | Run `npm run lint`, `npm run typecheck`, and `npm test`. Include the input diagram and a regression test. For preview changes, show the before-and-after rendering. |
-| User-visible behavior | Update the README and changelog when the documented behavior changes. |
+| User-visible behavior | Update the README, the guides under `docs/` and the changelog when the documented behavior changes. |
 | Language or platform behavior | Check English and Japanese localization for visible strings. For remote or Windows-specific behavior, give the host and test conditions. |
 | Packaging or shipped resources | Run `npm run package` and `npm run verify:vsix` and verify that the affected asset works from the packaged extension. |
 
@@ -123,6 +123,8 @@ assets/
 │                    to Definition
 └── stdlib-sources.json  where that data came from: the upstream commit and the
                      SHA-256 of each file read and written
+docs/                the guides the README links to: how each part of the
+                     extension is used, with examples
 test/
 ├── unit/            vitest against src/ (no build needed); grammar/ holds the
 │                    grammar cases and the checklist
