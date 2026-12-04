@@ -19,7 +19,7 @@ import type { IncludeDirective } from './directives';
  */
 
 /** The most requests shown under one file; the rest are counted. */
-export const MOST_SHOWN = 200;
+const MOST_SHOWN = 200;
 
 /** A request, with the requests of the file it delivered under it. */
 export interface RequestNode {

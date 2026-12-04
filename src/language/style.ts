@@ -355,7 +355,7 @@ export function propertyHelp(rule: StyleRule, property: OfferedProperty, l10n: M
 }
 
 /** The lines of a diagram that set `skinparam` to `value`. */
-export function skinparamExample(skinparam: string, value: string): string[] {
+function skinparamExample(skinparam: string, value: string): string[] {
   return [`skinparam ${skinparam} ${value}`, ...EXAMPLE_BODIES.sequence];
 }
 
