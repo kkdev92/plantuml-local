@@ -30,7 +30,6 @@ import {
   AUTO_EXPORT_DELAY_MS,
   COMMANDS,
   CONFIG,
-  CONTEXT_KEYS,
   DIAGNOSTICS_DEBOUNCE_MS,
   EXTENSION_ID,
   EXTENSION_NAME,
@@ -41,39 +40,18 @@ import {
   VIEWER_URI_CONTEXT,
   remoteReferenceIn,
 } from './core/constants';
-import {
-  blockAtLine,
-  findFileDiagrams,
-  findPlantUmlBlocks,
-  isProseLine,
-  isValidBlockName,
-  type PlantUmlBlock,
-} from './document/blocks';
+import { blockAtLine, findPlantUmlBlocks, isProseLine, isValidBlockName, type PlantUmlBlock } from './document/blocks';
 import { lookAtOutput, sameLook, type OutputLook, type OutputRefusal } from './export/auto-export';
 import { SaveSync, stopsToTell, watchedFiles, type SyncOutcome, type SyncStop } from './export/auto-sync';
-import { OutputBuffer } from './export/buffer';
 import {
-  MAX_BULK_DIAGRAMS,
   commitAutoExport,
   drawAutoExport,
-  drawDocument,
-  exportAll,
-  exportOne,
   planDiagram,
-  planDocument,
   preparePng,
-  prepareSvg,
-  refuseSharedFiles,
-  writeDocuments,
   type AutoExportCommit,
   type AutoExportRefusal,
-  type DrawnDocument,
   type ExportFormat,
-  type ExporterDeps,
-  type ExportOutcome,
-  type ExportResult,
 } from './export/exporter';
-import { MAX_DOCUMENTS, findDocuments } from './export/folder';
 import {
   FRESHNESS_LIMITS,
   checkFreshness,
@@ -102,29 +80,21 @@ import { splitLines } from './core/lines';
 import { documentColumnOf, documentLineOf } from './core/positions';
 import { hasStartLine, lineContext } from './core/shape';
 import { errorMessage, libraryNotBundled } from './core/messages';
-import { lineAfterEdits, planReferenceEdits, type ReferenceEdit } from './export/references';
 import { scanText } from './export/replay';
+import { registerExportAll, registerFolderExport } from './features/bulk-export';
 import {
   AddMissingEnd,
   AssignDiagramName,
   CheckExportFreshness,
   ClearCache,
-  CopySvgText,
   DisableSvgAutoExport,
   EnableSvgAutoExport,
-  ExportAllAndUpdateRefs,
-  ExportAllSvg,
-  ExportFolderPng,
-  ExportFolderSvg,
-  ExportPng,
-  ExportSvg,
   GoToDiagram,
   GoToIncludeLine,
   InsertTemplate,
   OpenDependency,
   OpenPreview,
   OpenPreviewToSide,
-  RunDiagramAction,
   ScrollToBottom,
   ScrollToCentre,
   ScrollToLeftEdge,
@@ -135,7 +105,6 @@ import {
   ZoomToArea,
 } from './features/contracts';
 import {
-  activeDocument,
   diagramAtCursor,
   diagramsInText,
   diagramsOf,
@@ -146,9 +115,15 @@ import {
   withoutExtension,
   type ActiveDocument,
 } from './features/documents';
+import {
+  copyBlock,
+  exportBlock,
+  problemsOrOutput,
+  registerExportCommands,
+  registerExportMenu,
+} from './features/export';
 import { REPLAY_NAMED, drawingDeps, exporterDeps, readOutputFile, replayReasonText } from './features/exporting';
 import {
-  explorerButton,
   notifyWith,
   outputButton,
   problemsButton,
@@ -156,7 +131,6 @@ import {
   settingsButton,
   type NoticeAction,
 } from './features/notices';
-import { lazyPngPanel } from './features/png-panel';
 import {
   Declarations,
   Drawings,
@@ -184,7 +158,7 @@ import {
   type L10n,
   type SettingsReader,
 } from './features/settings';
-import { engineErrorMessage, includeLabels, problemLabels } from './features/words';
+import { includeLabels, problemLabels } from './features/words';
 import {
   diagramAt,
   expandSnippet,
@@ -253,7 +227,7 @@ import { LIBRARY_SCHEME, libraryOfPath, libraryPath, libraryText } from './inclu
 import { settingAt, settingHelp, settingSuggestions, type StyleNames } from './language/style';
 import { templatePlace } from './language/templates';
 import { missingEndAt, namesDiagram, unnamedAt, withName } from './language/code-actions';
-import { diagramLenses, diagramTarget, targetBlock, type DiagramAction, type DiagramTarget } from './language/code-lens';
+import { diagramLenses, type DiagramAction, type DiagramTarget } from './language/code-lens';
 import { listDiagrams } from './language/diagram-list';
 import { foldingRanges } from './language/folding';
 import { declarations, type Declaration } from './language/symbols';
@@ -277,7 +251,6 @@ import { contextOf, type IncludeFailure } from './includes/session';
 import { ReadSnapshot } from './includes/snapshot';
 import { changeTo, pathKey } from './includes/tracking';
 import { createPlantUmlPlugin, type PlantUmlPlugin } from './preview/plugin';
-import type { RendererClient } from './render/client';
 import type { Render } from './render/memo';
 import type { ThemePalettes } from './render/palette';
 import {
@@ -478,45 +451,6 @@ function viewDiagrams(document: vscode.TextDocument, labels: ProblemLabels, view
         render: check.render ?? { notDrawn: refused ?? l10n.t('There is no PlantUML code to render.') },
       };
     });
-}
-
-/** Prompts for a file name for a block that does not carry one. */
-async function askForName(context: OperationContext, format: ExportFormat): Promise<string | null> {
-  const name = await context.ask.text({
-    prompt:
-      format === 'svg'
-        ? context.l10n.t('File name for the exported SVG (without .svg)')
-        : context.l10n.t('File name for the exported PNG (without .png)'),
-    placeHolder: 'my-diagram',
-    validate: (value: string) =>
-      isValidBlockName(value)
-        ? undefined
-        : context.l10n.t(
-            'Use 1–128 letters (A–Z, a–z), digits, hyphens, or underscores. Reserved file names such as CON are not allowed.'
-          ),
-  });
-  return name ?? null;
-}
-
-/**
- * Restates each engine error at the line it occupies once `edits` are
- * applied: references inserted above a failed block push it down, and a
- * reason naming the line the export read would point at the wrong one.
- */
-function relocateEngineErrors(
-  context: OperationContext,
-  outcome: ExportOutcome,
-  edits: readonly ReferenceEdit[]
-): ExportOutcome {
-  const failed = outcome.failed.map((failure) => {
-    const blamed = failure.engineError;
-    if (blamed === undefined || blamed.line === null) {
-      return failure;
-    }
-    const line = lineAfterEdits(edits, blamed.line);
-    return { ...failure, error: engineErrorMessage(context.l10n, blamed.message, line) };
-  });
-  return { ...outcome, failed };
 }
 
 /**
@@ -800,30 +734,6 @@ async function showFreshness(
     await vscode.window.showTextDocument(document.textDocument, { selection: new vscode.Range(line, 0, line, 0) });
   } else {
     await context.commands.execute('revealInExplorer', vscode.Uri.parse(picked.record.output));
-  }
-}
-
-/**
- * Why a diagram exported was not recorded as the export of its file, for
- * the Output panel: exporting it again asks before overwriting the file.
- */
-function untrackedMessage(l10n: L10n, result: ExportResult): string {
-  switch (result.untracked) {
-    case 'full':
-      return l10n.t(
-        'Exported {0} without recording it: the export history of this workspace is full. Exporting the diagram again asks before overwriting the file.',
-        result.name
-      );
-    case 'later-version':
-      return l10n.t(
-        'Exported {0} without recording it: a later version of PlantUML Local keeps the export history of this workspace. Exporting the diagram again asks before overwriting the file.',
-        result.name
-      );
-    default:
-      return l10n.t(
-        'Exported {0}, but could not save the record of it. Exporting the diagram again asks before overwriting the file.',
-        result.name
-      );
   }
 }
 
@@ -1225,312 +1135,6 @@ async function tellStops(context: OperationContext, stops: readonly SyncStop[]):
     context.l10n.t('SVG auto export stopped for {0} diagrams: {1}. See the Output panel for why.', String(stops.length), listed),
     [outputButton(context)]
   );
-}
-
-/**
- * The bulk export with progress, shared by both Export All commands. Null
- * when replacing existing files is declined, and after saying so when the
- * document has more named diagrams than are exported at once.
- */
-async function runBulkExport(
-  context: OperationContext,
-  renderer: RendererClient,
-  palettes: ThemePalettes,
-  settings: SettingsReader,
-  exports: ExportLedger,
-  workspace: WorkspaceService,
-  document: ActiveDocument,
-  directory: string
-): Promise<ExportOutcome | null> {
-  const blocks = diagramsOf(document.textDocument, document.text);
-  // Part of a document is never exported as if it were the whole.
-  if (blocks.filter((block) => block.name !== null).length > MAX_BULK_DIAGRAMS) {
-    void context.notify.warn(
-      context.l10n.t(
-        '{0} has more than {1} named diagrams, too many to export at once. Export them one at a time instead.',
-        workspace.relativePath(document.textDocument.uri),
-        String(MAX_BULK_DIAGRAMS)
-      )
-    );
-    return null;
-  }
-  return context.progress.run({ title: context.l10n.t('Exporting diagrams…') }, (report) =>
-    exportAll(
-      exporterDeps(context, renderer, palettes, settings, exports, workspace, document.textDocument.uri, new ReadSnapshot(scanText)),
-      document.path,
-      directory,
-      blocks,
-      (done, total, name) => {
-        report.report({
-          message: `${name} (${String(done + 1)}/${String(total)})`,
-          increment: total === 0 ? 0 : 100 / total,
-        });
-      }
-    )
-  );
-}
-
-/**
- * A button that asks for a name for the first diagram without one in the
- * document at `uri`, as its light bulb does, with the document open at the
- * line the name goes on. The diagram is looked for when the button is
- * pressed, in the text as it is then.
- */
-function nameButton(context: OperationContext, uri: vscode.Uri): NoticeAction {
-  return {
-    title: context.l10n.t('Name Diagram…'),
-    run: async (): Promise<void> => {
-      const document = await vscode.workspace.openTextDocument(uri);
-      const block = diagramsOf(document, document.getText()).find((candidate) => candidate.name === null);
-      const start = new vscode.Position(block?.openLine ?? 0, 0);
-      await vscode.window.showTextDocument(document, { selection: new vscode.Range(start, start) });
-      if (block !== undefined) {
-        await context.commands.execute(COMMANDS.ASSIGN_DIAGRAM_NAME, document.uri.toString(), block.openLine, document.version);
-      }
-    },
-  };
-}
-
-/**
- * One summary notification for a bulk export, warnings when warranted.
- * `unnamedDiagrams` says how many of the unnamed are diagrams of PlantUML
- * files, which are named differently; `unnamedIn` is a document with one
- * of the unnamed.
- */
-async function reportOutcome(
-  context: OperationContext,
-  outcome: ExportOutcome,
-  extra: readonly string[],
-  forceWarn: boolean,
-  unnamedDiagrams = 0,
-  unnamedIn?: vscode.Uri
-): Promise<void> {
-  const messages: string[] = [];
-  const exported = [...outcome.written, ...outcome.untracked];
-  if (exported.length > 0) {
-    messages.push(context.l10n.t('Diagrams exported: {0}', String(exported.length)));
-  }
-  // Diagrams written without a formula, an embedded diagram or an image the
-  // engine does not draw: counted here, named in the output.
-  const leftOut = [...exported, ...outcome.unchanged].filter((result) => (result.notes?.length ?? 0) > 0);
-  if (leftOut.length > 0) {
-    messages.push(
-      context.l10n.t(
-        'Diagrams exported with notation the bundled engine does not draw: {0}. See the Output panel for which.',
-        String(leftOut.length)
-      )
-    );
-    for (const result of leftOut) {
-      context.logger.warn(context.l10n.t('Exported {0}: {1}', result.name, (result.notes ?? []).join(' ')));
-    }
-  }
-  messages.push(...extra);
-  if (outcome.unchanged.length > 0) {
-    messages.push(context.l10n.t('Image files already up to date: {0}', String(outcome.unchanged.length)));
-  }
-  if (outcome.untracked.length > 0) {
-    messages.push(
-      context.l10n.t(
-        "Exported files not recorded as their diagrams' exports: {0}. Exporting them again asks before overwriting them. See the Output panel for why.",
-        String(outcome.untracked.length)
-      )
-    );
-    for (const result of outcome.untracked) {
-      context.logger.warn(untrackedMessage(context.l10n, result));
-    }
-  }
-  if (outcome.kept > 0) {
-    messages.push(context.l10n.t('Existing files kept: {0}', String(outcome.kept)));
-  }
-  if (outcome.stopped > 0) {
-    messages.push(context.l10n.t('Diagrams not written because the export stopped: {0}', String(outcome.stopped)));
-  }
-  if (outcome.failed.length > 0) {
-    messages.push(context.l10n.t('Diagrams that could not be exported: {0}. See the Output panel for the reasons.', String(outcome.failed.length)));
-    for (const failure of outcome.failed) {
-      context.logger.warn(context.l10n.t('Could not export {0}: {1}', failure.name, String(failure.error)));
-    }
-  }
-  // Naming is what keeps a file tied to its block across edits; a
-  // positional name would move the moment a block is inserted above.
-  const unnamedBlocks = outcome.unnamed - unnamedDiagrams;
-  if (unnamedBlocks > 0) {
-    messages.push(
-      context.l10n.t(
-        'Unnamed code blocks were not exported: {0}. Add a name after ```plantuml, for example: "```plantuml my-diagram".',
-        String(unnamedBlocks)
-      )
-    );
-  }
-  if (unnamedDiagrams > 0) {
-    messages.push(
-      context.l10n.t(
-        'Unnamed diagrams were not exported: {0}. Add a name to the start line, for example: "@startuml(id=my-diagram)".',
-        String(unnamedDiagrams)
-      )
-    );
-  }
-  if (messages.length === 0) {
-    await context.notify.info(context.l10n.t('No diagrams to export.'));
-    return;
-  }
-
-  const summary = messages.join(' · ');
-  context.logger.info(summary);
-  const incomplete = outcome.failed.length > 0 || outcome.untracked.length > 0 || leftOut.length > 0;
-  await announceExport(
-    context,
-    summary,
-    forceWarn || incomplete || outcome.unnamed > 0 || outcome.stopped > 0,
-    [...exported, ...outcome.unchanged][0]?.path ?? undefined,
-    incomplete,
-    outcome.unnamed > 0 ? unnamedIn : undefined
-  );
-}
-
-/**
- * Shows how an export went, with a button that selects `written`, a file
- * it wrote, in the Explorer view; with `failed`, one that shows the output
- * channel the failures were written to; and with `unnamed`, a document
- * when nothing was written, one that names a diagram skipped for want of a
- * name.
- */
-async function announceExport(
-  context: OperationContext,
-  message: string,
-  warn: boolean,
-  written: string | undefined,
-  failed = false,
-  unnamed?: vscode.Uri
-): Promise<void> {
-  const actions: NoticeAction[] = [];
-  if (written !== undefined) {
-    actions.push(explorerButton(context, vscode.Uri.parse(written)));
-  }
-  if (failed) {
-    actions.push(outputButton(context));
-  }
-  // A written file's button already shows the message in full; a third
-  // button would crowd the notification.
-  if (unnamed !== undefined && written === undefined) {
-    actions.push(nameButton(context, unnamed));
-  }
-  await notifyWith(context, warn ? 'warn' : 'info', message, actions);
-}
-
-/** A document of a folder export, and its diagrams. */
-interface FolderSource {
-  uri: vscode.Uri;
-  blocks: PlantUmlBlock[];
-  /** A PlantUML file rather than a Markdown document. */
-  plantUml: boolean;
-}
-
-/** How many diagrams of the PlantUML files among `sources` have no name. */
-function unnamedDiagrams(sources: readonly FolderSource[]): number {
-  return sources
-    .filter((source) => source.plantUml)
-    .reduce((sum, source) => sum + source.blocks.filter((block) => block.name === null).length, 0);
-}
-
-/**
- * The folder to export: the one the Explorer passes, or one picked. Null
- * after saying why there is none.
- */
-async function folderToExport(
-  context: OperationContext,
-  workspace: WorkspaceService,
-  target: unknown
-): Promise<vscode.Uri | null> {
-  // Anyone can run the command with anything, so only a URI is taken; one
-  // that is not in the workspace is refused below.
-  const passed =
-    typeof target === 'object' && target !== null && typeof (target as { scheme?: unknown }).scheme === 'string'
-      ? vscode.Uri.parse((target as vscode.Uri).toString())
-      : undefined;
-  const folder =
-    passed ??
-    (
-      await vscode.window.showOpenDialog({
-        canSelectFiles: false,
-        canSelectFolders: true,
-        canSelectMany: false,
-        defaultUri: workspace.folders()[0]?.uri as vscode.Uri | undefined,
-        openLabel: context.l10n.t('Export Diagrams'),
-      })
-    )?.[0];
-  if (folder === undefined) {
-    return null;
-  }
-  if (workspace.folderOf(folder) === undefined) {
-    void context.notify.warn(context.l10n.t('Select a folder within the current workspace.'));
-    return null;
-  }
-  return folder;
-}
-
-/**
- * The documents under `folder` that hold diagrams, with their unsaved
- * edits; null when there are too many, undefined once cancelled.
- */
-async function folderSources(folder: vscode.Uri, signal: AbortSignal): Promise<FolderSource[] | null | undefined> {
-  const documents = await findDocuments(
-    {
-      readDirectory: async (path) => vscode.workspace.fs.readDirectory(vscode.Uri.parse(path)),
-      join: (path, name) => vscode.Uri.joinPath(vscode.Uri.parse(path), name).toString(),
-    },
-    folder.toString(),
-    () => signal.aborted
-  );
-  if (documents === null) {
-    return null;
-  }
-  const sources: FolderSource[] = [];
-  for (const document of documents) {
-    if (signal.aborted) {
-      return undefined;
-    }
-    const uri = vscode.Uri.parse(document.path);
-    const open = vscode.workspace.textDocuments.find((candidate) => candidate.uri.toString() === uri.toString());
-    const text = open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
-    const name = withoutExtension(uri.path.slice(uri.path.lastIndexOf('/') + 1));
-    const blocks = !document.plantUml ? findPlantUmlBlocks(text) : hasStartLine(text) ? findFileDiagrams(text, name) : [];
-    if (blocks.length > 0) {
-      sources.push({ uri, blocks, plantUml: document.plantUml });
-    }
-  }
-  return signal.aborted ? undefined : sources;
-}
-
-/**
- * Applies planned reference edits as one WorkspaceEdit, so a single Undo
- * reverts every line the command touched.
- */
-function applyReferenceEdits(
-  document: vscode.TextDocument,
-  edits: readonly ReferenceEdit[]
-): Thenable<boolean> {
-  // Inserted text is planned with bare newlines; match the document so a
-  // CRLF file does not end up with mixed endings.
-  const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
-  const workspaceEdit = new vscode.WorkspaceEdit();
-  for (const edit of edits) {
-    const lineEnd = document.lineAt(edit.line).text.length;
-    if (edit.kind === 'insert-after') {
-      workspaceEdit.insert(
-        document.uri,
-        new vscode.Position(edit.line, lineEnd),
-        edit.text.replace(/\n/g, eol)
-      );
-    } else {
-      workspaceEdit.replace(
-        document.uri,
-        new vscode.Range(edit.line, 0, edit.line, lineEnd),
-        edit.text
-      );
-    }
-  }
-  return vscode.workspace.applyEdit(workspaceEdit);
 }
 
 export const plantuml = defineModule('plantuml', (module): undefined => {
@@ -2038,239 +1642,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
     },
   });
 
-  interface ExportServices {
-    renderer: RendererClient;
-    palettes: ThemePalettes;
-    settings: SettingsReader;
-    exports: ExportLedger;
-    workspace: WorkspaceService;
-  }
-
-  const exportAtCursor = (format: ExportFormat) =>
-    async (context: OperationContext, args: readonly unknown[], services: ExportServices): Promise<void> => {
-      const document = await activeDocument(context, services.workspace, true, exportTarget(args[0]));
-      if (!document) {
-        return;
-      }
-      const block = await diagramAtCursor(context, document);
-      if (block) {
-        await exportBlock(format, context, services, document, block, diagramsOf(document.textDocument, document.text));
-      }
-    };
-
-  async function exportBlock(
-    format: ExportFormat, context: OperationContext, { renderer, palettes, settings, exports, workspace }: ExportServices,
-    document: ActiveDocument, block: PlantUmlBlock, blocks: PlantUmlBlock[]
-  ): Promise<void> {
-    // A name that cannot be a file name is treated as no name at all:
-    // the block says `../evil` or `my diagram`, and the prompt — which
-    // validates — is where a usable one comes from. The exporter
-    // refuses it regardless; this is what makes the refusal actionable.
-    const declared = block.name !== null && isValidBlockName(block.name) ? block.name : null;
-    const name = declared ?? (await askForName(context, format));
-    if (name === null) {
-      return;
-    }
-
-    const directory = exportDirectory(context, settings, document.textDocument.uri);
-    if (directory === null) {
-      return;
-    }
-
-    /** What an export of the diagram goes by, each export reading the files it includes afresh. */
-    const depsOf = (): ExporterDeps =>
-      exporterDeps(context, renderer, palettes, settings, exports, workspace, document.textDocument.uri, new ReadSnapshot(scanText));
-    const deps = depsOf();
-    // How the export went; a failure comes with the way on that suits it.
-    const report = async (result: ExportResult | null, as: ExportFormat): Promise<void> => {
-      if (result === null) {
-        return;
-      }
-      if (result.error === null) {
-        // What the drawing was written without, if anything, is said with it.
-        const notes = result.notes ?? [];
-        // The file as the Explorer names it, rather than its encoded URI.
-        const written = workspace.relativePath(vscode.Uri.parse(String(result.path)));
-        if (result.untracked !== undefined) {
-          context.logger.warn(untrackedMessage(context.l10n, result));
-        }
-        const said = (file: string): string =>
-          result.unchanged === true
-            ? context.l10n.t('{0} already holds this diagram, so it was left as it is.', file)
-            : result.untracked !== undefined
-              ? context.l10n.t(
-                  "Exported to {0}, but not recorded as this diagram's export, so exporting it again asks before overwriting the file. See the Output panel for why.",
-                  file
-                )
-              : context.l10n.t('Exported to {0}', file);
-        context.logger.info([said(String(result.path)), ...notes].join(' '));
-        await announceExport(
-          context,
-          [said(written), ...notes].join(' '),
-          notes.length > 0 || result.untracked !== undefined,
-          result.path ?? undefined,
-          result.untracked !== undefined
-        );
-        return;
-      }
-      const message = context.l10n.t('Could not export the diagram: {0}', result.error);
-      context.logger.warn(message);
-      const actions: NoticeAction[] = [];
-      if (result.cause === 'source') {
-        actions.push(problemsOrOutput(context, settings, document));
-      } else if (result.cause === 'png') {
-        if (result.fitsAt !== undefined) {
-          actions.push(settingsButton(context, CONFIG.EXPORT_PNG_SCALE));
-        }
-        actions.push({
-          title: context.l10n.t('Export as SVG'),
-          run: async () => report(await exportOne(depsOf(), document.path, directory, block, name, 'svg', blocks), 'svg'),
-        });
-      } else if (result.cause === 'file') {
-        actions.push(explorerButton(context, vscode.Uri.parse(deps.resolve(document.path, `${directory}/${name}.${as}`)), true));
-      } else {
-        actions.push(outputButton(context));
-      }
-      await notifyWith(context, 'error', message, actions);
-    };
-    await report(
-      format === 'svg'
-        ? await exportOne(deps, document.path, directory, block, name, 'svg', blocks)
-        : await context.progress.run({ title: context.l10n.t('Exporting PNG…') }, () =>
-            exportOne(deps, document.path, directory, block, name, 'png', blocks)
-          ),
-      format
-    );
-  }
-
-  module.commands.handle(ExportSvg, {
-    inject: {
-      renderer: Renderer,
-      palettes: Palettes,
-      settings: Settings.token,
-      exports: Exports,
-      workspace: Workspace,
-    },
-    execute: exportAtCursor('svg'),
-  });
-
-  module.commands.handle(ExportPng, {
-    inject: {
-      renderer: Renderer,
-      palettes: Palettes,
-      settings: Settings.token,
-      exports: Exports,
-      workspace: Workspace,
-    },
-    execute: exportAtCursor('png'),
-  });
-
-  /**
-   * The way on for a diagram with a problem: the Problems panel, where the
-   * diagnostics list it for a Markdown or PlantUML file unless they are
-   * turned off — they check no other file — else the Output panel, which
-   * has it for any file.
-   */
-  const problemsOrOutput = (context: OperationContext, settings: SettingsReader, document: ActiveDocument): NoticeAction => {
-    const listed =
-      isDiagramFile(document.textDocument) &&
-      settings.read({ resource: document.textDocument.uri }).values[CONFIG.DIAGNOSTICS_ENABLED] !== false;
-    return listed ? problemsButton(context) : outputButton(context);
-  };
-
-  module.commands.handle(CopySvgText, {
-    inject: { renderer: Renderer, palettes: Palettes, settings: Settings.token, exports: Exports, workspace: Workspace },
-    execute: async (context: OperationContext, args, services): Promise<void> => {
-      const document = await pickDocument(context, services.workspace, true, exportTarget(args[0]));
-      if (!document) {
-        return;
-      }
-      const block = await diagramAtCursor(context, document);
-      if (block) {await copyBlock(context, services, document, block, () =>
-        context.commands.execute(COMMANDS.EXPORT_SVG, { uri: document.path, line: block.openLine }));}
-    },
-  });
-
-  async function copyBlock(
-    context: OperationContext, { renderer, palettes, settings, exports, workspace }: ExportServices,
-    document: ActiveDocument, block: PlantUmlBlock, exportSvg: () => Promise<unknown>
-  ): Promise<void> {
-    const deps = exporterDeps(context, renderer, palettes, settings, exports, workspace, document.textDocument.uri);
-    const prepared = await prepareSvg(deps, block);
-    // The file the clipboard cannot take: the same diagram, the same drawing.
-    const exportInstead: NoticeAction = {
-      title: context.l10n.t('Export as SVG'),
-      run: exportSvg,
-    };
-    if (!('svg' in prepared)) {
-      const message = context.l10n.t('Could not copy the diagram: {0}', prepared.error ?? '');
-      context.logger.warn(message);
-      await notifyWith(context, 'error', message, [prepared.cause === 'source' ? problemsOrOutput(context, settings, document) : exportInstead]);
-      return;
-    }
-    try {
-      await vscode.env.clipboard.writeText(prepared.svg);
-    } catch (error: unknown) {
-      const message = context.l10n.t(
-        'Could not copy the diagram: {0}',
-        context.l10n.t('The clipboard did not take the text. Try again, or export the diagram as SVG.')
-      );
-      const detail = `${message} ${error instanceof Error ? error.message : String(error)}`;
-      context.logger.warn(detail);
-      await notifyWith(context, 'error', message, [exportInstead]);
-      return;
-    }
-    // What the diagram was drawn without, if anything, is said with it.
-    const message = [context.l10n.t('Copied the diagram as SVG text.'), ...prepared.notes].join(' ');
-    context.logger.info(message);
-    await (prepared.notes.length > 0 ? context.notify.warn(message) : context.notify.info(message));
-  }
-
-  /**
-   * A lens's action on its diagram. The target names a document open here
-   * and a diagram in it as the document was when the lens was made; the
-   * diagram is found again before anything is done (src/language/code-lens.ts),
-   * so a lens left from before an edit does not act on another diagram, and
-   * an argument made up elsewhere opens no file. An export goes the way of
-   * the export commands, with their checks.
-   */
-  module.commands.handle(RunDiagramAction, {
-    inject: {
-      viewers: Viewers,
-      renderer: Renderer,
-      palettes: Palettes,
-      settings: Settings.token,
-      exports: Exports,
-      workspace: Workspace,
-    },
-    execute: async (context: OperationContext, args, { viewers, ...deps }): Promise<void> => {
-      const target = diagramTarget(args[0]);
-      if (target === null) {
-        return;
-      }
-      const document = vscode.workspace.textDocuments.find((candidate) => candidate.uri.toString() === target.uri);
-      const block =
-        document !== undefined && isDiagramFile(document)
-          ? targetBlock(diagramsOf(document, document.getText()), target, document.version)
-          : null;
-      if (document === undefined || block === null) {
-        void context.notify.warn(context.l10n.t('The file has changed. Check the diagram again.'));
-        return;
-      }
-      if (target.action !== 'preview') {
-        await exportAtCursor(target.action)(context, [{ uri: document.uri.toString(), line: block.openLine }], deps);
-      } else if (document.languageId === 'plantuml') {
-        // The file's viewer, on this diagram; the cursor stays where it is.
-        viewers.open(document, block.openLine, vscode.ViewColumn.Beside);
-      } else {
-        // VS Code's Markdown preview takes no block to show: the block's
-        // source is selected, and the preview opened beside it follows the
-        // editor as far as its scrolling does.
-        await vscode.window.showTextDocument(document, { selection: new vscode.Range(block.openLine, 0, block.openLine, 0) });
-        await context.commands.execute('markdown.showPreviewToSide', document.uri);
-      }
-    },
-  });
+  registerExportCommands(module);
 
   module.raw.register({
     id: 'plantuml.colors',
@@ -2362,120 +1734,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
     },
   });
 
-  module.commands.handle(ExportAllSvg, {
-    inject: {
-      renderer: Renderer,
-      palettes: Palettes,
-      settings: Settings.token,
-      exports: Exports,
-      workspace: Workspace,
-    },
-    execute: async (
-      context: OperationContext,
-      _args,
-      { renderer, palettes, settings, exports, workspace }
-    ): Promise<void> => {
-      const document = await activeDocument(context, workspace, true);
-      if (document === null) {
-        return;
-      }
-
-      const directory = exportDirectory(context, settings, document.textDocument.uri);
-      if (directory === null) {
-        return;
-      }
-
-      const outcome = await runBulkExport(context, renderer, palettes, settings, exports, workspace, document, directory);
-      if (outcome === null) {
-        return;
-      }
-      await reportOutcome(
-        context,
-        outcome,
-        [],
-        false,
-        document.textDocument.languageId === 'plantuml' ? outcome.unnamed : 0,
-        document.textDocument.uri
-      );
-    },
-  });
-
-  module.commands.handle(ExportAllAndUpdateRefs, {
-    inject: {
-      renderer: Renderer,
-      palettes: Palettes,
-      settings: Settings.token,
-      exports: Exports,
-      workspace: Workspace,
-    },
-    execute: async (
-      context: OperationContext,
-      _args,
-      { renderer, palettes, settings, exports, workspace }
-    ): Promise<void> => {
-      const document = await activeDocument(context, workspace, false);
-      if (document === null) {
-        return;
-      }
-
-      const directory = exportDirectory(context, settings, document.textDocument.uri);
-      if (directory === null) {
-        return;
-      }
-
-      const outcome = await runBulkExport(context, renderer, palettes, settings, exports, workspace, document, directory);
-      if (outcome === null) {
-        return;
-      }
-
-      // The exports take time. If the document changed meanwhile, the files
-      // no longer match its blocks and every line a reference would be
-      // anchored to may have moved, so the references are left alone.
-      if (document.textDocument.version !== document.version) {
-        await reportOutcome(
-          context,
-          outcome,
-          [context.l10n.t('Image links were not updated because the Markdown file changed during export. Export again to update them.')],
-          true,
-          0,
-          document.textDocument.uri
-        );
-        return;
-      }
-
-      // Only names whose file holds the diagram, as the record of it says,
-      // get a reference — a failed block must not gain a link to a file that
-      // is stale or absent, nor a diagram exported without its record one to
-      // a file the next export asks about. A change between this plan and
-      // the edit makes VS Code refuse the edit.
-      const exported = new Set([...outcome.written, ...outcome.unchanged].map((result) => result.name));
-      const edits = planReferenceEdits(document.text, exported, directory);
-
-      const extra: string[] = [];
-      let applyFailed = false;
-      let reported = outcome;
-      if (edits.length === 0) {
-        if (exported.size > 0) {
-          extra.push(context.l10n.t('Image links are up to date'));
-        }
-      } else if (await applyReferenceEdits(document.textDocument, edits)) {
-        const inserted = edits.filter((edit) => edit.kind === 'insert-after').length;
-        const updated = edits.length - inserted;
-        if (inserted > 0) {
-          extra.push(context.l10n.t('Image links added: {0}', String(inserted)));
-        }
-        if (updated > 0) {
-          extra.push(context.l10n.t('Image links updated: {0}', String(updated)));
-        }
-        reported = relocateEngineErrors(context, outcome, edits);
-      } else {
-        applyFailed = true;
-        extra.push(context.l10n.t('Could not update the image links'));
-      }
-
-      await reportOutcome(context, reported, extra, applyFailed, 0, document.textDocument.uri);
-    },
-  });
+  registerExportAll(module);
 
   module.commands.handle(CheckExportFreshness, {
     inject: { settings: Settings.token, exports: Exports, workspace: Workspace },
@@ -3114,205 +2373,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
     },
   });
 
-  /** Exports the named diagrams of the documents under a folder, as `format`. */
-  const exportFolder =
-    (format: ExportFormat) =>
-    async (
-      context: OperationContext,
-      args: readonly unknown[],
-      {
-        renderer,
-        palettes,
-        settings,
-        exports,
-        workspace,
-      }: {
-        renderer: RendererClient;
-        palettes: ThemePalettes;
-        settings: SettingsReader;
-        exports: ExportLedger;
-        workspace: WorkspaceService;
-      }
-    ): Promise<void> => {
-      // It reads files and writes them, so like the other exports it does
-      // not run in an untrusted workspace.
-      if (!vscode.workspace.isTrusted) {
-        void refuseUntrusted(context);
-        return;
-      }
-      const folder = await folderToExport(context, workspace, args[0]);
-      if (folder === null) {
-        return;
-      }
-      const where = workspace.relativePath(folder);
-
-      const sources = await context.progress.run(
-        { title: context.l10n.t('Looking for diagrams…'), cancellable: true },
-        (_report, signal) => folderSources(folder, signal)
-      );
-      if (sources === undefined) {
-        return;
-      }
-      // Part of a folder is never exported as if it were the whole. Without a
-      // folder, the command asks for one.
-      const chooseFolder: NoticeAction = {
-        title: context.l10n.t('Choose Folder…'),
-        run: () => context.commands.execute(format === 'png' ? COMMANDS.EXPORT_FOLDER_PNG : COMMANDS.EXPORT_FOLDER_SVG),
-      };
-      if (sources === null) {
-        void notifyWith(
-          context,
-          'warn',
-          context.l10n.t(
-            '{0} has more than {1} Markdown and PlantUML files, too many to export at once. Choose a smaller folder.',
-            where,
-            String(MAX_DOCUMENTS)
-          ),
-          [chooseFolder]
-        );
-        return;
-      }
-      const named = sources.reduce((sum, source) => sum + source.blocks.filter((block) => block.name !== null).length, 0);
-      if (named > MAX_BULK_DIAGRAMS) {
-        void notifyWith(
-          context,
-          'warn',
-          context.l10n.t(
-            '{0} has more than {1} named diagrams, too many to export at once. Choose a smaller folder.',
-            where,
-            String(MAX_BULK_DIAGRAMS)
-          ),
-          [chooseFolder]
-        );
-        return;
-      }
-      const unnamedIn = sources.find((source) => source.blocks.some((block) => block.name === null))?.uri;
-      if (named === 0) {
-        const unnamed = sources.reduce((sum, source) => sum + source.blocks.length, 0);
-        await reportOutcome(
-          context,
-          { written: [], unchanged: [], untracked: [], failed: [], unnamed, kept: 0, stopped: 0 },
-          [],
-          false,
-          unnamedDiagrams(sources),
-          unnamedIn
-        );
-        return;
-      }
-
-      const planned: (FolderSource & { directory: string })[] = [];
-      for (const source of sources) {
-        const directory = exportDirectory(context, settings, source.uri);
-        if (directory === null) {
-          return;
-        }
-        planned.push({ ...source, directory });
-      }
-
-      // Asked before anything is drawn, with the documents it would write from.
-      const documents = planned.map((source) => workspace.relativePath(source.uri));
-      const listed = documents.slice(0, 20);
-      if (documents.length > listed.length) {
-        listed.push(context.l10n.t('…and {0} more', String(documents.length - listed.length)));
-      }
-      const answer = await context.notify.info(
-        named === 1
-          ? context.l10n.t('Export the named diagram in {0}?', where)
-          : context.l10n.t('Export {0} named diagrams in {1}?', String(named), where),
-        {
-          modal: true,
-          detail: [context.l10n.t('Source files: {0}', String(documents.length)), ...listed].join('\n'),
-          actions: [{ title: context.l10n.t('Export'), value: 'export' as const }],
-        }
-      );
-      if (answer !== 'export') {
-        return;
-      }
-
-      const outcome = await context.progress.run(
-        { title: context.l10n.t('Exporting diagrams…'), cancellable: true },
-        async (report, signal) => {
-          // Every document of the folder is drawn from the same reads.
-          const snapshot = new ReadSnapshot(scanText);
-          const deps = exporterDeps(context, renderer, palettes, settings, exports, workspace, folder, snapshot);
-          // Every document is planned before any diagram is drawn: diagrams
-          // of different documents headed for one file are all refused.
-          const plans = refuseSharedFiles(
-            deps,
-            planned.map((source) => ({
-              ...planDocument(deps, source.uri.toString(), source.directory, source.blocks, format),
-              uri: source.uri,
-            }))
-          );
-          const drawn: DrawnDocument[] = [];
-          // What is drawn waits here until it is written, and what is not
-          // written is let go of however the export ends.
-          const buffer = new OutputBuffer(deps);
-          try {
-            // One panel draws every PNG: opened at the first, closed after the last.
-            const pngs = lazyPngPanel(context.l10n, context.l10n.t('Creating PNG images…'));
-            try {
-              for (const [index, plan] of plans.entries()) {
-                if (signal.aborted) {
-                  return undefined;
-                }
-                const document = workspace.relativePath(plan.uri);
-                report.report({
-                  message: `${document} (${String(index + 1)}/${String(plans.length)})`,
-                  increment: 100 / plans.length,
-                });
-                const documentDeps = exporterDeps(context, renderer, palettes, settings, exports, workspace, plan.uri, snapshot);
-                const result = await drawDocument(
-                  { ...documentDeps, toPng: (svg, width, height, background) => pngs.draw(svg, width, height, background) },
-                  buffer,
-                  plan
-                );
-                // Several documents are exported, so each failure names its own.
-                drawn.push({
-                  ...result,
-                  failed: result.failed.map((failure) => ({ ...failure, name: `${document}: ${failure.name}` })),
-                });
-              }
-            } finally {
-              pngs.dispose();
-            }
-            // Nothing is written once cancelled before writing, and nothing more once cancelled during it.
-            if (signal.aborted) {
-              return undefined;
-            }
-            return await writeDocuments(deps, buffer, drawn, () => signal.aborted);
-          } finally {
-            await buffer.dispose();
-          }
-        }
-      );
-      if (outcome === undefined || outcome === null) {
-        return;
-      }
-      await reportOutcome(context, outcome, [], false, unnamedDiagrams(sources), unnamedIn);
-    };
-
-  module.commands.handle(ExportFolderSvg, {
-    inject: {
-      renderer: Renderer,
-      palettes: Palettes,
-      settings: Settings.token,
-      exports: Exports,
-      workspace: Workspace,
-    },
-    execute: exportFolder('svg'),
-  });
-
-  module.commands.handle(ExportFolderPng, {
-    inject: {
-      renderer: Renderer,
-      palettes: Palettes,
-      settings: Settings.token,
-      exports: Exports,
-      workspace: Workspace,
-    },
-    execute: exportFolder('png'),
-  });
+  registerFolderExport(module);
 
   module.raw.register({
     id: 'plantuml.preview',
@@ -3566,59 +2627,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
     },
   });
 
-  module.raw.register({
-    id: 'plantuml.exportMenu',
-    inject: { commands: Commands },
-    bind: ({ registrations }, { commands }): undefined => {
-      // Keeps the context keys behind the editor context-menu entries
-      // current: "Export Diagram" shows only with the cursor inside a
-      // ```plantuml block or a diagram of a PlantUML file, "Export All"
-      // only when the document has one. Blocks are rescanned only when the
-      // document itself changes; a plain cursor move reuses the previous scan.
-      let scanned = '';
-      let blocks: readonly PlantUmlBlock[] = [];
-      const state = { hasDiagrams: false, inDiagram: false };
-
-      const update = (editor: vscode.TextEditor | undefined): void => {
-        let hasDiagrams = false;
-        let inDiagram = false;
-
-        const language = editor?.document.languageId;
-        if (editor !== undefined && (language === 'markdown' || language === 'plantuml')) {
-          const stamp = `${editor.document.uri.toString()}#${String(editor.document.version)}`;
-          if (stamp !== scanned) {
-            blocks = diagramsOf(editor.document, editor.document.getText());
-            scanned = stamp;
-          }
-          hasDiagrams = blocks.length > 0;
-          inDiagram = blockAtLine(blocks, editor.selection.active.line) !== null;
-        }
-
-        // setContext is a command round-trip; skip it when nothing moved.
-        if (hasDiagrams !== state.hasDiagrams) {
-          state.hasDiagrams = hasDiagrams;
-          void commands.execute('setContext', CONTEXT_KEYS.HAS_DIAGRAMS, hasDiagrams);
-        }
-        if (inDiagram !== state.inDiagram) {
-          state.inDiagram = inDiagram;
-          void commands.execute('setContext', CONTEXT_KEYS.CURSOR_IN_DIAGRAM, inDiagram);
-        }
-      };
-
-      registrations.own(
-        vscode.window.onDidChangeTextEditorSelection((event) => {
-          update(event.textEditor);
-        })
-      );
-      registrations.own(
-        vscode.window.onDidChangeActiveTextEditor((editor) => {
-          update(editor);
-        })
-      );
-      update(vscode.window.activeTextEditor);
-      return undefined;
-    },
-  });
+  registerExportMenu(module);
 
   module.raw.register({
     id: 'plantuml.completion',
