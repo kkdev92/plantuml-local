@@ -4,9 +4,7 @@ import {
   Notifications,
   defineExtension,
   defineModule,
-  serviceToken,
   type OperationContext,
-  type ServiceToken,
 } from '@kkdev92/vscode-ext-kit';
 import type MarkdownIt from 'markdown-it';
 import { readFileSync } from 'node:fs';
@@ -17,7 +15,6 @@ import {
   ANALYSIS_LIMITS,
   COMMANDS,
   CONFIG,
-  DIAGNOSTICS_DEBOUNCE_MS,
   EXTENSION_ID,
   EXTENSION_NAME,
   INCLUDE_LIMITS,
@@ -27,38 +24,21 @@ import { findPlantUmlBlocks, isProseLine, isValidBlockName, type PlantUmlBlock }
 import { findColors, hexOf, rgbOf } from './core/colors';
 import { splitLines } from './core/lines';
 import { documentColumnOf, documentLineOf } from './core/positions';
-import { hasStartLine, lineContext } from './core/shape';
-import { errorMessage, libraryNotBundled } from './core/messages';
+import { lineContext } from './core/shape';
+import { libraryNotBundled } from './core/messages';
 import { registerAutoExport } from './features/auto-export';
 import { registerExportAll, registerFolderExport } from './features/bulk-export';
-import {
-  AddMissingEnd,
-  AssignDiagramName,
-  GoToDiagram,
-  GoToIncludeLine,
-  InsertTemplate,
-  OpenDependency,
-  Settings,
-  ShowDependencies,
-} from './features/contracts';
+import { AddMissingEnd, AssignDiagramName, GoToDiagram, InsertTemplate, Settings } from './features/contracts';
+import { registerDependencies } from './features/dependencies';
+import { registerDiagnostics } from './features/diagnostics';
 import { diagramsOf, fileNameOf, isDiagramFile, withoutExtension } from './features/documents';
 import { registerExportCommands, registerExportMenu } from './features/export';
 import { registerFreshness } from './features/freshness';
 import { Plugin, registerPreviewPlugin, registerPreviewRefresh, registerRedraws } from './features/preview';
-import {
-  Declarations,
-  Drawings,
-  IncludeWatch,
-  Palettes,
-  Renders,
-  Viewers,
-  registerServices,
-  registerStores,
-  type ViewerSet,
-} from './features/services';
-import { includePathsOf, isDark, workspaceSymbolsExcludeOf, type L10n } from './features/settings';
+import { Declarations, registerServices, registerStores } from './features/services';
+import { includePathsOf, workspaceSymbolsExcludeOf, type L10n } from './features/settings';
 import { registerViewerCommands, registerViewers } from './features/viewer';
-import { includeLabels, problemLabels } from './features/words';
+import { includeLabels } from './features/words';
 import {
   diagramAt,
   expandSnippet,
@@ -132,23 +112,13 @@ import { foldingRanges } from './language/folding';
 import { declarations, type Declaration } from './language/symbols';
 import { WorkspaceSymbolSearch } from './language/workspace-symbol-provider';
 import { AliasRename } from './language/alias-rename-provider';
-import {
-  checkSource,
-  PROBLEM_CODES,
-  renderProblems,
-  type BlockProblem,
-  type ProblemLabels,
-  type RenderOutcome,
-} from './diagnostics/problems';
-import { DependencyView, type ViewDiagram } from './includes/dependency-view';
+import { PROBLEM_CODES } from './diagnostics/problems';
 import { describeIncludeFailure } from './includes/describe';
 import { asWritten, definedWords, includeDirectives } from './includes/directives';
 import { includeCompletions, includeDefinitions } from './includes/editor';
 import { openSession } from './includes/host';
 import { INCLUDE_EXTENSIONS } from './includes/path-policy';
 import type { IncludeFailure } from './includes/session';
-import { changeTo } from './includes/tracking';
-import type { Render } from './render/memo';
 
 /**
  * Extension entry point: wires VS Code, the markdown-it plugin and the render
@@ -217,29 +187,6 @@ function snippetTexts(l10n: { t(message: string): string }): Record<string, stri
   };
 }
 
-/** The Diagram Dependencies view. An object with `dispose`, so the container removes it. */
-const Dependencies: ServiceToken<DependencyView> = serviceToken<DependencyView>('plantuml.dependencies');
-
-/**
- * A problem as the Problems panel shows it. The engine names lines, not
- * columns, so the whole line is underlined, from its first character past
- * the quote markers and indentation of the block's container.
- */
-function toDiagnostic(problem: BlockProblem, lines: readonly string[], container: string): vscode.Diagnostic {
-  const text = lines[problem.line] ?? '';
-  const inside = documentColumnOf(text, container, 0);
-  const rest = text.slice(inside);
-  const start = inside + rest.length - rest.trimStart().length;
-  const diagnostic = new vscode.Diagnostic(
-    new vscode.Range(problem.line, start, problem.line, Math.max(start, text.length)),
-    problem.message,
-    problem.severity === 'error' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning
-  );
-  diagnostic.code = problem.code;
-  diagnostic.source = EXTENSION_NAME;
-  return diagnostic;
-}
-
 /**
  * The words the completion and the parameter hints describe definitions in,
  * a local file shown from `root`, and a library's file by the name upstream
@@ -304,32 +251,6 @@ function shortfallReason(shortfall: Shortfall, failures: readonly IncludeFailure
     case 'depth':
       return includeLabels(l10n).tooDeep(INCLUDE_LIMITS.depth);
   }
-}
-
-/**
- * The diagrams of `document` as the Problems panel checks them, for the
- * Diagram Dependencies view: none in a document it does not check, and in a
- * PlantUML file none without a start line unless `viewers` shows the file.
- */
-function viewDiagrams(document: vscode.TextDocument, labels: ProblemLabels, viewers: ViewerSet, l10n: L10n): ViewDiagram[] {
-  if (!isDiagramFile(document)) {
-    return [];
-  }
-  return diagramsOf(document, document.getText())
-    .filter((block) => document.languageId !== 'plantuml' || viewers.shows(document.uri) || hasStartLine(block.source))
-    .map((block): ViewDiagram => {
-      const check = checkSource(block, labels);
-      const refused = check.problems.find((problem) => problem.severity === 'error')?.message;
-      return {
-        name: block.name,
-        text: block.source,
-        sourceLine: block.sourceLine,
-        openLine: block.openLine,
-        closeLine: block.closeLine,
-        startLine: check.startLine,
-        render: check.render ?? { notDrawn: refused ?? l10n.t('There is no PlantUML code to render.') },
-      };
-    });
 }
 
 export const plantuml = defineModule('plantuml', (module): undefined => {
@@ -436,195 +357,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
   registerAutoExport(module);
   registerFolderExport(module);
   registerPreviewRefresh(module);
-
-  module.raw.register({
-    id: 'plantuml.diagnostics',
-    inject: {
-      renders: Renders,
-      palettes: Palettes,
-      settings: Settings.token,
-      l10n: Localization,
-      watch: IncludeWatch,
-      viewers: Viewers,
-    },
-    bind: ({ registrations, logger }, { renders, palettes, settings, l10n, watch, viewers }): undefined => {
-      // Puts the problems of the diagrams in open Markdown and PlantUML
-      // documents in the Problems panel, whether or not a preview is open.
-      // Renders are shared with the previews, so a document shown in one is
-      // drawn once, unless it includes local files: those renders are not
-      // kept, as the files may change. What the checks of a document ask
-      // for is held for it while it is open, so that an edit draws only
-      // the diagrams it changed, however many the document has.
-      const collection = registrations.own(vscode.languages.createDiagnosticCollection(EXTENSION_ID));
-      const labels = problemLabels(l10n);
-      const timers = new Map<string, NodeJS.Timeout>();
-      // Bumped on every change, so a check that finishes after the text moved
-      // on does not bring back what it found in the old text.
-      const generations = new Map<string, number>();
-
-      const enabled = (document: vscode.TextDocument): boolean =>
-        settings.read({ resource: document.uri }).values[CONFIG.DIAGNOSTICS_ENABLED] !== false;
-
-      /** Document → what the local includes of its diagrams looked at, when last checked. */
-      const dependencies = new Map<string, readonly string[]>();
-
-      const outcomeOf = async (
-        source: string,
-        document: vscode.Uri,
-        draw: Render
-      ): Promise<{ outcome: RenderOutcome; read: readonly string[] }> => {
-        try {
-          const dark = await palettes.resolve(source, isDark(settings.read().values[CONFIG.THEME]));
-          const { svg, failedIncludes, dependencies: read, log } = await draw(source, dark, document.toString());
-          return { outcome: { svg, failedIncludes, requests: log?.requests ?? [] }, read };
-        } catch (error: unknown) {
-          return { outcome: { error: error instanceof Error ? error.message : String(error) }, read: [] };
-        }
-      };
-
-      const diagnose = async (document: vscode.TextDocument, generation: number): Promise<void> => {
-        const key = document.uri.toString();
-        const text = document.getText();
-        const lines = splitLines(text);
-        const found: vscode.Diagnostic[] = [];
-        const reads: string[] = [];
-        // A PlantUML file with no start line is lines to include, not a
-        // diagram, unless its viewer is open: that draws it as one.
-        const diagrams = diagramsOf(document, text).filter(
-          (block) => document.languageId !== 'plantuml' || viewers.shows(document.uri) || hasStartLine(block.source)
-        );
-        const hold = renders.hold(key);
-        for (const block of diagrams) {
-          const check = checkSource(block, labels);
-          const problems = [...check.problems];
-          if (check.render !== null) {
-            const { outcome, read } = await outcomeOf(check.render, document.uri, hold.render);
-            if (generations.get(key) !== generation) {
-              return;
-            }
-            reads.push(...read);
-            problems.push(...renderProblems(block, check, outcome, labels));
-          }
-          found.push(...problems.map((problem) => toDiagnostic(problem, lines, block.container)));
-        }
-        if (generations.get(key) === generation) {
-          hold.finish();
-          collection.set(document.uri, found);
-          if (reads.length > 0) {
-            dependencies.set(key, reads);
-          } else {
-            dependencies.delete(key);
-          }
-        }
-      };
-
-      const schedule = (document: vscode.TextDocument, delay: number): void => {
-        if (!isDiagramFile(document)) {
-          return;
-        }
-        const key = document.uri.toString();
-        clearTimeout(timers.get(key));
-        const generation = (generations.get(key) ?? 0) + 1;
-        generations.set(key, generation);
-        if (!enabled(document)) {
-          timers.delete(key);
-          collection.delete(document.uri);
-          renders.release(key);
-          return;
-        }
-        timers.set(
-          key,
-          setTimeout(() => {
-            timers.delete(key);
-            diagnose(document, generation).catch((error: unknown) => {
-              logger.warn(l10n.t('Could not check the diagrams in {0}: {1}', key, errorMessage(error instanceof Error ? error.message : String(error), l10n)));
-            });
-          }, delay)
-        );
-      };
-
-      const forget = (document: vscode.TextDocument): void => {
-        const key = document.uri.toString();
-        clearTimeout(timers.get(key));
-        timers.delete(key);
-        generations.delete(key);
-        collection.delete(document.uri);
-        dependencies.delete(key);
-        renders.release(key);
-      };
-
-      registrations.own(
-        vscode.workspace.onDidOpenTextDocument((document) => {
-          schedule(document, 0);
-        })
-      );
-      // A document whose diagrams include a file that changed is checked again.
-      registrations.own(
-        watch.onDidChange((changes) => {
-          for (const [key, read] of dependencies) {
-            if (changeTo(read, changes) === 'none') {
-              continue;
-            }
-            const document = vscode.workspace.textDocuments.find((open) => open.uri.toString() === key);
-            if (document !== undefined) {
-              schedule(document, 0);
-            }
-          }
-        })
-      );
-      registrations.own(
-        vscode.workspace.onDidChangeTextDocument((event) => {
-          if (event.contentChanges.length === 0 || !isDiagramFile(event.document)) {
-            return;
-          }
-          // What was found describes text that is gone; it must not stay up
-          // until the next check finishes.
-          collection.delete(event.document.uri);
-          schedule(event.document, DIAGNOSTICS_DEBOUNCE_MS);
-        })
-      );
-      registrations.own(vscode.workspace.onDidCloseTextDocument(forget));
-      // A PlantUML file with no start line is checked while its viewer is open.
-      registrations.own(
-        viewers.onDidChangeShown((uri) => {
-          const document = vscode.workspace.textDocuments.find((open) => open.uri.toString() === uri.toString());
-          if (document !== undefined) {
-            schedule(document, 0);
-          }
-        })
-      );
-      const checkAll = (): void => {
-        for (const document of vscode.workspace.textDocuments) {
-          schedule(document, 0);
-        }
-      };
-      registrations.own(
-        vscode.workspace.onDidChangeConfiguration((event) => {
-          // The search folders decide which files local includes read, and
-          // the size limit which diagrams the engine draws.
-          if (
-            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.DIAGNOSTICS_ENABLED}`) ||
-            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.INCLUDE_PATHS}`) ||
-            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.MAX_SVG_SIZE}`)
-          ) {
-            checkAll();
-          }
-        })
-      );
-      // Local includes are read from now on, or from other folders.
-      registrations.own(vscode.workspace.onDidGrantWorkspaceTrust(checkAll));
-      registrations.own(vscode.workspace.onDidChangeWorkspaceFolders(checkAll));
-      checkAll();
-
-      registrations.defer(() => {
-        for (const timer of timers.values()) {
-          clearTimeout(timer);
-        }
-      });
-      return undefined;
-    },
-  });
-
+  registerDiagnostics(module);
   registerExportMenu(module);
 
   module.raw.register({
@@ -2095,80 +1828,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
     }
   });
 
-  module.services.singleton(Dependencies, {
-    inject: {
-      drawings: Drawings,
-      renders: Renders,
-      palettes: Palettes,
-      settings: Settings.token,
-      l10n: Localization,
-      viewers: Viewers,
-      libraries: Declarations,
-    },
-    create: ({ drawings, renders, palettes, settings, l10n, viewers, libraries }) => {
-      const labels = problemLabels(l10n);
-      return new DependencyView({
-        records: drawings,
-        includePaths: (document: vscode.Uri): unknown => includePathsOf(settings, document),
-        diagrams: (document: vscode.TextDocument): ViewDiagram[] => viewDiagrams(document, labels, viewers, l10n),
-        // As the Problems panel draws it, so that the drawing can be shared.
-        draw: async (source: string, document: vscode.Uri): Promise<unknown> =>
-          renders(source, await palettes.resolve(source, isDark(settings.read().values[CONFIG.THEME])), document.toString()),
-        // Named as Go to Definition names the files it opens.
-        libraryFile: (library: string, key: string): string | undefined => libraries.fileName(library, key),
-        readLibrary: (library: string): Promise<unknown> => libraries.readNames(library),
-        l10n,
-      });
-    },
-  });
-
-  module.raw.register({
-    id: 'plantuml.dependencies',
-    inject: { drawings: Drawings, watch: IncludeWatch, view: Dependencies },
-    bind: ({ registrations }, { drawings, watch }): undefined => {
-      // The view is made as the extension starts, so that VS Code finds it
-      // whenever it is shown. What it lists goes out of date as the files
-      // drawn change, and away as their documents close.
-      registrations.own(
-        watch.onDidChange((changes) => {
-          drawings.changed(changes);
-        })
-      );
-      registrations.own(
-        vscode.workspace.onDidCloseTextDocument((document) => {
-          drawings.forget(document.uri.toString());
-        })
-      );
-      return undefined;
-    },
-  });
-
-  module.commands.handle(ShowDependencies, {
-    inject: { view: Dependencies },
-    execute: async (_context: OperationContext, _args, { view }): Promise<void> => {
-      await view.show();
-    },
-  });
-
-  module.commands.handle(OpenDependency, {
-    inject: { view: Dependencies },
-    execute: async (context: OperationContext, args, { view }): Promise<void> => {
-      const said = await view.open(args[0]);
-      if (said !== undefined) {
-        void context.notify.info(said);
-      }
-    },
-  });
-
-  module.commands.handle(GoToIncludeLine, {
-    inject: { view: Dependencies },
-    execute: async (context: OperationContext, args, { view }): Promise<void> => {
-      const said = await view.goToInclude(args[0]);
-      if (said !== undefined) {
-        void context.notify.info(said);
-      }
-    },
-  });
+  registerDependencies(module);
 
   module.commands.handle(GoToDiagram, async (context: OperationContext): Promise<void> => {
     const editor = vscode.window.activeTextEditor;
