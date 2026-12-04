@@ -45,7 +45,6 @@ import {
   macrosAt,
   pastAnalysisLimits,
   readingOf,
-  sameMacro,
   type DiagramLines,
   type Macro,
   type MacroKind,
@@ -55,17 +54,13 @@ import {
   type Shortfall,
 } from '../language/macros';
 import {
-  declaredAt,
   definitionsOfName,
-  elementDeclaredAt,
   elementsNamed,
   libraryIncludeAt,
   nameAt,
-  nameIn,
-  occurrencesIn,
   parameterAt,
-  type Occurrence,
 } from '../language/definitions';
+import { goalOfName, referenceSubject, referencesTo, type ReferenceGoal } from '../language/find-references';
 import {
   builtinAt,
   codeBlock,
@@ -1068,7 +1063,7 @@ export function registerCompletion(module: ModuleBuilder): void {
 
       /**
        * Find All References, Go to References and Peek References at
-       * `position` (src/language/definitions.ts): each place where Go to
+       * `position` (src/language/find-references.ts): each place where Go to
        * Definition would go to what the name at the cursor stands for, or to
        * the definition whose name the cursor is on; with `includeDeclaration`,
        * that definition too. A procedure, function, macro or variable is
@@ -1104,10 +1099,8 @@ export function registerCompletion(module: ModuleBuilder): void {
         const here = diagram.numbers.indexOf(found.cursor);
         const column = position.character - where.offset;
         const inDiagram = readDiagram(diagram);
-        const declared = declaredAt(diagram, here, column, { source: 'document' });
-        const declaredElement = declared === null ? elementDeclaredAt(diagram, here, column) : null;
-        const at = declared === null && declaredElement === null ? nameIn(inDiagram, here, column) : null;
-        if (declared === null && declaredElement === null && at === null) {
+        const subject = referenceSubject(inDiagram, here, column);
+        if (subject === null) {
           return undefined;
         }
         const reading = await readingFor(document, stale);
@@ -1117,28 +1110,22 @@ export function registerCompletion(module: ModuleBuilder): void {
         }
 
         // What the cursor names: the definition whose name it is on, or what Go to Definition goes to from it.
-        let target: { macros: readonly Macro[] } | { element: string };
-        if (declared !== null) {
-          target = { macros: [declared] };
-        } else if (declaredElement !== null) {
-          target = { element: declaredElement };
+        let goal: ReferenceGoal;
+        if ('goal' in subject) {
+          goal = subject.goal;
         } else {
           const macros = await whole.at(found.cursor);
           if (stale() || macros.status === 'cancelled') {
             return undefined;
           }
-          const entry = at === null ? null : definitionsOfName(macros, at, diagram.lines[here] ?? '');
-          if (entry !== null && entry.certainty !== 'unresolved') {
-            target = { macros: entry.candidates.map(({ macro }) => macro) };
-          } else if (entry === null && at?.call === false && at.element !== null && elementsNamed(diagram, at.element.name).length > 0) {
-            target = { element: at.element.name };
-          } else {
+          const named = goalOfName(macros, subject.name, diagram, diagram.lines[here] ?? '');
+          if (named === null) {
             // Nothing to look for, maybe as text that was not read defines it: why, as Go to Definition says.
             report(document, { reasons: reading.reasonsOf(whole.macros), cut: false });
             return undefined;
           }
+          goal = named;
         }
-        const goal = target;
 
         const locations = new Map<string, vscode.Location>();
         let cut = false;
@@ -1154,12 +1141,10 @@ export function registerCompletion(module: ModuleBuilder): void {
           locations.set(key, new vscode.Location(uri, new vscode.Range(line, start, line, end)));
         };
         const quote = (at: number): number => quoteWidth(document, diagram, at);
-        const declarations =
-          'element' in goal ? elementsNamed(diagram, goal.element).map(({ line, start, end }) => ({ line, start, end })) : [];
         // The definitions first, so that the limit leaves them in.
         if (context.includeDeclaration) {
           if ('element' in goal) {
-            for (const { line, start, end } of declarations) {
+            for (const { line, start, end } of elementsNamed(diagram, goal.element)) {
               const indent = quote(line);
               add(document.uri, line, indent + start, indent + end);
             }
@@ -1174,59 +1159,24 @@ export function registerCompletion(module: ModuleBuilder): void {
           }
         }
 
-        /** Whether Go to Definition from `at`, on line `written` where `macros` are defined, goes to the target. */
-        const goesToTarget = (macros: Macros, at: Occurrence, written: string): boolean => {
-          const entry = definitionsOfName(macros, at, written);
-          if ('element' in goal) {
-            return entry === null && !at.call && at.element?.name === goal.element;
-          }
-          return (
-            entry !== null &&
-            entry.certainty !== 'unresolved' &&
-            entry.candidates.some(({ macro }) => goal.macros.some((one) => sameMacro(one, macro)))
-          );
-        };
-        const name = 'element' in goal ? goal.element : (goal.macros[0]?.name ?? '');
-
-        // In the diagram, with what is defined at each line.
-        for (const occurrence of occurrencesIn(inDiagram, name)) {
-          const line = diagram.numbers[occurrence.index] ?? 0;
-          const { start, end } = 'element' in goal && occurrence.element !== null ? occurrence.element : occurrence;
-          // A line that declares the element is a definition, not a reference to it.
-          if (declarations.some((declared) => declared.line === line && declared.start === start)) {
-            continue;
-          }
-          const read = await whole.at(line);
-          if (stale() || read.status === 'cancelled') {
-            return undefined;
-          }
-          if (goesToTarget(read, occurrence, diagram.lines[occurrence.index] ?? '')) {
+        // In the diagram, then in the local files its includes read (src/language/find-references.ts).
+        const places = await referencesTo(goal, inDiagram, whole, reading.texts, stale);
+        if (places === null) {
+          return undefined;
+        }
+        const files = new Map<string, vscode.Uri>();
+        for (const { file, line, start, end } of places) {
+          if (file === null) {
             const indent = quote(line);
             add(document.uri, line, indent + start, indent + end);
+            continue;
           }
-        }
-        // In the local files the includes read, what is defined is what the diagram has defined where it first reads each line.
-        if (!('element' in goal)) {
-          for (const [id, numbers] of whole.files) {
-            const written = reading.texts.get(id);
-            if (written === undefined) {
-              continue;
-            }
-            const all = splitLines(written);
-            const lines = [...numbers].sort((one, other) => one - other);
-            const inFile = readDiagram({ lines: lines.map((line) => all[line] ?? ''), numbers: lines });
-            const uri = vscode.Uri.file(reading.opened(id));
-            for (const occurrence of occurrencesIn(inFile, name)) {
-              const line = lines[occurrence.index] ?? 0;
-              const read = await whole.inFile(id, line);
-              if (stale() || read?.status === 'cancelled') {
-                return undefined;
-              }
-              if (read !== null && goesToTarget(read, occurrence, inFile.diagram.lines[occurrence.index] ?? '')) {
-                add(uri, line, occurrence.start, occurrence.end);
-              }
-            }
+          let uri = files.get(file);
+          if (uri === undefined) {
+            uri = vscode.Uri.file(reading.opened(file));
+            files.set(file, uri);
           }
+          add(uri, line, start, end);
         }
         if (stale()) {
           return undefined;

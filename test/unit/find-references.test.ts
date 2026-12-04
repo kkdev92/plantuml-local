@@ -1,0 +1,219 @@
+import { describe, expect, it } from 'vitest';
+
+import { readDiagram } from '../../src/language/macro-help';
+import { diagramReading, type DiagramLines, type MacroSources } from '../../src/language/macros';
+import {
+  goalOfName,
+  referenceSubject,
+  referencesTo,
+  type ReferenceGoal,
+  type ReferencePlace,
+} from '../../src/language/find-references';
+
+/** A diagram whose start line is line 0 of its document, so that line `n` of the document is `lines[n - 1]`. */
+const diagramOf = (lines: readonly string[]): DiagramLines => ({ lines, numbers: lines.map((_, index) => index + 1) });
+
+/** Sources that read the local files of `files`, a file's id being its path under `/w/`, and no bundled library. */
+function sourcesOf(
+  files: Record<string, string[]>,
+  texts: Map<string, string>,
+  cancelled: () => boolean = () => false
+): MacroSources {
+  return {
+    file(path) {
+      const lines = files[path];
+      if (lines === undefined) {
+        return Promise.resolve(null);
+      }
+      const read = { id: `/w/${path}`, text: lines.join('\n') };
+      texts.set(read.id, read.text);
+      return Promise.resolve(read);
+    },
+    library: () => Promise.resolve(undefined),
+    cancelled,
+  };
+}
+
+const show = ({ file, line, start, end }: ReferencePlace): string =>
+  `${file === null ? '' : `${file}@`}${String(line)}:${String(start)}-${String(end)}`;
+
+/**
+ * What refers to what is at column `column` of line `line` of the document,
+ * as `line:start-end`, after `file@` for a place in a local file; or why
+ * there is none: no name is there, or the name stands for nothing read.
+ */
+async function references(
+  lines: readonly string[],
+  line: number,
+  column: number,
+  files: Record<string, string[]> = {}
+): Promise<string[] | 'no name' | 'nothing read' | 'not wanted'> {
+  const diagram = diagramOf(lines);
+  const read = readDiagram(diagram);
+  const here = diagram.numbers.indexOf(line);
+  const subject = referenceSubject(read, here, column);
+  if (subject === null) {
+    return 'no name';
+  }
+  const texts = new Map<string, string>();
+  const whole = await diagramReading(diagram, sourcesOf(files, texts));
+  const goal: ReferenceGoal | null =
+    'goal' in subject ? subject.goal : goalOfName(await whole.at(line), subject.name, diagram, diagram.lines[here] ?? '');
+  if (goal === null) {
+    return 'nothing read';
+  }
+  const places = await referencesTo(goal, read, whole, texts, () => false);
+  return places === null ? 'not wanted' : places.map(show);
+}
+
+describe('referenceSubject', () => {
+  const read = readDiagram(
+    diagramOf(['!procedure P($a)', '  A -> B : $a', '!endprocedure', 'participant Alice', 'P(1)', "' P(2)", 'Alice -> Bob : hello'])
+  );
+
+  it('is the definition or the parameter the line declares at the cursor', () => {
+    expect(referenceSubject(read, 0, 11)).toMatchObject({ goal: { macros: [{ name: 'P', kind: 'procedure' }] } });
+    expect(referenceSubject(read, 0, 14)).toMatchObject({ goal: { macros: [{ name: '$a', kind: 'parameter' }] } });
+  });
+
+  it('is the element the line declares at the cursor', () => {
+    expect(referenceSubject(read, 3, 13)).toEqual({ goal: { element: 'Alice' } });
+  });
+
+  it('is the name written at the cursor elsewhere, a call or not', () => {
+    expect(referenceSubject(read, 4, 0)).toMatchObject({ name: { name: 'P', call: true } });
+    expect(referenceSubject(read, 1, 12)).toMatchObject({ name: { name: '$a', call: false } });
+    expect(referenceSubject(read, 6, 2)).toMatchObject({ name: { name: 'Alice', call: false, element: { name: 'Alice' } } });
+  });
+
+  it('is nothing in a comment', () => {
+    expect(referenceSubject(read, 5, 2)).toBeNull();
+  });
+});
+
+describe('references', () => {
+  it('finds the calls that pick the definition by their arguments, not those in a comment or in quoted text', async () => {
+    const lines = [
+      '!procedure P($a)',
+      '  A -> B : $a',
+      '!endprocedure',
+      '!procedure P($a, $b)',
+      '!endprocedure',
+      'P(1)',
+      "' P(2)",
+      'A -> B : "P(3)"',
+      'P(4, 5)',
+      'P(6)',
+    ];
+    // From a call and from the name its definition declares.
+    expect(await references(lines, 6, 0)).toEqual(['6:0-1', '10:0-1']);
+    expect(await references(lines, 1, 11)).toEqual(['6:0-1', '10:0-1']);
+    // The definition the arguments pick instead.
+    expect(await references(lines, 9, 0)).toEqual(['9:0-1']);
+    expect(await references(lines, 4, 11)).toEqual(['9:0-1']);
+  });
+
+  it('finds a parameter in the body of its procedure, from the body and from the line that declares it', async () => {
+    const lines = ['!procedure P($a)', '  A -> B : $a', '!endprocedure', 'A -> B : $a'];
+    expect(await references(lines, 2, 12)).toEqual(['2:11-13']);
+    expect(await references(lines, 1, 14)).toEqual(['2:11-13']);
+  });
+
+  it('takes a variable given a new value as another definition from there on', async () => {
+    const lines = [
+      '!$size = 3',
+      'A -> B : $size',
+      '!$size = 4',
+      'A -> B : "$size"',
+      '!procedure Box($size)',
+      '  A -> B : $size',
+      '!endprocedure',
+    ];
+    expect(await references(lines, 2, 10)).toEqual(['2:9-14']);
+    expect(await references(lines, 3, 2)).toEqual(['4:10-15']);
+    expect(await references(lines, 6, 12)).toEqual(['6:11-16']);
+  });
+
+  it('finds an element where a line names it before its label, and not the line that declares it', async () => {
+    const lines = ['participant "Order" as A', 'participant B', 'A -> B : hello A', 'B -> A'];
+    expect(await references(lines, 3, 0)).toEqual(['3:0-1', '4:5-6']);
+    expect(await references(lines, 1, 23)).toEqual(['3:0-1', '4:5-6']);
+    expect(await references(lines, 3, 5)).toEqual(['3:5-6', '4:0-1']);
+  });
+
+  it('finds nothing in a comment, and nothing read for a word of a label or a name no line declares', async () => {
+    const lines = ['participant A', "' A", 'A -> B : hello'];
+    expect(await references(lines, 2, 2)).toBe('no name');
+    expect(await references(lines, 3, 10)).toBe('nothing read');
+    expect(await references(lines, 3, 5)).toBe('nothing read');
+    expect(await references(lines, 3, 0)).toEqual(['3:0-1']);
+  });
+
+  it('leaves out a place that text not read may define again', async () => {
+    const lines = ['!procedure P()', '!endprocedure', 'P()', '!$file = "parts.puml"', '!include $file', 'P()'];
+    // From the call after the include that was not read, nothing to look for.
+    expect(await references(lines, 6, 0)).toBe('nothing read');
+    // From the call before it, that call alone.
+    expect(await references(lines, 3, 0)).toEqual(['3:0-1']);
+  });
+
+  it('goes on into the local files the includes read, after the diagram', async () => {
+    const files = { 'parts.iuml': ['P()', "' P()", '!$x = 1', 'A -> B : $x'] };
+    const lines = ['!procedure P()', '!endprocedure', '!include parts.iuml', 'P()', 'A -> B : $x'];
+    expect(await references(lines, 4, 0, files)).toEqual(['4:0-1', '/w/parts.iuml@0:0-1']);
+    // A variable the file defines: where the diagram reads it, and in the file.
+    expect(await references(lines, 5, 10, files)).toEqual(['5:9-11', '/w/parts.iuml@3:9-11']);
+  });
+
+  it('takes a line of a file with what the diagram has defined where it first reads it', async () => {
+    const files = { 'parts.iuml': ['P()'] };
+    const lines = ['!procedure P()', '!endprocedure', '!include parts.iuml', '!procedure P()', '!endprocedure', '!include parts.iuml', 'P()'];
+    // The file's call is read first under the first definition.
+    expect(await references(lines, 1, 11, files)).toEqual(['/w/parts.iuml@0:0-1']);
+    expect(await references(lines, 4, 11, files)).toEqual(['7:0-1']);
+  });
+
+  it('looks for an element in the diagram alone', async () => {
+    const files = { 'parts.iuml': ['A -> A'] };
+    const lines = ['participant A', '!include parts.iuml', 'A -> A'];
+    expect(await references(lines, 3, 0, files)).toEqual(['3:0-1', '3:5-6']);
+  });
+
+  it('answers nothing once the answer is no longer wanted or the reading is cancelled', async () => {
+    const diagram = diagramOf(['!procedure P()', '!endprocedure', 'P()']);
+    const read = readDiagram(diagram);
+    const subject = referenceSubject(read, 0, 11);
+    if (subject === null || !('goal' in subject)) {
+      throw new Error('expected the definition of P');
+    }
+    const texts = new Map<string, string>();
+    let cancelled = false;
+    const whole = await diagramReading(diagram, sourcesOf({}, texts, () => cancelled));
+
+    expect(await referencesTo(subject.goal, read, whole, texts, () => false)).toHaveLength(1);
+    expect(await referencesTo(subject.goal, read, whole, texts, () => true)).toBeNull();
+
+    // A reading cancelled while it reads what is defined at a line.
+    cancelled = true;
+    const again = await diagramReading(diagram, sourcesOf({}, texts, () => cancelled));
+    expect(await referencesTo(subject.goal, read, again, texts, () => false)).toBeNull();
+  });
+
+  it('skips a file whose text is not at hand, and stops in a file as it does in the diagram', async () => {
+    const diagram = diagramOf(['!procedure P()', '!endprocedure', 'P()', '!include parts.iuml']);
+    const read = readDiagram(diagram);
+    const subject = referenceSubject(read, 0, 11);
+    if (subject === null || !('goal' in subject)) {
+      throw new Error('expected the definition of P');
+    }
+    const texts = new Map<string, string>();
+    const whole = await diagramReading(diagram, sourcesOf({ 'parts.iuml': ['P()'] }, texts));
+
+    expect((await referencesTo(subject.goal, read, whole, texts, () => false))?.map(show)).toEqual(['3:0-1', '/w/parts.iuml@0:0-1']);
+    expect((await referencesTo(subject.goal, read, whole, new Map(), () => false))?.map(show)).toEqual(['3:0-1']);
+    // No longer wanted once the diagram is done: asked again at the file's line.
+    let asked = 0;
+    expect(await referencesTo(subject.goal, read, whole, texts, () => ++asked > 1)).toBeNull();
+    expect(asked).toBe(2);
+  });
+});
