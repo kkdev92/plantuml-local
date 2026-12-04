@@ -152,6 +152,8 @@ npm run lint          # eslint (type-checked rules)
 npm run typecheck     # tsc --noEmit, for the source, the tests, the scripts and the pages
 npm run test:unit     # fast, no build required
 npm test              # bundle + unit + integration (renders real diagrams)
+npm run test:coverage              # unit, with coverage of what they import from src/
+npm run test:integration:coverage  # bundle + integration, with coverage of what only they reach
 npm run test:eh       # bundle + the extension in a real VS Code, which it downloads
 npm run package       # build the VSIX
 npm run verify:vsix   # unpack the VSIX and render from the packaged worker
