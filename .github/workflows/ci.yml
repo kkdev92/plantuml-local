@@ -59,9 +59,10 @@ jobs:
         run: npm run test:coverage
 
       # Builds the bundles, then renders real diagrams (WASM Graphviz)
-      # through dist/worker.js and dist/extension.js.
-      - name: Integration tests
-        run: npm run test:integration
+      # through dist/worker.js and dist/extension.js. The coverage is
+      # that of the code only these tests reach.
+      - name: Integration tests with coverage
+        run: npm run test:integration:coverage
 
   # The built extension in a real VS Code (test/eh): the oldest version that
   # package.json supports and the current one.

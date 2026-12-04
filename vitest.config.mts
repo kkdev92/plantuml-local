@@ -37,15 +37,19 @@ export default defineConfig({
       reporter: ['text', 'html', 'lcov', 'json-summary'],
       include: ['src/**/*.ts'],
       exclude: [
-        // Thin wiring over vscode + kit; exercised by the integration
-        // tests against the built bundle instead.
+        // Wiring over vscode and the framework, and the extension-host
+        // side of the render worker: the integration tests reach them,
+        // and `npm run test:integration:coverage` measures them there
+        // (vitest.integration-coverage.config.mts). src/extension.ts is
+        // the list of what the features declare, with nothing to branch on.
         'src/extension.ts',
         'src/features/**',
-        // Worker entry and engine loading need the real 8.5 MB engine;
-        // covered by test/integration/worker.test.ts.
+        'src/render/client.ts',
+        // Worker entry and engine loading need the real 8.5 MB engine,
+        // and run in the worker thread: test/integration/worker.test.ts
+        // covers them, unmeasured.
         'src/worker/index.ts',
         'src/worker/engine.ts',
-        'src/render/client.ts',
         'src/core/types.ts',
       ],
       thresholds: {
