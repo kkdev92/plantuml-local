@@ -1,0 +1,684 @@
+import { describe, expect, it } from 'vitest';
+
+import { makeEditor, NAMED_BLOCK, vscodeStub, waitFor } from './helpers/extension-harness';
+import type {
+  CodeActionStub,
+  CodeLensStub,
+  CompletionItemStub,
+  DiagnosticStub,
+  TextEditorStub,
+} from './helpers/vscode-stub';
+
+describe('Insert Diagram Template (dist)', () => {
+  const insert = async (editor: TextEditorStub, reply: string | null): Promise<void> => {
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.quickPickReply = reply;
+    try {
+      await vscodeStub._test.registeredCommands.get('plantumlLocal.insertTemplate')?.();
+    } finally {
+      vscodeStub._test.quickPickReply = null;
+    }
+  };
+
+  it('offers nineteen templates, and inserts the one picked as one edit where a diagram can start', async () => {
+    const editor = makeEditor('file:///c/tpl/doc.md', '# Title\n\nText\n', 1);
+    const shown = vscodeStub._test.quickPicksShown.length;
+
+    await insert(editor, 'Sequence diagram');
+
+    expect(vscodeStub._test.quickPicksShown.slice(shown)).toEqual([
+      {
+        title: 'Insert Diagram Template',
+        labels: [
+          'Sequence diagram',
+          'Class diagram',
+          'Activity diagram',
+          'State diagram',
+          'Component diagram',
+          'Use case diagram',
+          'Object diagram',
+          'Entity relationship diagram',
+          'Deployment diagram',
+          'Timing diagram',
+          'Gantt chart',
+          'Mind map',
+          'Work breakdown structure',
+          'Salt wireframe',
+          'JSON data',
+          'YAML data',
+          'C4 system context',
+          'C4 container diagram',
+          'Azure Functions and Storage',
+        ],
+      },
+    ]);
+    expect(editor.inserted).toEqual([
+      {
+        // Apart from the heading above it.
+        value: expect.stringMatching(/^\n```plantuml \$\{1:sequence-diagram\}\n@startuml\n[^]*\n@enduml\n```\n$/),
+        line: 1,
+        character: 0,
+        options: { undoStopBefore: true, undoStopAfter: true, keepWhitespace: true },
+      },
+    ]);
+  });
+
+  it('asks before adding a block after one that holds a diagram, and refuses one inside a diagram', async () => {
+    const markdown = makeEditor('file:///c/tpl/full.md', NAMED_BLOCK, 2);
+    const modals = vscodeStub._test.modals.length;
+
+    // Dismissed, as the stub answers by default.
+    await insert(markdown, 'Class diagram');
+    expect(markdown.inserted).toEqual([]);
+    vscodeStub._test.messageReply = 'Insert Below';
+    try {
+      await insert(markdown, 'Class diagram');
+    } finally {
+      vscodeStub._test.messageReply = null;
+    }
+    expect(vscodeStub._test.modals.slice(modals).map((modal) => modal.message)).toEqual([
+      'This code block already contains a diagram. Insert the template in a new code block below it?',
+      'This code block already contains a diagram. Insert the template in a new code block below it?',
+    ]);
+    // After the closing fence, the last line of the document, and apart from it.
+    expect(markdown.inserted).toMatchObject([
+      { line: 4, character: 3, value: expect.stringMatching(/^\n\n```plantuml \$\{1:class-diagram\}\n/) },
+    ]);
+
+    const flows = makeEditor('file:///c/tpl/flows.puml', '@startuml\nA -> B\n@enduml', 1, { languageId: 'plantuml' });
+    await insert(flows, 'State diagram');
+    expect(flows.inserted).toEqual([]);
+    expect(vscodeStub._test.notifications.warn.at(-1)).toBe('Templates cannot be inserted inside an existing diagram.');
+  });
+
+  it('says so when VS Code does not insert the template, as when the document changed first', async () => {
+    const editor = makeEditor('file:///c/tpl/typed.md', '# Title\n\nText\n', 1);
+    // VS Code answers false, having inserted nothing, when the document changed after the
+    // command read it (a key typed as the picker closed); then true, the next time.
+    const answers = [false, true];
+    editor.insertSnippet = (snippet, location, options) => {
+      editor.inserted?.push({ value: snippet.value, line: location.line, character: location.character, options });
+      return Promise.resolve(answers.shift() ?? true);
+    };
+    const warnings = vscodeStub._test.notifications.warn.length;
+
+    await insert(editor, 'Sequence diagram');
+    await insert(editor, 'Sequence diagram');
+
+    expect(editor.inserted).toHaveLength(2);
+    // Once, for the template VS Code did not insert.
+    expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual([
+      'The document has changed. Insert the template again.',
+    ]);
+  });
+});
+
+describe('templates (dist)', () => {
+  const complete = (
+    document: TextEditorStub['document'],
+    line: number,
+    character: number
+  ): Promise<CompletionItemStub[] | undefined> => {
+    const registration = vscodeStub._test.completionProviders[0];
+    if (registration === undefined) {
+      throw new Error('no completion provider registered');
+    }
+    return registration.provider.provideCompletionItems(
+      document,
+      new vscodeStub.Position(line, character)
+    );
+  };
+  const inserted = (item: CompletionItemStub | undefined): string =>
+    typeof item?.insertText === 'object' ? item.insertText.value : String(item?.insertText);
+
+  it('offers a whole block in the text of a Markdown document, the bare diagram in an empty block', async () => {
+    const document = makeEditor(
+      'file:///c/templates/doc.md',
+      ['# Title', '', 'pu', '', '```plantuml', 'pu', '```', '```plantuml', '@startuml', 'pu', '```'].join('\n'),
+      0
+    ).document;
+
+    const text = await complete(document, 2, 2);
+    expect(text?.[0]?.label).toEqual({ label: 'puml-sequence', description: 'Sequence diagram' });
+    expect(inserted(text?.[0])).toMatch(/^```plantuml \$\{1:sequence-diagram\}\n@startuml\n[\s\S]*\n@enduml\n```$/);
+    expect(text?.[0]?.keepWhitespace).toBe(true);
+    expect(text).toHaveLength(19);
+    // Each kind under its own start line, as the engine wants it.
+    expect(text?.map((item) => inserted(item).split('\n')[1])).toEqual([
+      ...Array<string>(6).fill('@startuml'),
+      '@startuml',
+      '@startuml',
+      '@startuml',
+      '@startuml',
+      '@startgantt',
+      '@startmindmap',
+      '@startwbs',
+      '@startsalt',
+      '@startjson',
+      '@startyaml',
+      '@startuml',
+      '@startuml',
+      '@startuml',
+    ]);
+
+    expect(inserted((await complete(document, 5, 2))?.[0])).toMatch(/^@startuml\n[\s\S]*\n@enduml$/);
+    // Inside a diagram: no second start line.
+    expect(await complete(document, 9, 2)).toBeUndefined();
+  });
+
+  it('offers nothing in another code block', async () => {
+    const document = makeEditor('file:///c/templates/js.md', ['```js', 'pu', '```'].join('\n'), 0).document;
+
+    expect(await complete(document, 1, 2)).toBeUndefined();
+  });
+
+  it('offers the bare diagram between the diagrams of a PlantUML file', async () => {
+    const document = makeEditor(
+      'file:///c/templates/flows.puml',
+      ['@startuml', 'A -> B', '@enduml', 'pu'].join('\n'),
+      0,
+      { languageId: 'plantuml' }
+    ).document;
+
+    expect(inserted((await complete(document, 3, 2))?.[0])).toMatch(/^@startuml\n/);
+    // Inside a diagram: no template, and its words alone are left to VS Code by default.
+    expect(await complete(document, 1, 2)).toBeUndefined();
+  });
+});
+
+describe('naming a diagram (dist)', () => {
+  const actionsAt = (editor: TextEditorStub, line: number, diagnostics: DiagnosticStub[] = []): CodeActionStub[] | undefined => {
+    const registration = vscodeStub._test.actionProviders[0];
+    if (registration === undefined) {
+      throw new Error('no code action provider registered');
+    }
+    const at = new vscodeStub.Position(line, 0);
+    return registration.provider.provideCodeActions(editor.document, { start: at, end: at }, { diagnostics });
+  };
+  /** The warning the Problems panel shows for a diagram without its end line, on its start line. */
+  const missingEnd = (line: number): DiagnosticStub => {
+    const problem = new vscodeStub.Diagnostic(new vscodeStub.Range(line, 0, line, 9), 'The closing @enduml line is missing.', 1);
+    problem.code = 'PLLOCAL-DOC002';
+    problem.source = 'PlantUML Local';
+    return problem;
+  };
+  const run = async (action: CodeActionStub | undefined): Promise<void> => {
+    await vscodeStub._test.registeredCommands.get(action?.command?.command ?? '')?.(...(action?.command?.arguments ?? []));
+  };
+
+  it('is offered for Markdown and PlantUML files, as a quick fix', () => {
+    expect(vscodeStub._test.actionProviders).toHaveLength(1);
+    expect(vscodeStub._test.actionProviders[0]?.selector).toEqual([{ language: 'markdown' }, { language: 'plantuml' }]);
+    expect(vscodeStub._test.actionProviders[0]?.metadata).toEqual({ providedCodeActionKinds: ['quickfix'] });
+  });
+
+  it('names an unnamed block on its opening line, changing that line only', async () => {
+    const text = ['# Doc', '', '```plantuml', '@startuml', 'A -> B', '@enduml', '```'].join('\n');
+    const editor = makeEditor('file:///c/naming/doc.md', text, 2);
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.openDocument(editor.document);
+
+    expect(actionsAt(editor, 3)).toBeUndefined();
+    const [action] = actionsAt(editor, 2) ?? [];
+    expect(action).toMatchObject({
+      title: 'Name this diagram for export…',
+      kind: 'quickfix',
+      command: { command: 'plantumlLocal.assignDiagramName', arguments: ['file:///c/naming/doc.md', 2, 1] },
+    });
+
+    vscodeStub._test.inputBoxReply = 'orders';
+    try {
+      await run(action);
+    } finally {
+      vscodeStub._test.inputBoxReply = null;
+    }
+    expect(vscodeStub._test.inputBoxPrompts.at(-1)).toBe('Diagram name (used as the exported file name)');
+    expect(editor.document.getText()).toBe(text.replace('```plantuml', '```plantuml orders'));
+    // Named now: nothing more is offered.
+    expect(actionsAt(editor, 2)).toBeUndefined();
+  });
+
+  it('adds the end line a diagram lacks, on the warning that reports it, with the quote marker of its block', async () => {
+    const text = ['> ```plantuml', '> @startuml', '> A -> B', '>', '> ```'].join('\n');
+    const editor = makeEditor('file:///c/ending/quoted.md', text, 1);
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.openDocument(editor.document);
+
+    // Without the warning, nothing is offered on that line.
+    expect(actionsAt(editor, 1)).toBeUndefined();
+    const actions = actionsAt(editor, 1, [missingEnd(1)]) ?? [];
+    expect(actions.map((action) => action.title)).toEqual(['Add the missing @enduml line']);
+    expect(actions[0]).toMatchObject({
+      kind: 'quickfix',
+      isPreferred: true,
+      command: { command: 'plantumlLocal.addMissingEnd', arguments: ['file:///c/ending/quoted.md', 1, 1] },
+    });
+    expect(actions[0]?.diagnostics).toHaveLength(1);
+
+    await run(actions[0]);
+    expect(editor.document.getText()).toBe(['> ```plantuml', '> @startuml', '> A -> B', '> @enduml', '>', '> ```'].join('\n'));
+  });
+
+  it('ends a diagram of a PlantUML file before the next one, and does nothing a second time', async () => {
+    const text = ['@startuml(id=one)', 'A -> B', '', '@startuml(id=two)', 'C -> D', '@enduml', ''].join('\n');
+    const editor = makeEditor('file:///c/ending/flows.puml', text, 0, { languageId: 'plantuml' });
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.openDocument(editor.document);
+    const [action] = actionsAt(editor, 0, [missingEnd(0)]) ?? [];
+    expect(action?.title).toBe('Add the missing @enduml line');
+
+    await run(action);
+    const fixed = ['@startuml(id=one)', 'A -> B', '@enduml', '', '@startuml(id=two)', 'C -> D', '@enduml', ''].join('\n');
+    expect(editor.document.getText()).toBe(fixed);
+
+    // Run again from the same offer: the diagram has its end line now.
+    const warnings = vscodeStub._test.notifications.warn.length;
+    await run(action);
+    expect(editor.document.getText()).toBe(fixed);
+    expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual(['The file has changed. Check the diagram again.']);
+    // Offered on an earlier version of the document: the same.
+    await run({ ...action!, command: { ...action!.command!, arguments: ['file:///c/ending/flows.puml', 0, 0] } });
+    expect(editor.document.getText()).toBe(fixed);
+  });
+
+  it('writes nothing once the document has changed since the name was offered', async () => {
+    const text = ['```plantuml', 'A -> B', '```'].join('\n');
+    const editor = makeEditor('file:///c/naming/changed.md', text, 0);
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.openDocument(editor.document);
+    const [action] = actionsAt(editor, 0) ?? [];
+    const command = action?.command;
+    if (command === undefined) {
+      throw new Error('no action offered');
+    }
+
+    vscodeStub._test.inputBoxReply = 'orders';
+    try {
+      // As though offered on an earlier version of the document.
+      await run({ ...action!, command: { ...command, arguments: ['file:///c/naming/changed.md', 0, 0] } });
+    } finally {
+      vscodeStub._test.inputBoxReply = null;
+    }
+    expect(editor.document.getText()).toBe(text);
+    expect(vscodeStub._test.notifications.warn.at(-1)).toBe('The file has changed. Name the diagram again.');
+  });
+
+  it('gives every kind of diagram of a PlantUML file an id', async () => {
+    const text = ['@startuml(id=first)', 'A -> B', '@enduml', '@startuml', 'C -> D', '@enduml', '@startmindmap', '* root', '@endmindmap'].join('\n');
+    const editor = makeEditor('file:///c/naming/flows.puml', text, 3, { languageId: 'plantuml' });
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.openDocument(editor.document);
+
+    for (const [line, name] of [
+      [3, 'second'],
+      [6, 'mind'],
+    ] as const) {
+      vscodeStub._test.inputBoxReply = name;
+      try {
+        await run((actionsAt(editor, line) ?? [])[0]);
+      } finally {
+        vscodeStub._test.inputBoxReply = null;
+      }
+    }
+    const lines = editor.document.getText().split('\n');
+    expect(lines[3]).toBe('@startuml(id=second)');
+    expect(lines[6]).toBe('@startmindmap(id=mind)');
+  });
+});
+
+describe('going to a diagram (dist)', () => {
+  const run = (): Promise<unknown> => Promise.resolve(vscodeStub._test.registeredCommands.get('plantumlLocal.goToDiagram')?.());
+  const QUOTED = ['> ```puml', '> @startmindmap', '> * Root', '> @endmindmap', '> ```'].join('\n');
+
+  it('lists the diagrams of the active Markdown document in source order, and moves to the one picked', async () => {
+    const editor = makeEditor('file:///c/goto/doc.md', ['# Doc', '', NAMED_BLOCK, '', QUOTED].join('\n'), 0);
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.quickPickReply = 'Diagram without a name';
+    try {
+      await run();
+    } finally {
+      vscodeStub._test.quickPickReply = null;
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+    expect(vscodeStub._test.quickPicksShown.at(-1)).toEqual({ title: 'Go to Diagram in Document', labels: ['orders', 'Diagram without a name'] });
+    expect(vscodeStub._test.shownDocuments.at(-1)).toEqual({ uri: 'file:///c/goto/doc.md', line: 8 });
+  });
+
+  it('reads the document again when it changes while the list is open, and moves to where the block is then', async () => {
+    const editor = makeEditor('file:///c/goto/moving.md', ['# Doc', NAMED_BLOCK].join('\n'), 0);
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.quickPickReply = 'orders';
+    const shown = vscodeStub._test.quickPicksShown.length;
+    const done = run();
+    // The list is open: two lines go in above the block before the pick.
+    expect(vscodeStub._test.quickPicksShown).toHaveLength(shown + 1);
+    editor.document.setText(['# Doc', '', 'intro', NAMED_BLOCK].join('\n'));
+    editor.document.version = 2;
+    vscodeStub._test.changeDocument(editor.document);
+    try {
+      await done;
+    } finally {
+      vscodeStub._test.quickPickReply = null;
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+    expect(vscodeStub._test.shownDocuments.at(-1)).toEqual({ uri: 'file:///c/goto/moving.md', line: 3 });
+  });
+
+  it('moves nowhere when the list is dismissed, says when there is no diagram, and asks for a Markdown file', async () => {
+    const moved = vscodeStub._test.shownDocuments.length;
+    const shown = vscodeStub._test.quickPicksShown.length;
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/goto/dismissed.md', NAMED_BLOCK, 0));
+    await run();
+    expect(vscodeStub._test.quickPicksShown).toHaveLength(shown + 1);
+    expect(vscodeStub._test.shownDocuments).toHaveLength(moved);
+
+    const infos = vscodeStub._test.notifications.info.length;
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/goto/empty.md', '# Nothing here\n', 0));
+    await run();
+    expect(vscodeStub._test.notifications.info.slice(infos)).toEqual(['No diagrams found in this file.']);
+
+    const warnings = vscodeStub._test.notifications.warn.length;
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/goto/flows.puml', '@startuml\nA -> B\n@enduml', 0, { languageId: 'plantuml' }));
+    try {
+      await run();
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+    expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual(['Open a Markdown file to go to one of its diagrams.']);
+    expect(vscodeStub._test.quickPicksShown).toHaveLength(shown + 1);
+    expect(vscodeStub._test.shownDocuments).toHaveLength(moved);
+  });
+});
+
+describe('copying SVG text (dist)', () => {
+  const copies = (): string[] => vscodeStub._test.clipboardWrites;
+  const run = async (...args: unknown[]): Promise<void> => {
+    await vscodeStub._test.registeredCommands.get('plantumlLocal.copySvgText')?.(...args);
+  };
+
+  it('copies the block under the cursor as the SVG export writes it, without writing a file', async () => {
+    const editor = makeEditor('file:///c/copy/design.md', `intro\n\n${NAMED_BLOCK}`, 3);
+    vscodeStub._test.setActiveEditor(editor);
+    const written = vscodeStub._test.writtenFiles.size;
+    const count = copies().length;
+    const infos = vscodeStub._test.notifications.info.length;
+    try {
+      await run();
+      expect(copies()).toHaveLength(count + 1);
+      const svg = copies().at(-1) ?? '';
+      expect(svg).toMatch(/^<svg/);
+      expect(svg).toContain('hi');
+      expect(svg).toContain('fill="#FFFFFF"');
+      expect(svg).not.toMatch(/<script/i);
+      expect(vscodeStub._test.writtenFiles.size).toBe(written);
+      expect(vscodeStub._test.notifications.info.slice(infos)).toEqual(['Copied the diagram as SVG text.']);
+
+      // The same text the export writes.
+      await vscodeStub._test.registeredCommands.get('plantumlLocal.exportSvg')?.();
+      expect(vscodeStub._test.writtenFiles.get('file:///c/copy/images/orders.svg')).toBe(svg);
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+  });
+
+  it('copies from an untitled document and in a restricted workspace, where nothing is written', async () => {
+    const count = copies().length;
+    const warnings = vscodeStub._test.notifications.warn.length;
+    vscodeStub._test.setActiveEditor(makeEditor('untitled:Untitled-1', NAMED_BLOCK, 1, { isUntitled: true }));
+    try {
+      await run();
+      expect(copies()).toHaveLength(count + 1);
+      expect(copies().at(-1)).toContain('hi');
+
+      vscodeStub.workspace.isTrusted = false;
+      await run();
+      expect(copies()).toHaveLength(count + 2);
+    } finally {
+      vscodeStub.workspace.isTrusted = true;
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+    // Neither the export's refusal of an untitled document nor Restricted Mode's.
+    expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual([]);
+  });
+
+  it('copies the diagram a file and a line name, as the .puml preview asks, wherever the cursor is', async () => {
+    const flows = makeEditor('file:///c/copyview/flows.puml', '@startuml(id=orders)\nAlice -> Bob : named\n@enduml\n\n@startuml\nC -> D : second\n@enduml', 0, {
+      languageId: 'plantuml',
+    });
+    vscodeStub._test.openDocument(flows.document);
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/copyview/other.md', NAMED_BLOCK, 1));
+    const count = copies().length;
+    try {
+      await run({ uri: 'file:///c/copyview/flows.puml', line: 4 });
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+      vscodeStub._test.closeDocument(flows.document);
+    }
+    expect(copies()).toHaveLength(count + 1);
+    expect(copies().at(-1)).toContain('second');
+    expect(copies().at(-1)).not.toContain('named');
+  });
+
+  it('copies nothing for a diagram the engine rejects, and points to the Problems panel', async () => {
+    vscodeStub._test.setActiveEditor(
+      makeEditor('file:///c/copybad/design.md', ['```plantuml', '@startuml', 'Alice -> Bob', 'this is not valid ;;; [[[', '@enduml', '```'].join('\n'), 2)
+    );
+    const count = copies().length;
+    const errors = vscodeStub._test.notifications.error.length;
+    try {
+      await run();
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+    expect(copies()).toHaveLength(count);
+    expect(vscodeStub._test.notifications.error.slice(errors)).toEqual([
+      expect.stringMatching(/^Could not copy the diagram: PlantUML error on line 4: /) as unknown,
+    ]);
+  });
+
+  it('says when the clipboard does not take the text, and asks where to put the cursor', async () => {
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/copyheld/design.md', `intro\n\n${NAMED_BLOCK}`, 3));
+    const count = copies().length;
+    const errors = vscodeStub._test.notifications.error.length;
+    const warnings = vscodeStub._test.notifications.warn.length;
+    vscodeStub._test.failClipboard = true;
+    try {
+      await run();
+    } finally {
+      vscodeStub._test.failClipboard = false;
+    }
+    expect(copies()).toHaveLength(count);
+    expect(vscodeStub._test.notifications.error.slice(errors)).toEqual([
+      'Could not copy the diagram: The clipboard did not take the text. Try again, or export the diagram as SVG.',
+    ]);
+
+    // Outside the block, with two blocks to choose between: nothing to copy.
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/copyheld/two.md', [NAMED_BLOCK, '', NAMED_BLOCK.replace('orders', 'billing')].join('\n'), 5));
+    try {
+      await run();
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+    expect(copies()).toHaveLength(count);
+    expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual(['Place the cursor inside the PlantUML code block you want to export.']);
+  });
+});
+
+describe('diagram lenses (dist)', () => {
+  const FLOWS = ['@startuml(id=first)', 'Alice -> Bob : first', '@enduml', '', '@startuml(id=second)', 'Carol -> Dave : second', '@enduml', ''].join(
+    '\n'
+  );
+  const lensesOf = (document: TextEditorStub['document']): CodeLensStub[] => {
+    const registration = vscodeStub._test.codeLensProviders[0];
+    if (registration === undefined) {
+      throw new Error('no code lens provider registered');
+    }
+    return registration.provider.provideCodeLenses(document, { isCancellationRequested: false }) ?? [];
+  };
+  const summary = (lens: CodeLensStub): [number, string | undefined] => [lens.range.start.line, lens.command?.title];
+  const run = async (lens: CodeLensStub | undefined): Promise<void> => {
+    await vscodeStub._test.registeredCommands.get(lens?.command?.command ?? '')?.(...(lens?.command?.arguments ?? []));
+  };
+  const written = (folder: string): string[] => [...vscodeStub._test.writtenFiles.keys()].filter((key) => key.startsWith(folder)).sort();
+  const commandsSince = (count: number): { id: string; args: unknown[] }[] =>
+    vscodeStub._test.commandCalls.slice(count).filter((call) => call.id !== 'setContext');
+
+  it('is registered for Markdown and PlantUML files, and says when its lenses change', () => {
+    expect(vscodeStub._test.codeLensProviders).toHaveLength(1);
+    expect(vscodeStub._test.codeLensProviders[0]?.selector).toEqual([{ language: 'markdown' }, { language: 'plantuml' }]);
+    expect(typeof vscodeStub._test.codeLensProviders[0]?.provider.onDidChangeCodeLenses).toBe('function');
+  });
+
+  it('puts Preview, Export SVG and Export PNG above each diagram of a PlantUML file, naming the document as it is', () => {
+    const lenses = lensesOf(makeEditor('file:///c/lens/flows.puml', FLOWS, 0, { languageId: 'plantuml' }).document);
+    expect(lenses.map(summary)).toEqual([
+      [0, 'Preview'],
+      [0, 'Export SVG'],
+      [0, 'Export PNG'],
+      [4, 'Preview'],
+      [4, 'Export SVG'],
+      [4, 'Export PNG'],
+    ]);
+    expect(lenses[4]?.command).toEqual({
+      title: 'Export SVG',
+      command: 'plantumlLocal.diagramAction',
+      arguments: [{ action: 'svg', uri: 'file:///c/lens/flows.puml', version: 1, line: 4, name: 'second' }],
+    });
+    // A file with no start line holds lines to include: nothing to act on.
+    const shared = makeEditor('file:///c/lens/shared.iuml', '!procedure $x()\nA -> B\n!endprocedure\n', 0, { languageId: 'plantuml' });
+    expect(lensesOf(shared.document)).toEqual([]);
+  });
+
+  it('puts them above a Markdown block, and Preview only above a block holding several diagrams', () => {
+    const text = ['# Doc', '', NAMED_BLOCK, '', '```plantuml', '@startuml', 'A -> B', '@enduml', '@startuml', 'C -> D', '@enduml', '```'].join('\n');
+    const lenses = lensesOf(makeEditor('file:///c/lens/doc.md', text, 0).document);
+    expect(lenses.map(summary)).toEqual([
+      [2, 'Preview'],
+      [2, 'Export SVG'],
+      [2, 'Export PNG'],
+      [8, 'Preview'],
+    ]);
+    expect(lenses[0]?.command?.arguments).toEqual([{ action: 'preview', uri: 'file:///c/lens/doc.md', version: 1, line: 2, name: 'orders' }]);
+    expect(lenses[3]?.command?.arguments).toEqual([{ action: 'preview', uri: 'file:///c/lens/doc.md', version: 1, line: 8, name: null }]);
+  });
+
+  it('shows none while plantumlLocal.codeLens.enabled is off for the document, and says so when that changes', () => {
+    const editor = makeEditor('file:///c/lensoff/flows.puml', FLOWS, 0, { languageId: 'plantuml' });
+    let changes = 0;
+    const listening = vscodeStub._test.codeLensProviders[0]!.provider.onDidChangeCodeLenses!(() => {
+      changes += 1;
+    });
+    try {
+      vscodeStub._test.setConfiguration('codeLens.enabled', false, 'file:///c/lensoff');
+      expect(changes).toBe(1);
+      expect(lensesOf(editor.document)).toEqual([]);
+      // Another folder keeps its lenses.
+      expect(lensesOf(makeEditor('file:///c/lens/flows.puml', FLOWS, 0, { languageId: 'plantuml' }).document)).toHaveLength(6);
+    } finally {
+      vscodeStub._test.setConfiguration('codeLens.enabled', undefined, 'file:///c/lensoff');
+      listening.dispose();
+    }
+    expect(changes).toBe(2);
+    expect(lensesOf(editor.document)).toHaveLength(6);
+  });
+
+  it('exports the diagram the lens belongs to, wherever the cursor is', async () => {
+    const flows = makeEditor('file:///c/lensexport/flows.puml', FLOWS, 0, { languageId: 'plantuml' });
+    vscodeStub._test.openDocument(flows.document);
+    // The cursor is in another document meanwhile.
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/lensexport/other.md', NAMED_BLOCK, 1));
+    try {
+      await run(lensesOf(flows.document)[4]);
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+      vscodeStub._test.closeDocument(flows.document);
+    }
+    expect(written('file:///c/lensexport/')).toEqual(['file:///c/lensexport/images/second.svg']);
+    expect(vscodeStub._test.writtenFiles.get('file:///c/lensexport/images/second.svg')).toContain('second');
+  });
+
+  it('finds a named diagram again once lines were added above it, and leaves an unnamed one alone once its document changed', async () => {
+    const flows = makeEditor('file:///c/lensstale/flows.puml', FLOWS, 0, { languageId: 'plantuml' });
+    vscodeStub._test.openDocument(flows.document);
+    const lens = lensesOf(flows.document)[4];
+    // The first diagram grows by a line: the second starts on line 5 now.
+    flows.document.setText(FLOWS.replace('Alice -> Bob : first', 'Alice -> Bob : first\nBob -> Alice : again'));
+    flows.document.version = 2;
+
+    const blocks = ['```plantuml', '@startuml', 'A -> B : one', '@enduml', '```', '', '```plantuml', '@startuml', 'A -> B : two', '@enduml', '```'];
+    const notes = makeEditor('file:///c/lensstale/notes.md', blocks.join('\n'), 0);
+    vscodeStub._test.openDocument(notes.document);
+    const unnamed = lensesOf(notes.document)[4];
+    expect(unnamed?.command?.arguments).toEqual([{ action: 'svg', uri: 'file:///c/lensstale/notes.md', version: 1, line: 6, name: null }]);
+    notes.document.setText(['# Title', ...blocks].join('\n'));
+    notes.document.version = 2;
+
+    const warnings = vscodeStub._test.notifications.warn.length;
+    const prompts = vscodeStub._test.inputBoxPrompts.length;
+    try {
+      await run(lens);
+      await run(unnamed);
+    } finally {
+      vscodeStub._test.closeDocument(flows.document);
+      vscodeStub._test.closeDocument(notes.document);
+    }
+    expect(written('file:///c/lensstale/')).toEqual(['file:///c/lensstale/images/second.svg']);
+    expect(vscodeStub._test.writtenFiles.get('file:///c/lensstale/images/second.svg')).toContain('second');
+    expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual(['The file has changed. Check the diagram again.']);
+    expect(vscodeStub._test.inputBoxPrompts).toHaveLength(prompts);
+  });
+
+  it("opens the .puml preview on the lens's diagram, leaving the cursor where it is", async () => {
+    // Named apart from the other tests' flows.puml: the viewer tests find their panel by its title.
+    const flows = makeEditor('file:///c/lensview/lensed.puml', FLOWS, 0, { languageId: 'plantuml' });
+    vscodeStub._test.openDocument(flows.document);
+    vscodeStub._test.setActiveEditor(flows);
+    const before = vscodeStub._test.webviewPanels.length;
+    try {
+      await run(lensesOf(flows.document)[3]);
+      const panel = vscodeStub._test.webviewPanels[before];
+      expect(panel).toMatchObject({ viewType: 'plantumlLocal.viewer', title: 'Preview: lensed.puml' });
+      expect(panel?.column).toBe(vscodeStub.ViewColumn.Beside);
+      panel?.receive({ type: 'ready' });
+      const posted = (): { type: string; items?: string[]; selected?: number }[] =>
+        (panel?.webview.posted ?? []) as { type: string; items?: string[]; selected?: number }[];
+      expect(await waitFor(() => posted().some((message) => message.type === 'render'), 30_000)).toBe(true);
+      expect(posted().find((message) => message.type === 'diagrams')).toMatchObject({
+        items: ['first (line 1)', 'second (line 5)'],
+        selected: 1,
+      });
+      expect(flows.selection.active.line).toBe(0);
+      panel?.dispose();
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+      vscodeStub._test.closeDocument(flows.document);
+    }
+  });
+
+  it("selects a Markdown block's source and opens the Markdown preview beside it", async () => {
+    const editor = makeEditor('file:///c/lensmd/doc.md', `# Doc\n\n${NAMED_BLOCK}\n`, 0);
+    vscodeStub._test.openDocument(editor.document);
+    const calls = vscodeStub._test.commandCalls.length;
+    try {
+      await run(lensesOf(editor.document)[0]);
+    } finally {
+      vscodeStub._test.closeDocument(editor.document);
+    }
+    expect(vscodeStub._test.shownDocuments.at(-1)).toEqual({ uri: 'file:///c/lensmd/doc.md', line: 2 });
+    expect(commandsSince(calls)).toEqual([{ id: 'markdown.showPreviewToSide', args: [editor.document.uri] }]);
+  });
+
+  it('acts on nothing for an argument it did not make, or a document that is not open', async () => {
+    const warnings = vscodeStub._test.notifications.warn.length;
+    const calls = vscodeStub._test.commandCalls.length;
+    const panels = vscodeStub._test.webviewPanels.length;
+    const command = vscodeStub._test.registeredCommands.get('plantumlLocal.diagramAction')!;
+    await command({ action: 'open', uri: 'file:///c/lens/flows.puml', version: 1, line: 0, name: null });
+    await command('file:///c/lens/flows.puml');
+    expect(vscodeStub._test.notifications.warn).toHaveLength(warnings);
+    await command({ action: 'preview', uri: 'file:///c/lens/absent.puml', version: 1, line: 0, name: null });
+    expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual(['The file has changed. Check the diagram again.']);
+    expect(commandsSince(calls)).toEqual([]);
+    expect(vscodeStub._test.webviewPanels).toHaveLength(panels);
+  });
+});
