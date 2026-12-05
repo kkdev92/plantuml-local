@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A release on GitHub also carries the Sigstore bundle of its
+  attestation.** It is attached as
+  `plantuml-local-<version>.vsix.sigstore.json`. Given to
+  `gh attestation verify` with `--bundle`, it checks a file against that
+  copy instead of the one GitHub keeps. The 1.0.2 release has one as well.
+
 ## [1.0.2] - 2026-12-05
 
 ### Added

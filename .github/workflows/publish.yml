@@ -133,8 +133,11 @@ jobs:
 
   # Once the Marketplace has taken the VSIX, the same file goes on the release,
   # with a signed statement that this workflow built it from this tag of this
-  # repository, which `gh attestation verify` checks against a file. After
-  # `publish`, so that a release that was not approved leaves neither behind.
+  # repository, which `gh attestation verify` checks against a file. The
+  # statement's Sigstore bundle goes on the release as well, as
+  # `<VSIX>.sigstore.json`, so that a file can also be checked against that
+  # copy (`--bundle`). After `publish`, so that a release that was not
+  # approved leaves none of them behind.
   #
   # A job of its own: it holds the permissions to sign and to write to the
   # release, and runs nothing from the repository — no checkout and no
@@ -158,15 +161,21 @@ jobs:
         run: mv plantuml-local.vsix "plantuml-local-${TAG#v}.vsix"
 
       - name: Attest where the VSIX was built
+        id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: plantuml-local-*.vsix
 
-      - name: Attach the VSIX to the release
+      # `bundle-path` is a file of one line: the bundle as JSON.
+      - name: Attach the VSIX and the attestation's bundle to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" "plantuml-local-${TAG#v}.vsix" --repo "$GITHUB_REPOSITORY"
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          vsix="plantuml-local-${TAG#v}.vsix"
+          cp "$BUNDLE" "$vsix.sigstore.json"
+          gh release upload "$TAG" "$vsix" "$vsix.sigstore.json" --repo "$GITHUB_REPOSITORY"
 
   # The manual run. It signs in the way `publish` does and asks the Marketplace
   # whether that identity may publish as kkdev92 (`vsce verify-pat` accepts an
