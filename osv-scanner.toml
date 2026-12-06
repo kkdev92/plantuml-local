@@ -1,0 +1,21 @@
+# OSV-Scanner reads this file for the lockfile next to it, and so does the
+# OpenSSF Scorecard Vulnerabilities check, which runs OSV-Scanner.
+#
+# Each entry sets aside one advisory that does not reach the extension, with
+# the reason. ignoreUntil makes the scanners report it again on that date, so
+# the entry is looked at again instead of staying by default. Remove an entry
+# once the lockfile can take the fixed version.
+#
+# The key is ignoreUntil rather than the newer effectiveUntil: OSV-Scanner
+# reads effectiveUntil only from 2.7.1, and earlier versions ignore the whole
+# file over a key they do not know.
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-02-05
+reason = "minimatch 10.2.6 comes in only through @vscode/vsce, which packages and publishes the extension; the VSIX does not ship it. vsce matches its own defaults and this repository's patterns with minimatch() and never calls escape(), the function the advisory is about. vsce 4.1.1 accepts only ^10.2.6, and the fix is in 11.0.8."
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2027-02-05
+reason = "minimatch 10.2.6 comes in only through @vscode/vsce, which packages and publishes the extension; the VSIX does not ship it. The patterns it expands are vsce's defaults and this repository's own, not input from users. vsce 4.1.1 accepts only ^10.2.6, and the fix is in 11.0.1."
