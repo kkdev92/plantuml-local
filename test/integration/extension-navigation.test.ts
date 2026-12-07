@@ -753,26 +753,154 @@ describe('hovers (dist)', () => {
     expect(await hoverAt(markdown, 0, 3)).toBeUndefined();
   });
 
-  it('gives nothing on the keywords of a diagram, its skinparam, an element, a comment or a word of a label', async () => {
+  it('gives nothing on the keywords of a diagram, its skinparam, a comment, a word of a label or a name no line declares', async () => {
     const document = puml('file:///c/hover/keywords.puml', [
       '@startuml',
       'skinparam monochrome true',
       'participant Alice',
       "' !include common.puml",
-      'Alice -> Alice : hello',
+      'Alice -> Bob : hello Alice',
       '@enduml',
     ]);
     for (const [line, character] of [
       [1, 3],
       [1, 12],
       [2, 3],
-      [2, 13],
       [3, 4],
-      [4, 0],
-      [4, 18],
+      [4, 10],
+      [4, 16],
+      [4, 23],
     ] as const) {
       expect(await hoverAt(document, line, character), `${String(line)}:${String(character)}`).toBeUndefined();
     }
+  });
+
+  describe('on the name of an element', () => {
+    const display = '[run](command:workbench.action.quit) <b>注文</b> `x`';
+    const lines = [
+      '@startuml',
+      `  participant "${display}" as ORD`,
+      'participant "請求サービス" as BILL',
+      'database Twice',
+      'database Twice',
+      '!define BILL Billing',
+      'ORD -> BILL : ORD pays',
+      'note over ORD : ORD is told',
+      'note right of ORD',
+      '  ORD waits',
+      'end note',
+      "' ORD",
+      'Twice -> Nowhere',
+      'Person(ORD, "a call")',
+      'title ORD and the rest',
+      '== ORD ==',
+      'alt ORD pays',
+      'return ORD done',
+      'end',
+      'activate ORD',
+      '@enduml',
+    ];
+    /** The column of the `nth` time `word` is written on line `line`. */
+    const columnOf = (line: number, word: string, nth = 0): number => {
+      let at = -1;
+      for (let time = 0; time <= nth; time++) {
+        at = (lines[line] ?? '').indexOf(word, at + 1);
+      }
+      if (at === -1) {
+        throw new Error(`line ${String(line)} does not have ${word} ${String(nth + 1)} times`);
+      }
+      return at;
+    };
+    const span = (line: number, start: number, length: number): string =>
+      `${String(line)}:${String(start)}-${String(line)}:${String(start + length)}`;
+    const described = [
+      escapeMarkdown(`participant · ${display}`),
+      [codeBlock(`participant "${display}" as ORD`, 'plantuml'), escapeMarkdown('this diagram, line 2')].join('\n\n'),
+    ];
+
+    it('shows the keyword, the name shown for the alias and the declaring line, from a reference and from the declaration alike', async () => {
+      const document = puml('file:///c/hover/elements.puml', lines);
+      // A reference, in the middle of the name and at its end.
+      expect(await hoverAt(document, 6, 1)).toEqual({ sections: described, range: span(6, 0, 3) });
+      expect(await hoverAt(document, 6, 3)).toEqual({ sections: described, range: span(6, 0, 3) });
+      // The declaration itself, and the names a note and a call are given.
+      expect(await hoverAt(document, 1, columnOf(1, 'ORD') + 1)).toEqual({
+        sections: described,
+        range: span(1, columnOf(1, 'ORD'), 3),
+      });
+      expect(await hoverAt(document, 7, columnOf(7, 'ORD'))).toEqual({ sections: described, range: span(7, columnOf(7, 'ORD'), 3) });
+      expect((await hoverAt(document, 8, columnOf(8, 'ORD')))?.sections).toEqual(described);
+      expect((await hoverAt(document, 13, columnOf(13, 'ORD')))?.sections).toEqual(described);
+      expect((await hoverAt(document, 19, columnOf(19, 'ORD')))?.sections).toEqual(described);
+    });
+
+    it('shows nothing on a word of a line that shows its words as text: a title, a divider, a group, a return', async () => {
+      const document = puml('file:///c/hover/elements.puml', lines);
+      for (const line of [14, 15, 16, 17]) {
+        expect(await hoverAt(document, line, columnOf(line, 'ORD')), lines[line]).toBeUndefined();
+      }
+    });
+
+    it('shows nothing in a label, the text of a note or a comment, nor under a name declared twice or by no line', async () => {
+      const document = puml('file:///c/hover/elements.puml', lines);
+      for (const [line, character] of [
+        // The name shown, in its quotes.
+        [1, columnOf(1, 'run')],
+        // The label of a message and of a note, the body of a note, a comment.
+        [6, columnOf(6, 'ORD', 1)],
+        [7, columnOf(7, 'ORD', 1)],
+        [9, columnOf(9, 'ORD')],
+        [11, columnOf(11, 'ORD')],
+        // Declared twice, on a declaration and in a reference; declared by no line.
+        [3, columnOf(3, 'Twice')],
+        [12, columnOf(12, 'Twice')],
+        [12, columnOf(12, 'Nowhere')],
+      ] as const) {
+        expect(await hoverAt(document, line, character), `${String(line)}:${String(character)}`).toBeUndefined();
+      }
+    });
+
+    it('shows the definition of a name the preprocessor defines too, as before', async () => {
+      const document = puml('file:///c/hover/elements.puml', lines);
+      expect(await hoverAt(document, 6, columnOf(6, 'BILL'))).toEqual({
+        sections: [
+          escapeMarkdown('this diagram · constant'),
+          [codeBlock('!define BILL Billing', 'plantuml'), escapeMarkdown('this diagram, line 6')].join('\n\n'),
+        ],
+        range: span(6, columnOf(6, 'BILL'), 4),
+      });
+    });
+
+    it('counts the lines of the document and the quote markers of a Markdown block', async () => {
+      const markdown = makeEditor(
+        'file:///c/hover/elements.md',
+        ['# Notes', '', '> ```plantuml', '> class Order <<aggregate>>', '> Order --> Order', '> ```', '', 'Order'].join('\n'),
+        0
+      ).document;
+      expect(await hoverAt(markdown, 4, 3)).toEqual({
+        sections: [
+          'class',
+          [codeBlock('class Order <<aggregate>>', 'plantuml'), escapeMarkdown('this diagram, line 4')].join('\n\n'),
+        ],
+        range: '4:2-4:7',
+      });
+      expect(await hoverAt(markdown, 7, 2)).toBeUndefined();
+    });
+
+    it('answers nothing once the request is cancelled or the document changes while it reads', async () => {
+      const document = puml('file:///c/hover/elements.puml', lines);
+      expect(await hoverAt(document, 6, 1, { cancelled: true })).toBeUndefined();
+      let reads = 0;
+      const changing: TextEditorStub['document'] = {
+        ...document,
+        get version(): number {
+          reads += 1;
+          return reads === 1 ? 1 : 2;
+        },
+      };
+      expect(await hoverAt(changing, 6, 1)).toBeUndefined();
+      expect(await hoverAt(document, 6, 1)).toBeDefined();
+    });
   });
 
   it('shows each definition a name may stand for, with how sure that is, and the comment above it as written', async () => {

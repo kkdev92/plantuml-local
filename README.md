@@ -53,7 +53,7 @@ Before reporting a problem or working on this project, read the [project guide](
 - **Find All References**: `Shift+Alt+F12`, `Shift+F12` and Peek list each use of a procedure, function, variable or participant, in the diagram and the files it includes
 - **Go to Symbol in Workspace**: `Ctrl+T` finds the named diagrams, the declared elements and the procedures, functions and macros of the Markdown and PlantUML files in the workspace folders, in a trusted workspace
 - **Rename Symbol**: `F2` on the alias of a sequence diagram's participant, in a Markdown block, renames it where it is declared and on each line that names it
-- **Hovers**: Directives, diagram kinds, bundled themes, OpenIconic icons, the style properties and `skinparam` names the completion offers, calls, variables and the paths of includes show what they are, in English or Japanese, with nothing fetched
+- **Hovers**: Directives, diagram kinds, bundled themes, OpenIconic icons, the style properties and `skinparam` names the completion offers, calls, variables, the names of declared elements and the paths of includes show what they are, in English or Japanese, with nothing fetched
 - **Actions Above Each Diagram**: *Preview*, *Export SVG* and *Export PNG* sit above the first line of each diagram, in `.puml` files and Markdown alike, and act on that diagram
 - **Go to Diagram**: *Go to Diagram in Document…* lists the diagram blocks of a Markdown file and moves the cursor to the one picked
 - **Diagram Dependencies**: *Show Diagram Dependencies* lists in the Explorer what each diagram of the editor asked for when last drawn: the files read, not found or refused

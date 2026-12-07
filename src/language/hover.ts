@@ -39,6 +39,9 @@ export const HOVER_DEFINITIONS = 10;
 /** How much of the comment above a definition a hover shows: lines, then characters. */
 export const HOVER_COMMENT = { lines: 20, characters: 2000 };
 
+/** How much of the line that declares an element a hover shows, in characters. */
+export const HOVER_DECLARATION = 200;
+
 /** Text shown as it is written: each ASCII punctuation character escaped. */
 export function escapeMarkdown(text: string): string {
   return text.replace(/[!-/:-@[-`{-~]/g, (char) => `\\${char}`);
@@ -551,6 +554,32 @@ export function helpMarkdown(help: Help, l10n: MessageLocalizer): string {
     codeBlock(help.syntax, 'plantuml'),
     ...(help.example === undefined ? [] : [escapeMarkdown(l10n.t('Example')), codeBlock(help.example, 'plantuml')]),
   ].join('\n\n');
+}
+
+/** `text`, one line, cut to `characters` with `…` where it was cut, and not between the two halves of a character. */
+function shortLine(text: string, characters: number): string {
+  if (text.length <= characters) {
+    return text;
+  }
+  const last = text.charCodeAt(characters - 1);
+  return `${text.slice(0, last >= 0xd800 && last <= 0xdbff ? characters - 1 : characters)}…`;
+}
+
+/**
+ * The Markdown of the element a name stands for, in two sections of the
+ * hover: the keyword that declares it and, for an alias, the name the
+ * declaration gives the diagram to show; then the declaring line as
+ * written, cut to {@link HOVER_DECLARATION}, and `where` it is. What is
+ * shown is what the line says, not what a drawing makes of it.
+ */
+export function elementSections(
+  element: { keyword: string; display: string; declaration: string },
+  where: string
+): string[] {
+  return [
+    escapeMarkdown(element.display === '' ? element.keyword : `${element.keyword} · ${element.display}`),
+    [codeBlock(shortLine(element.declaration, HOVER_DECLARATION), 'plantuml'), escapeMarkdown(where)].join('\n\n'),
+  ];
 }
 
 /** The comment above a definition, cut to {@link HOVER_COMMENT}, with `…` on a line of its own where it was cut. */

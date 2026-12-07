@@ -11,12 +11,14 @@ import {
   builtinAt,
   codeBlock,
   definitionSections,
+  elementSections,
   escapeLines,
   escapeMarkdown,
   HELP_ENGINE,
   helpFor,
   helpMarkdown,
   HOVER_COMMENT,
+  HOVER_DECLARATION,
   HOVER_DEFINITIONS,
   inlineCode,
   type BuiltinTarget,
@@ -350,6 +352,43 @@ describe('definitionSections', () => {
     expect(commentOf(straddling)).toBe(codeBlock(`${'a'.repeat(HOVER_COMMENT.characters - 1)}\n…`, 'text'));
     const fitting = `${'a'.repeat(HOVER_COMMENT.characters - 2)}${face}b`;
     expect(commentOf(fitting)).toBe(codeBlock(`${'a'.repeat(HOVER_COMMENT.characters - 2)}${face}\n…`, 'text'));
+  });
+});
+
+describe('elementSections', () => {
+  it('shows the keyword and the name shown for an alias, then the declaring line as written and where it is', () => {
+    const display = '[run](command:workbench.action.quit) <b>bold</b> ``` https://example.com';
+    const declaration = `participant "${display}" as P`;
+    const sections = elementSections({ keyword: 'participant', display, declaration }, 'this diagram, line 3');
+    expect(sections).toEqual([
+      escapeMarkdown(`participant · ${display}`),
+      [codeBlock(declaration, 'plantuml'), escapeMarkdown('this diagram, line 3')].join('\n\n'),
+    ]);
+    const html = md.render(sections.join('\n\n'));
+    expect(html).not.toMatch(/<(?:a|img|b|script)\b/);
+    expect(html).toContain(md.utils.escapeHtml(declaration));
+  });
+
+  it('shows the keyword alone for an element with no alias', () => {
+    expect(elementSections({ keyword: 'class', display: '', declaration: 'class Order {' }, 'w')).toEqual([
+      'class',
+      '```plantuml\nclass Order {\n```\n\nw',
+    ]);
+  });
+
+  it('cuts a long declaring line, never between the halves of a character', () => {
+    const lineOf = (declaration: string): string =>
+      elementSections({ keyword: 'class', display: '', declaration }, 'w')[1]?.split('\n\n')[0] ?? '';
+    const fits = 'a'.repeat(HOVER_DECLARATION);
+    expect(lineOf(fits)).toBe(codeBlock(fits, 'plantuml'));
+    expect(lineOf(`${fits}b`)).toBe(codeBlock(`${fits}…`, 'plantuml'));
+    const face = String.fromCodePoint(0x1f600);
+    expect(lineOf(`${'a'.repeat(HOVER_DECLARATION - 1)}${face}b`)).toBe(
+      codeBlock(`${'a'.repeat(HOVER_DECLARATION - 1)}…`, 'plantuml')
+    );
+    expect(lineOf(`${'a'.repeat(HOVER_DECLARATION - 2)}${face}b`)).toBe(
+      codeBlock(`${'a'.repeat(HOVER_DECLARATION - 2)}${face}…`, 'plantuml')
+    );
   });
 });
 
