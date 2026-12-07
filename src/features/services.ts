@@ -12,6 +12,7 @@ import {
   filterLogger,
   serviceToken,
   type ModuleBuilder,
+  type OperationContext,
   type ServiceToken,
 } from '@kkdev92/vscode-ext-kit';
 import { join } from 'node:path';
@@ -141,6 +142,13 @@ export interface ViewerSet {
    * context its page set where its context menu was opened.
    */
   act(context: unknown, action: ViewAction): void;
+  /**
+   * Shows the file of a viewer in an editor, at the line the diagram it has
+   * chosen starts on: the viewer that `context` names as for `act`, or the
+   * active one when the command is run with none. The file and the line are
+   * the viewer's own; nothing of them is taken from `context`.
+   */
+  source(operation: OperationContext, context: unknown): Promise<void>;
   /** Whether a viewer of the document at `uri` is open. */
   shows(uri: vscode.Uri): boolean;
   /** Fires with the document's URI when a viewer of it opens or closes. */

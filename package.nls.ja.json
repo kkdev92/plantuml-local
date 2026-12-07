@@ -21,6 +21,7 @@
   "command.goToIncludeLine.title": "読み込みの行へ移動",
   "command.openPreview.title": "図のプレビューを開く",
   "command.openPreviewToSide.title": "図のプレビューを横に開く",
+  "command.goToDiagramSource.title": "図のソースへ移動",
   "command.zoomToArea.title": "範囲を拡大",
   "command.fitToWidth.title": "幅に合わせて表示",
   "command.scrollToTop.title": "図の上端へ移動",

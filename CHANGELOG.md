@@ -50,6 +50,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the sides, is then read down by scrolling: from its top while that is in
   view, and otherwise around what is in the middle of the panel. The zoom
   it leaves is one like any other: it stays as the panel is resized.
+- **The preview leads back to the source of its diagram.** *Go to Diagram
+  Source*, in the panel's context menu and in the Command Palette while the
+  panel is active, shows the file at the line where the diagram shown
+  starts: in the editor group that has the file open, or else next to the
+  panel rather than over it. It opens the file again when its editor was
+  closed, and does not wait for the diagram to be drawn, so it works on a
+  diagram with an error too.
 
 ### Changed
 

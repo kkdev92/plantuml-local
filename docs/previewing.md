@@ -14,6 +14,16 @@ editor's own group (or hold Alt on the button). A panel left open comes back
 when VS Code restarts. It restores a unique diagram ID, or a lone diagram
 named after the file. Otherwise, choose the diagram again from the list.
 
+*Go to Diagram Source* goes the other way, from the panel to the file: it
+shows the file at the line where the diagram shown starts, in the editor group
+that has the file open, or else next to the panel rather than over it. It is
+in the panel's context menu, and in the Command Palette while the panel is
+active. It opens the file again when its editor was closed, and does not wait
+for the diagram to be drawn, so it works on a diagram with an error too. When
+the file holds no diagram, or the one that was shown can no longer be told
+from another, it brings the file to the front and leaves its cursor where it
+was.
+
 ![A .puml file beside its diagram preview, with the Outline view listing its diagrams](../images/puml-preview.png)
 
 The diagram is first fitted to the panel, never past 100% — the size the

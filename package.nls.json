@@ -21,6 +21,7 @@
   "command.goToIncludeLine.title": "Go to Include Line",
   "command.openPreview.title": "Open Diagram Preview",
   "command.openPreviewToSide.title": "Open Diagram Preview to the Side",
+  "command.goToDiagramSource.title": "Go to Diagram Source",
   "command.zoomToArea.title": "Zoom to Area",
   "command.fitToWidth.title": "Fit to Width",
   "command.scrollToTop.title": "Scroll to Top",

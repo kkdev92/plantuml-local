@@ -435,6 +435,10 @@ export interface WebviewPanelStub {
     localResourceRoots?: readonly { toString(): string }[];
   };
   visible: boolean;
+  /** Whether it is the active panel: the one created last, unless a test says otherwise. */
+  active: boolean;
+  /** The group it is in: the column it was created in, or the second for one created beside the editor. */
+  viewColumn: number | undefined;
   /** How many times `reveal` was called. */
   revealed: number;
   /** Whether `dispose` was called. */
@@ -473,6 +477,12 @@ export interface DiagnosticStub {
   code?: unknown;
   source?: string;
   relatedInformation?: DiagnosticRelatedInformationStub[];
+}
+
+/** A group of editors, as far as the extension reads it: its column and what its tabs show. */
+export interface TabGroupStub {
+  viewColumn: number;
+  tabs: { input: unknown }[];
 }
 
 /** A `vscode.DiagnosticRelatedInformation` as the extension builds it. */
@@ -546,6 +556,8 @@ export interface VscodeStub {
     severity?: number
   ) => DiagnosticStub;
   DiagnosticRelatedInformation: new (location: LocationStub, message: string) => DiagnosticRelatedInformationStub;
+  /** What a tab that shows a text file has as its input. */
+  TabInputText: new (uri: UriStub) => { uri: UriStub };
   languages: {
     createDiagnosticCollection: (name?: string) => {
       set: (uri: { toString(): string }, diagnostics: readonly DiagnosticStub[] | undefined) => void;
@@ -705,11 +717,13 @@ export interface VscodeStub {
     showErrorMessage: (...args: unknown[]) => Promise<unknown>;
     /** Records the text (see `_test.statusBarMessages`); disposing it clears nothing recorded. */
     setStatusBarMessage: (text: string, hideAfterTimeout?: number) => { dispose(): void };
-    /** Records the document shown and the line selected (see `_test.shownDocuments`). */
+    /** Records the document shown, the line selected and the column asked for (see `_test.shownDocuments`). */
     showTextDocument: (
       document: TextEditorStub['document'],
-      options?: { selection?: { start: PositionStub } }
+      options?: { selection?: { start: PositionStub }; viewColumn?: number }
     ) => Promise<undefined>;
+    /** The groups of editors and their tabs: none unless a test fills `_test.tabGroups`. */
+    tabGroups: { all: TabGroupStub[] };
     /** Picks nothing, as when the dialog is dismissed. */
     showOpenDialog: (options: unknown) => Promise<UriStub[] | undefined>;
     onDidChangeActiveColorTheme: (listener: () => void) => { dispose(): void };
@@ -925,8 +939,10 @@ export interface VscodeStub {
     quickPicksShown: { title: string | undefined; labels: string[] }[];
     /** The tree views created, by id. */
     treeViews: Map<string, TreeViewHandle>;
-    /** Documents `window.showTextDocument` showed, with the line selected. */
-    shownDocuments: { uri: string; line: number | undefined }[];
+    /** Documents `window.showTextDocument` showed, with the line selected, and the column when one was asked for. */
+    shownDocuments: { uri: string; line: number | undefined; column?: number }[];
+    /** The groups `window.tabGroups` lists. Empty unless a test fills it. */
+    tabGroups: TabGroupStub[];
     /**
      * Documents open besides those of the editors shown: `workspace.textDocuments`
      * lists both, as VS Code does. Empty unless a test fills it.
@@ -1121,7 +1137,8 @@ export function createVscodeStub(): VscodeStub {
     inputBoxPrompts: [] as string[],
     quickPickReply: null as string | null,
     quickPicksShown: [] as { title: string | undefined; labels: string[] }[],
-    shownDocuments: [] as { uri: string; line: number | undefined }[],
+    shownDocuments: [] as { uri: string; line: number | undefined; column?: number }[],
+    tabGroups: [] as TabGroupStub[],
     openDocuments: [] as TextEditorStub['document'][],
     visibleEditors: [] as TextEditorStub[],
     messageReply: null as string | null,
@@ -1370,6 +1387,9 @@ export function createVscodeStub(): VscodeStub {
       public range: LocationStub['range']
     ) {}
   }
+  class TabInputText {
+    constructor(public uri: UriStub) {}
+  }
   class SymbolInformation implements SymbolInformationStub {
     constructor(
       public name: string,
@@ -1443,6 +1463,8 @@ export function createVscodeStub(): VscodeStub {
       column,
       options,
       visible: true,
+      active: true,
+      viewColumn: typeof column === 'number' && column > 0 ? column : 2,
       revealed: 0,
       disposed: false,
       webview: {
@@ -1477,6 +1499,9 @@ export function createVscodeStub(): VscodeStub {
         }
       },
     };
+    for (const other of webviewPanels) {
+      other.active = false;
+    }
     webviewPanels.push(panel);
     return panel;
   }
@@ -1521,6 +1546,7 @@ export function createVscodeStub(): VscodeStub {
     RelativePattern,
     Diagnostic,
     DiagnosticRelatedInformation,
+    TabInputText,
     CompletionItem,
     CompletionItemKind: {
       Text: 0,
@@ -1719,8 +1745,17 @@ export function createVscodeStub(): VscodeStub {
         return track('window.setStatusBarMessage');
       },
       showTextDocument: async (document, options) => {
-        hooks.shownDocuments.push({ uri: document.uri.toString(), line: options?.selection?.start.line });
+        hooks.shownDocuments.push({
+          uri: document.uri.toString(),
+          line: options?.selection?.start.line,
+          ...(options?.viewColumn === undefined ? {} : { column: options.viewColumn }),
+        });
         return undefined;
+      },
+      tabGroups: {
+        get all() {
+          return [...hooks.tabGroups];
+        },
       },
       showOpenDialog: async () => undefined,
       onDidChangeActiveColorTheme: (listener) => {
@@ -2126,6 +2161,7 @@ export function createVscodeStub(): VscodeStub {
       restoredPanel: (viewType, title) => createWebviewPanel(viewType, title, 1, {}),
       openDocuments: hooks.openDocuments,
       visibleEditors: hooks.visibleEditors,
+      tabGroups: hooks.tabGroups,
       setConfiguration: (key, value, folder) => {
         let values = configuration;
         if (folder !== undefined) {
