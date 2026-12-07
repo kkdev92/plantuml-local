@@ -190,6 +190,11 @@
         "category": "PlantUML Local"
       },
       {
+        "command": "plantumlLocal.checkFolderDiagrams",
+        "title": "%command.checkFolderDiagrams.title%",
+        "category": "PlantUML Local"
+      },
+      {
         "command": "plantumlLocal.enableSvgAutoExport",
         "title": "%command.enableSvgAutoExport.title%",
         "category": "PlantUML Local"
@@ -335,6 +340,11 @@
           "command": "plantumlLocal.exportFolderPng",
           "when": "explorerResourceIsFolder",
           "group": "7_plantuml@2"
+        },
+        {
+          "command": "plantumlLocal.checkFolderDiagrams",
+          "when": "explorerResourceIsFolder",
+          "group": "7_plantuml@3"
         }
       ],
       "editor/title": [

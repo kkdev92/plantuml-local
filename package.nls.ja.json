@@ -10,6 +10,7 @@
   "command.exportFolderSvg.title": "フォルダー内のすべての図を SVG に書き出す",
   "command.exportFolderPng.title": "フォルダー内のすべての図を PNG に書き出す",
   "command.checkExportFreshness.title": "出力画像の鮮度を確認",
+  "command.checkFolderDiagrams.title": "フォルダー内のすべての図を確認",
   "command.enableSvgAutoExport.title": "この図の SVG 自動同期を許可",
   "command.disableSvgAutoExport.title": "この図の SVG 自動同期を解除",
   "command.assignDiagramName.title": "図に書き出し用の名前を付ける",

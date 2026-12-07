@@ -2736,4 +2736,312 @@ describe('export (dist)', () => {
       expect(vscodeStub._test.commandCalls.slice(calls).map(({ id }) => id)).not.toContain('plantumlLocal.exportSvg');
     });
   });
+
+  describe('checking the diagrams of a folder', () => {
+    /**
+     * Checks the diagrams of `folder`, answering the message it ends with by
+     * the button `button` and the list that opens by the item labelled
+     * `reply`: the lines it wrote to the output channel, without the fields
+     * the logger adds to each, and the lists it showed.
+     */
+    const check = async (
+      folder?: string,
+      button: string | null = null,
+      reply: string | null = null
+    ): Promise<{ logged: string[]; shown: { title: string | undefined; labels: string[] }[] }> => {
+      const logs = vscodeStub._test.logs.length;
+      const picks = vscodeStub._test.quickPicksShown.length;
+      vscodeStub._test.notificationReply = button;
+      vscodeStub._test.quickPickReply = reply;
+      try {
+        await vscodeStub._test.registeredCommands.get('plantumlLocal.checkFolderDiagrams')?.(
+          folder === undefined ? undefined : vscodeStub.Uri.parse(folder)
+        );
+      } finally {
+        vscodeStub._test.notificationReply = null;
+        vscodeStub._test.quickPickReply = null;
+      }
+      return {
+        logged: vscodeStub._test.logs.slice(logs).map((line) => line.replace(/ \{"application":.*\}$/, '')),
+        shown: vscodeStub._test.quickPicksShown.slice(picks),
+      };
+    };
+    const fence = (name: string, ...lines: string[]): string => ['```plantuml' + (name === '' ? '' : ` ${name}`), ...lines, '```'].join('\n');
+    const SYNTAX = 'Syntax error. Detected diagram type: Sequence diagram. Check the syntax for that type.';
+    const SEVERAL = 'Each PlantUML code block can contain only one diagram. Move each diagram into a separate code block.';
+    const NO_END = 'The closing @enduml line is missing. It has been added for rendering; the source is unchanged.';
+    const SUMMARY = 'Diagrams checked in checked: 4 · With errors: 2 · With warnings: 1 · PlantUML files with no start line, not checked on their own: 1';
+    /** A folder with a problem of each kind, in closed documents and in one open with unsaved changes. */
+    const files = {
+      'file:///c/checked/a.md': ['# A', '', fence('', '@startuml', 'A -> B : fine', '@enduml'), '', fence('broken', '@startuml', 'A -> B', 'this is not valid ;;; [[[', '@enduml')].join('\n'),
+      'file:///c/checked/c.md': fence('saved', '@startuml', 'A -> B : as saved', '@enduml'),
+      'file:///c/checked/lib.iuml': '!procedure $box()\n!endprocedure',
+      'file:///c/checked/node_modules/pkg/d.md': fence('skipped', '@startuml', 'not a line either ;;; [[[', '@enduml'),
+      'file:///c/checked/sub/b.puml': '@startuml(id=open)\nC -> D',
+    };
+    /** Runs with the folder on disk, c.md open with two diagrams in its block where the saved file has one, and a file on disk opening as VS Code opens one. */
+    const withFiles = async (run: () => Promise<void>): Promise<void> => {
+      for (const [uri, text] of Object.entries(files)) {
+        vscodeStub._test.writtenFiles.set(uri, text);
+      }
+      const open = makeEditor('file:///c/checked/c.md', fence('saved', '@startuml', 'A -> B', '@enduml', '@startuml', 'C -> D', '@enduml'), 0);
+      vscodeStub._test.openDocument(open.document);
+      const openTextDocument = vscodeStub.workspace.openTextDocument;
+      vscodeStub.workspace.openTextDocument = async (uri) => {
+        const saved = vscodeStub._test.writtenFiles.get(uri.toString());
+        return saved === undefined ? openTextDocument(uri) : makeEditor(uri.toString(), saved, 0).document;
+      };
+      try {
+        await run();
+      } finally {
+        vscodeStub.workspace.openTextDocument = openTextDocument;
+        vscodeStub._test.closeDocument(open.document);
+        for (const uri of Object.keys(files)) {
+          vscodeStub._test.writtenFiles.delete(uri);
+        }
+      }
+    };
+
+    it('checks closed documents as saved and open ones as edited, named or not, and writes nothing', async () => {
+      await withFiles(async () => {
+        const writes = vscodeStub._test.fileWrites.length;
+        const panels = vscodeStub._test.webviewPanels.length;
+        const warnings = vscodeStub._test.notifications.warn.length;
+
+        const { logged, shown } = await check('file:///c/checked');
+
+        // Each problem with the path of its file and its line, as the Output panel makes a link of.
+        expect(logged).toEqual([
+          'info: Problems of the diagrams in checked:',
+          `info: /c/checked/a.md(12): Error: ${SYNTAX} [PLLOCAL-SYN001]`,
+          `info: /c/checked/c.md(5): Error: ${SEVERAL} [PLLOCAL-DOC003]`,
+          `info: /c/checked/sub/b.puml(1): Warning: ${NO_END} [PLLOCAL-DOC002]`,
+          'info: PlantUML files with no start line are not checked on their own, as lines for other files to include: checked/lib.iuml.',
+          `info: ${SUMMARY}`,
+        ]);
+        expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual([SUMMARY]);
+        // The message was dismissed: no list.
+        expect(shown).toEqual([]);
+        expect(vscodeStub._test.fileWrites).toHaveLength(writes);
+        expect(vscodeStub._test.webviewPanels).toHaveLength(panels);
+        // The Problems panel has what it had: nothing for a document that is not open.
+        expect(vscodeStub._test.diagnostics.has('file:///c/checked/a.md')).toBe(false);
+        expect(vscodeStub._test.diagnostics.has('file:///c/checked/sub/b.puml')).toBe(false);
+      });
+    });
+
+    it('lists the problems from its message, and goes to the line of the one picked', async () => {
+      await withFiles(async () => {
+        const warnings = vscodeStub._test.notifications.warn.length;
+
+        const { shown } = await check('file:///c/checked', 'Go to Problem…', '$(warning) checked/sub/b.puml:1');
+
+        expect(shown).toEqual([
+          {
+            title: 'Problems of the diagrams in checked',
+            labels: ['$(error) checked/a.md:12', '$(error) checked/c.md:5', '$(warning) checked/sub/b.puml:1'],
+          },
+        ]);
+        expect(vscodeStub._test.shownDocuments.at(-1)).toMatchObject({ uri: 'file:///c/checked/sub/b.puml', line: 0 });
+        expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual([SUMMARY]);
+
+        // A file whose diagrams moved since they were checked is gone to as well, with a word that the line may be another.
+        const createQuickPick = vscodeStub.window.createQuickPick;
+        vscodeStub.window.createQuickPick = () => {
+          const pick = createQuickPick();
+          const show = pick.show;
+          pick.show = () => {
+            vscodeStub._test.writtenFiles.set('file:///c/checked/a.md', `# Moved\n\n${files['file:///c/checked/a.md']}`);
+            show();
+          };
+          return pick;
+        };
+        try {
+          await check('file:///c/checked', 'Go to Problem…', '$(error) checked/a.md:12');
+        } finally {
+          vscodeStub.window.createQuickPick = createQuickPick;
+        }
+        expect(vscodeStub._test.shownDocuments.at(-1)).toMatchObject({ uri: 'file:///c/checked/a.md', line: 11 });
+        expect(vscodeStub._test.notifications.warn.at(-1)).toBe(
+          'checked/a.md changed after its diagrams were checked, so the problem may be on another line now. Check the folder again.'
+        );
+
+        // So is one that is no longer there, which cannot be shown.
+        const shownBefore = vscodeStub._test.shownDocuments.length;
+        vscodeStub.window.createQuickPick = () => {
+          const pick = createQuickPick();
+          const show = pick.show;
+          pick.show = () => {
+            vscodeStub._test.writtenFiles.delete('file:///c/checked/sub/b.puml');
+            show();
+          };
+          return pick;
+        };
+        try {
+          await check('file:///c/checked', 'Go to Problem…', '$(warning) checked/sub/b.puml:1');
+        } finally {
+          vscodeStub.window.createQuickPick = createQuickPick;
+        }
+        expect(vscodeStub._test.shownDocuments).toHaveLength(shownBefore);
+        expect(vscodeStub._test.notifications.warn.at(-1)).toBe(
+          'checked/sub/b.puml changed after its diagrams were checked, so the problem may be on another line now. Check the folder again.'
+        );
+      });
+    });
+
+    it('says where in an included file an error is, after the line that includes it', async () => {
+      const root = await realpath(await mkdtemp(join(tmpdir(), 'plantuml-local-folder-check-')));
+      const folderOf = vscodeStub.workspace.getWorkspaceFolder;
+      const folder = { uri: { ...vscodeStub.Uri.file(root), fsPath: root }, name: 'ws', index: 0 };
+      const under = `${vscodeStub.Uri.file(root).toString()}/`;
+      vscodeStub.workspace.getWorkspaceFolder = (uri) => (uri.toString() === under.slice(0, -1) || uri.toString().startsWith(under) ? folder : folderOf(uri));
+      // The included file is on disk, where the engine's includes are read; the document, where VS Code's files are.
+      await mkdir(join(root, 'parts'));
+      await writeFile(join(root, 'parts', 'faulty.puml'), "' shared\n\nCarol -> Dave\nthis is ~~ not valid\n");
+      const uri = `${under}doc.md`;
+      vscodeStub._test.writtenFiles.set(uri, fence('', '@startuml', 'Alice -> Bob', '!include parts/faulty.puml', '@enduml'));
+      try {
+        const { logged } = await check(under.slice(0, -1));
+
+        expect(logged).toHaveLength(3);
+        expect(logged[1]).toBe(
+          `info: ${vscodeStub.Uri.parse(uri).fsPath}(4): Error: ${SYNTAX} (parts/faulty.puml, line 4) [PLLOCAL-SYN001] ` +
+            `${join(root, 'parts', 'faulty.puml')}(4): ${SYNTAX}`
+        );
+        expect(logged[2]).toMatch(/^info: Diagrams checked in .+: 1 · With errors: 1$/);
+      } finally {
+        vscodeStub._test.writtenFiles.delete(uri);
+        vscodeStub.workspace.getWorkspaceFolder = folderOf;
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
+    it('says so when it finds no problems, and when there is nothing to check', async () => {
+      vscodeStub._test.writtenFiles.set('file:///c/clean/a.md', fence('', '@startuml', 'A -> B', '@enduml'));
+      vscodeStub._test.writtenFiles.set('file:///c/clean/b.puml', '@startuml\nC -> D\n@enduml');
+      vscodeStub._test.writtenFiles.set('file:///c/prose/readme.md', '# Nothing to draw');
+      try {
+        const clean = await check('file:///c/clean');
+        expect(clean.logged).toEqual(['info: Diagrams checked in clean: 2 · No problems found']);
+        expect(vscodeStub._test.notifications.info.at(-1)).toBe('Diagrams checked in clean: 2 · No problems found');
+        expect(clean.shown).toEqual([]);
+
+        const prose = await check('file:///c/prose');
+        expect(prose.logged).toEqual([]);
+        expect(vscodeStub._test.notifications.info.at(-1)).toBe('No diagrams to check in prose.');
+      } finally {
+        for (const uri of ['file:///c/clean/a.md', 'file:///c/clean/b.puml', 'file:///c/prose/readme.md']) {
+          vscodeStub._test.writtenFiles.delete(uri);
+        }
+      }
+    });
+
+    it('asks for no further diagram once cancelled, and says how many were not checked', async () => {
+      const uri = 'file:///c/long/a.md';
+      vscodeStub._test.writtenFiles.set(
+        uri,
+        [1, 2, 3, 4].map((index) => fence('', '@startuml', `A -> B : ${String(index)}`, ...(index === 2 ? ['this is not valid ;;; [[['] : []), '@enduml')).join('\n\n')
+      );
+      const withProgress = vscodeStub.window.withProgress;
+      // Cancelled when the check says it is at its second diagram: that one is drawn, the two after it are not.
+      vscodeStub.window.withProgress = async (options, task) => {
+        if ((options as { title?: string }).title !== 'Checking diagrams…') {
+          return withProgress(options, task);
+        }
+        const listeners: (() => void)[] = [];
+        let reports = 0;
+        const token = {
+          isCancellationRequested: false,
+          onCancellationRequested: (listener?: () => void) => {
+            if (listener !== undefined) {
+              listeners.push(listener);
+            }
+            return { dispose: () => undefined };
+          },
+        };
+        return await task(
+          {
+            report: () => {
+              if (++reports === 2) {
+                token.isCancellationRequested = true;
+                for (const listener of listeners) {
+                  listener();
+                }
+              }
+            },
+          },
+          token
+        );
+      };
+      try {
+        const { logged } = await check('file:///c/long');
+
+        expect(logged).toEqual([
+          'info: Problems of the diagrams in long:',
+          `info: /c/long/a.md(10): Error: ${SYNTAX} [PLLOCAL-SYN001]`,
+          'info: Diagrams checked in long: 2 · With errors: 1 · Not checked because the check was stopped: 2',
+        ]);
+        expect(vscodeStub._test.notifications.warn.at(-1)).toBe(
+          'Diagrams checked in long: 2 · With errors: 1 · Not checked because the check was stopped: 2'
+        );
+      } finally {
+        vscodeStub.window.withProgress = withProgress;
+        vscodeStub._test.writtenFiles.delete(uri);
+      }
+    });
+
+    it('checks no part of a folder as if it were the whole, and offers to choose another', async () => {
+      const crowded = Array.from({ length: 501 }, (_, index) => `file:///c/crowd/doc-${String(index).padStart(3, '0')}.md`);
+      const blocks = (count: number): string => Array.from({ length: count }, () => fence('', '@startuml', 'A -> B', '@enduml')).join('\n\n');
+      const many = ['file:///c/lots/a.md', 'file:///c/lots/b.md'];
+      const calls = vscodeStub._test.commandCalls.length;
+      const warnings = vscodeStub._test.notifications.warn.length;
+      try {
+        for (const file of crowded) {
+          vscodeStub._test.writtenFiles.set(file, '# Doc');
+        }
+        vscodeStub._test.writtenFiles.set(many[0]!, blocks(1000));
+        vscodeStub._test.writtenFiles.set(many[1]!, blocks(1));
+
+        const { logged } = await check('file:///c/crowd', 'Choose Folder…');
+        // Without a folder, the command asks for one.
+        const chosen = (): boolean =>
+          vscodeStub._test.commandCalls.slice(calls).some((call) => call.id === 'plantumlLocal.checkFolderDiagrams' && call.args.length === 0);
+        expect(await waitFor(chosen, 5000)).toBe(true);
+        expect(logged).toEqual([]);
+        // Diagrams without a name count: 1001 of them are too many.
+        expect((await check('file:///c/lots')).logged).toEqual([]);
+      } finally {
+        for (const file of [...crowded, ...many]) {
+          vscodeStub._test.writtenFiles.delete(file);
+        }
+      }
+      expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual([
+        'crowd has more than 500 Markdown and PlantUML files, too many to check at once. Choose a smaller folder.',
+        'lots has more than 1000 diagrams, too many to check at once. Choose a smaller folder.',
+      ]);
+    });
+
+    it('checks nothing in Restricted Mode, outside the workspace, or with no folder picked', async () => {
+      vscodeStub._test.writtenFiles.set('file:///c/guarded/a.md', fence('', '@startuml', 'this is not valid ;;; [[[', '@enduml'));
+      const calls = vscodeStub._test.commandCalls.length;
+      const warnings = vscodeStub._test.notifications.warn.length;
+      vscodeStub.workspace.isTrusted = false;
+      try {
+        expect((await check('file:///c/guarded', 'Manage Workspace Trust')).logged).toEqual([]);
+      } finally {
+        vscodeStub.workspace.isTrusted = true;
+        vscodeStub._test.writtenFiles.delete('file:///c/guarded/a.md');
+      }
+      expect((await check('file:///elsewhere/docs')).logged).toEqual([]);
+      // No folder passed, and none picked.
+      expect((await check()).logged).toEqual([]);
+
+      expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual([
+        'Checking the diagrams of a folder is unavailable in Restricted Mode. Trust this workspace to check them.',
+        'Select a folder within the current workspace.',
+      ]);
+      expect(vscodeStub._test.commandCalls.slice(calls).map(({ id }) => id)).toContain('workbench.trust.manage');
+    });
+  });
 });

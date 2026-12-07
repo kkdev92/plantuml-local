@@ -127,6 +127,15 @@ export const CheckExportFreshness = defineCommandContract<readonly [], void>({
 });
 
 /**
+ * Checks every diagram of the documents under a folder, open or not, as
+ * the Problems panel checks those of an open document, and says what it
+ * finds. Writes no file, and leaves the Problems panel as it is.
+ */
+export const CheckFolderDiagrams = defineCommandContract<readonly unknown[], void>({
+  id: `${EXTENSION_ID}.checkFolderDiagrams`,
+});
+
+/**
  * Allows the SVG file of the diagram under the cursor to be exported again
  * when the diagram's files are saved, once it is shown to be one that can
  * be and that is confirmed: a permission for that diagram alone
