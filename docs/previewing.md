@@ -22,9 +22,14 @@ out and in, fit it, and show it at 100%; so do the keys `-`, `+`, `0` and `1`.
 Ctrl+wheel (Cmd on macOS) or a pinch zooms at the pointer, the wheel scrolls,
 dragging moves the diagram, and the arrow keys move it by 40 pixels (200 with
 Shift). *Zoom to Area* (`Z`) has the next drag mark an area instead, and zooms
-to fit that area in the panel; Esc leaves it without zooming. `Home` and `End`
-scroll to the top and the bottom of the diagram, with Shift to its left and
-right edges, and `C` to its centre; the panel's context menu has these too.
+to fit that area in the panel; Esc leaves it without zooming. *Fit to Width*
+(`W`) zooms the diagram to the width of the panel, never past 100%, so that a
+long diagram is read down by scrolling: from its top while that is in view,
+and otherwise around what is in the middle of the panel. The zoom it leaves
+stays as the panel is resized, where the fit of the whole diagram follows the
+panel. `Home` and `End` scroll to the top and the bottom of the diagram, with
+Shift to its left and right edges, and `C` to its centre; the panel's context
+menu has these, *Zoom to Area* and *Fit to Width* too.
 None of these keys does anything while the list of diagrams has the focus.
 The panel keeps each diagram’s zoom and position as you edit or hide the
 panel. For unnamed diagrams or duplicate IDs, it follows the opening line.
@@ -58,12 +63,12 @@ name for a file's only diagram — else its place in the file, as *Diagram 2 of
 flows*. As you type, the diagram is drawn again and again; the screen reader
 is told only what that comes to — that it was rendered, or why not — once
 drawing settles, and is not told it again until it changes. It also hears the
-zoom the buttons, keys, wheel and *Zoom to Area* leave and what came of a
-copy, and VS Code reads out the notice of an export itself. Tab goes from the
-list to the zoom buttons, which are one stop, then on through PNG, Copy and
-Copy SVG to the drawing area, showing where the focus is; Enter or Space
-presses a button. On the zoom buttons, the left and right arrow keys move
-between them, round from either end, rather than moving the diagram.
+zoom the buttons, keys, wheel, *Zoom to Area* and *Fit to Width* leave and
+what came of a copy, and VS Code reads out the notice of an export itself. Tab
+goes from the list to the zoom buttons, which are one stop, then on through
+PNG, Copy and Copy SVG to the drawing area, showing where the focus is; Enter
+or Space presses a button. On the zoom buttons, the left and right arrow keys
+move between them, round from either end, rather than moving the diagram.
 
 The panel shows the SVG as an image, so nothing in it can run, and loads
 nothing but its own script and stylesheet.

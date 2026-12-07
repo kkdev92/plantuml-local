@@ -8,9 +8,10 @@ import { viewerBody } from '../../src/viewer/viewer';
 /**
  * The diagram viewer's page in happy-dom: the body the extension writes, its
  * style sheet, and zoom.js then viewer.js run as the page runs them. happy-dom
- * lays nothing out, so what depends on the page's size is not here; what the
- * page decides from its elements and events is: the focus and keys of its
- * toolbar, the end of a drag, and the rules its elements get.
+ * lays nothing out, so what depends on the page's size is here only where a
+ * test gives the sizes (`Laid`); what the page decides from its elements and
+ * events is: the focus and keys of its toolbar, the end of a drag, and the
+ * rules its elements get.
  */
 
 const media = join(__dirname, '../../media/viewer');
@@ -62,9 +63,62 @@ interface Page {
   pointer(type: string, x: number, buttons: number): void;
 }
 
+/** The sizes a test lays the page out with. */
+interface Laid {
+  /** The stage, and how wide the scroll bar down its side is. */
+  stage: { width: number; height: number; bar: number };
+  /** The diagram at 100%. */
+  diagram: { width: number; height: number };
+}
+
 const opened: Window[] = [];
+/** What a test changed for every image of its window, put back after it. */
+const undone: (() => void)[] = [];
+
+/**
+ * Lays the page out as far as its script reads it: the canvas is as large as
+ * the script sizes it, or as the stage where that is larger, with the image
+ * in the middle; a canvas higher than the stage brings a scroll bar that
+ * takes from the stage's width; the stage scrolls down no further than the
+ * canvas goes; and an image decoded has the size of the diagram.
+ */
+function layOut(window: Window, { stage: room, diagram }: Laid): void {
+  const stage = window.document.getElementById('stage') as HTMLElement;
+  const canvas = window.document.getElementById('canvas') as HTMLElement;
+  const image = window.document.getElementById('diagram') as HTMLElement;
+  const px = (length: string): number => Number.parseFloat(length) || 0;
+  const width = (): number => room.width - (px(canvas.style.height) > room.height ? room.bar : 0);
+  const furthest = (): number => Math.max(0, px(canvas.style.height) - room.height);
+  let top = 0;
+  Object.defineProperty(stage, 'clientWidth', { get: width });
+  Object.defineProperty(stage, 'clientHeight', { value: room.height });
+  Object.defineProperty(stage, 'scrollTop', {
+    get: () => Math.min(top, furthest()),
+    set: (value: number) => {
+      top = Math.min(Math.max(0, value), furthest());
+    },
+  });
+  Object.defineProperty(stage, 'getBoundingClientRect', { value: () => ({ width: room.width, height: room.height }) });
+  Object.defineProperty(image, 'offsetLeft', { get: () => (Math.max(width(), px(canvas.style.width)) - px(image.style.width)) / 2 });
+  Object.defineProperty(image, 'offsetTop', { get: () => (Math.max(room.height, px(canvas.style.height)) - px(image.style.height)) / 2 });
+  const images = window.HTMLImageElement.prototype;
+  for (const [name, length] of [['naturalWidth', diagram.width], ['naturalHeight', diagram.height]] as const) {
+    const before = Object.getOwnPropertyDescriptor(images, name);
+    Object.defineProperty(images, name, { configurable: true, get: () => length });
+    undone.push(() => {
+      if (before === undefined) {
+        Reflect.deleteProperty(images, name);
+      } else {
+        Object.defineProperty(images, name, before);
+      }
+    });
+  }
+}
 
 afterEach(async () => {
+  for (const undo of undone.splice(0)) {
+    undo();
+  }
   for (const window of opened.splice(0)) {
     // An error in the page's listeners is written to its console.
     const printed = window.happyDOM.virtualConsolePrinter.readAsString();
@@ -73,7 +127,7 @@ afterEach(async () => {
   }
 });
 
-function openPage(): Page {
+function openPage(laid?: Laid): Page {
   // To run the page's scripts, the only ones loaded into it.
   const window = new Window({
     url: `${ORIGIN}/`,
@@ -92,8 +146,12 @@ function openPage(): Page {
   document.body.innerHTML = viewerBody(labels, escape);
   // The size of a panel's stage, which happy-dom does not lay out.
   const stage = byId('stage');
-  Object.defineProperty(stage, 'clientWidth', { value: 400 });
-  Object.defineProperty(stage, 'clientHeight', { value: 300 });
+  if (laid === undefined) {
+    Object.defineProperty(stage, 'clientWidth', { value: 400 });
+    Object.defineProperty(stage, 'clientHeight', { value: 300 });
+  } else {
+    layOut(window, laid);
+  }
   // The page loads the two as classic scripts, where viewer.js sees the
   // names zoom.js declares; happy-dom runs each script apart, so here they
   // run as one.
@@ -313,5 +371,97 @@ describe('the viewer page', () => {
     // Pressed again without a pointerdown on the page, it is no drag.
     page.pointer('pointermove', 10, 1);
     expect(stage.scrollLeft).toBe(start + 20);
+  });
+});
+
+describe('the viewer page fitting a diagram to the width of the panel', () => {
+  // A stage of 600 × 700 whose scroll bar is 15 wide, and a sequence of 800 × 4000.
+  const room = { width: 600, height: 700, bar: 15 };
+  const long: Laid = { stage: room, diagram: { width: 800, height: 4000 } };
+  const zoomOf = (page: Page): string => page.byId('zoom').textContent;
+  const widthOf = (page: Page): number => Number.parseFloat(page.byId('diagram').style.width);
+  const fitted = (page: Page): string | null => page.byId('fit').getAttribute('aria-pressed');
+  const said = (page: Page): string[] =>
+    Array.from(page.window.document.querySelectorAll('#announcer [role="status"]'), (region) => region.textContent).filter((text) => text !== '');
+
+  it('zooms a long diagram to the width its scroll bar leaves, from the top of the diagram while that is in view', async () => {
+    const page = openPage(long);
+    await page.show();
+    // Fitted whole first, at (700 − 32) / 4000: the top of it is in view.
+    expect(zoomOf(page)).toBe('17%');
+    expect(fitted(page)).toBe('true');
+
+    expect(page.press('w')).toBe(true);
+
+    // (600 − 15 − 32) / 800; the width without the scroll bar would give 71%.
+    expect(widthOf(page)).toBeCloseTo(553, 6);
+    expect(zoomOf(page)).toBe('69%');
+    expect(page.stage.scrollTop).toBe(0);
+    // A zoom as the buttons leave, which does not follow the panel as Fit does.
+    expect(fitted(page)).toBe('false');
+    await vi.waitFor(() => expect(said(page)).toEqual(['Zoom 69%']), { timeout: 2000 });
+  });
+
+  it('keeps what is in the middle of the panel there once the top of the diagram is out of view', async () => {
+    const page = openPage(long);
+    await page.show();
+    page.press('1');
+    // At 100%, with 2000 down the diagram in the middle: 16 + 2000 − 350.
+    page.stage.scrollTop = 1666;
+
+    page.press('W');
+
+    expect(zoomOf(page)).toBe('69%');
+    // 16 + 2000 × 0.69125 − 350.
+    expect(page.stage.scrollTop).toBeCloseTo(1048.5, 6);
+  });
+
+  it('measures the width without the scroll bar a larger zoom left, for a diagram that then needs none', async () => {
+    const page = openPage({ stage: room, diagram: { width: 1000, height: 900 } });
+    await page.show();
+    page.press('1');
+    // At 100%, 900 high in 700, the diagram has a scroll bar down the side.
+    expect(page.stage.clientWidth).toBe(585);
+
+    page.press('w');
+
+    // (600 − 32) / 1000: 511 high, with no scroll bar; measured with the one left, 553.
+    expect(widthOf(page)).toBeCloseTo(568, 6);
+    expect(page.stage.clientWidth).toBe(600);
+  });
+
+  it('never zooms past 100%', async () => {
+    const page = openPage({ stage: room, diagram: { width: 200, height: 100 } });
+    await page.show();
+    page.press('-');
+    expect(zoomOf(page)).toBe('80%');
+
+    page.press('w');
+
+    expect(zoomOf(page)).toBe('100%');
+    expect(widthOf(page)).toBe(200);
+  });
+
+  it('does so when the context menu of the panel asks for it', async () => {
+    const page = openPage(long);
+    await page.show();
+
+    page.window.dispatchEvent(new page.window.MessageEvent('message', { origin: ORIGIN, data: { type: 'act', action: 'fitWidth' } }));
+
+    expect(zoomOf(page)).toBe('69%');
+    expect(fitted(page)).toBe('false');
+  });
+
+  it('leaves the view as it is in a panel with no room for a diagram', async () => {
+    const page = openPage({ stage: { width: 30, height: 700, bar: 15 }, diagram: long.diagram });
+    await page.show();
+    expect(zoomOf(page)).toBe('1%');
+
+    expect(page.press('w')).toBe(true);
+
+    expect(zoomOf(page)).toBe('1%');
+    expect(widthOf(page)).toBe(8);
+    // Still fitted: it follows the panel once that has room.
+    expect(fitted(page)).toBe('true');
   });
 });

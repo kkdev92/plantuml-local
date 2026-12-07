@@ -124,10 +124,10 @@ export function parseRequest(message: unknown): ViewerRequest | null {
 
 /**
  * What the panel's context menu has the page do: take the next drag as
- * marking an area to zoom to, or move the view to an edge of the diagram or
- * to its centre.
+ * marking an area to zoom to, zoom the diagram to the width of the panel, or
+ * move the view to an edge of the diagram or to its centre.
  */
-export type ViewAction = 'zoomToArea' | 'top' | 'bottom' | 'left' | 'right' | 'centre';
+export type ViewAction = 'zoomToArea' | 'fitWidth' | 'top' | 'bottom' | 'left' | 'right' | 'centre';
 
 /** The zoom toolbar's text, localised by the caller. */
 export interface ToolbarLabels {
