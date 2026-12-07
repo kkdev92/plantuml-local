@@ -243,6 +243,83 @@ describe('renderProblems', () => {
     ]);
   });
 
+  describe('the place of an error in an included file', () => {
+    /** The engine's error layout for an error it traces back to the source: `places`, then the source. */
+    const tracedImage = (message: string, sourceLine: number, ...places: [origin: string, line: number][]): string =>
+      '<svg><text font-style="italic">PlantUML version 1</text>' +
+      [...places, ['textarea', sourceLine] as const]
+        .map(([origin, line]) => `<text>[From ${origin} (line ${String(line)}) ]</text>`)
+        .join('') +
+      `<text fill="#FF0000">${message}</text></svg>`;
+
+    it('names the file and the line, with the engine’s description alone, when the requests tell which file it is', () => {
+      const { block, check } = at('@startuml', 'Alice -> Bob', '!include parts/broken.puml', '@enduml');
+      const requests = [{ path: 'parts/broken.puml', from: null, id: '/real/parts/broken.puml', file: '/ws/parts/broken.puml' }];
+      const svg = tracedImage('Syntax Error?', 3, ['parts/broken.puml', 4]);
+      expect(renderProblems(block, check, { svg, requests }, LABELS)).toEqual([
+        {
+          line: 5,
+          severity: 'error',
+          code: PROBLEM_CODES.SYN001,
+          message: 'Syntax Error? (parts/broken.puml, line 4)',
+          related: { file: '/ws/parts/broken.puml', line: 3, message: 'Syntax Error?' },
+        },
+      ]);
+    });
+
+    it('names the file the error is in when it came through another, and says why an include there failed', () => {
+      const { block, check } = at('@startuml', '!include parts/through.puml', '@enduml');
+      const requests = [
+        { path: 'parts/through.puml', from: null, id: '/real/parts/through.puml', file: '/ws/parts/through.puml' },
+        { path: './parent.puml', from: '/real/parts/through.puml', id: '/real/parts/parent.puml', file: '/ws/parts/parent.puml' },
+        { path: 'absent.puml', from: '/real/parts/parent.puml' },
+      ];
+      const svg = tracedImage('cannot include absent.puml', 2, ['./parent.puml', 7], ['parts/through.puml', 2]);
+      const failedIncludes = new Map([['absent.puml', 'File not found.']]);
+      expect(renderProblems(block, check, { svg, requests, failedIncludes }, LABELS)).toEqual([
+        {
+          line: 4,
+          severity: 'error',
+          code: PROBLEM_CODES.INC001,
+          message: 'cannot include absent.puml: File not found. (./parent.puml, line 7)',
+          related: { file: '/ws/parts/parent.puml', line: 6, message: 'cannot include absent.puml: File not found.' },
+        },
+      ]);
+    });
+
+    it('puts the problem on the line the error came through, when two included files include a file by one name', () => {
+      // The first reads its own util.puml without an error; the second's is wrong.
+      const { block, check } = at('@startuml', '!include one/common.puml', '!include two/common.puml', '@enduml');
+      const requests = [
+        { path: 'one/common.puml', from: null, id: '/real/one/common.puml', file: '/ws/one/common.puml' },
+        { path: 'util.puml', from: '/real/one/common.puml', id: '/real/one/util.puml', file: '/ws/one/util.puml' },
+        { path: 'two/common.puml', from: null, id: '/real/two/common.puml', file: '/ws/two/common.puml' },
+        { path: 'util.puml', from: '/real/two/common.puml', id: '/real/two/util.puml', file: '/ws/two/util.puml' },
+      ];
+      const svg = tracedImage('Syntax Error?', 3, ['util.puml', 2], ['two/common.puml', 2]);
+      expect(renderProblems(block, check, { svg, requests }, LABELS)).toEqual([
+        {
+          line: 5,
+          severity: 'error',
+          code: PROBLEM_CODES.SYN001,
+          message: 'Syntax Error? (util.puml, line 2)',
+          related: { file: '/ws/two/util.puml', line: 1, message: 'Syntax Error?' },
+        },
+      ]);
+    });
+
+    it('names none when the requests do not tell which file it is, or the engine names no file', () => {
+      const { block, check } = at('@startuml', '!include parts/broken.puml', '@enduml');
+      const svg = tracedImage('Syntax Error?', 2, ['parts/broken.puml', 4]);
+      const unread = [{ path: 'parts/broken.puml', from: null }];
+      for (const outcome of [{ svg }, { svg, requests: unread }, { svg: errorImage(6, 'Syntax Error?', 'desc2') }]) {
+        expect(renderProblems(block, check, outcome, LABELS)[0]).not.toHaveProperty('related');
+      }
+      // In the diagram itself.
+      expect(renderProblems(block, check, { svg: errorImage(2, 'Syntax Error?') }, LABELS)[0]).not.toHaveProperty('related');
+    });
+  });
+
   it('puts an error on a line the extension added on the diagram’s start line', () => {
     // The source has 2 lines; the engine was given a third, the added @enduml.
     const { block, check } = at('@startuml', 'Alice -> Bob');

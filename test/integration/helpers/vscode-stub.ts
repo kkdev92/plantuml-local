@@ -472,6 +472,13 @@ export interface DiagnosticStub {
   severity: number;
   code?: unknown;
   source?: string;
+  relatedInformation?: DiagnosticRelatedInformationStub[];
+}
+
+/** A `vscode.DiagnosticRelatedInformation` as the extension builds it. */
+export interface DiagnosticRelatedInformationStub {
+  location: LocationStub;
+  message: string;
 }
 
 /** A file system watcher as created, with a way to report an event to it. */
@@ -538,6 +545,7 @@ export interface VscodeStub {
     message: string,
     severity?: number
   ) => DiagnosticStub;
+  DiagnosticRelatedInformation: new (location: LocationStub, message: string) => DiagnosticRelatedInformationStub;
   languages: {
     createDiagnosticCollection: (name?: string) => {
       set: (uri: { toString(): string }, diagnostics: readonly DiagnosticStub[] | undefined) => void;
@@ -1089,9 +1097,16 @@ export function createVscodeStub(): VscodeStub {
   /** The file system watchers created and not yet disposed, with a way to report an event. */
   const fileWatchers: FileWatcherStub[] = [];
 
+  class DiagnosticRelatedInformation implements DiagnosticRelatedInformationStub {
+    constructor(
+      public location: LocationStub,
+      public message: string
+    ) {}
+  }
   class Diagnostic implements DiagnosticStub {
     code?: unknown;
     source?: string;
+    relatedInformation?: DiagnosticRelatedInformationStub[];
     constructor(
       public range: { start: PositionStub; end: PositionStub },
       public message: string,
@@ -1505,6 +1520,7 @@ export function createVscodeStub(): VscodeStub {
     EventEmitter,
     RelativePattern,
     Diagnostic,
+    DiagnosticRelatedInformation,
     CompletionItem,
     CompletionItemKind: {
       Text: 0,

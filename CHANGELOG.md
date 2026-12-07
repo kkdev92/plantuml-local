@@ -34,6 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and one whose body has no end line *unclosed*; variables and what an
   include brings in are not listed. *Go to Symbol in Workspace* already
   found these definitions.
+- **A problem in an included file leads to its line in that file.** The
+  problem is still listed on the line of the diagram that includes the file,
+  with the file and the line in its message, and now carries that line as a
+  related place: expand the problem in the Problems panel and select the
+  entry under it to open the file there. It follows a file that includes
+  another, a section taken with `!includesub` and a path from a variable,
+  and opens the file the drawing read. A whole diagram taken from a file, a
+  theme and a bundled library have the message alone, as the engine does
+  not say which file the error is in.
 
 ### Changed
 
@@ -57,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recognised with a title. A managed link that is not one image on a line of
   its own — it runs over two lines, or text follows it — is now left as it is
   and named in the summary.
+- **A problem in a file that two included files include by one name is on
+  the right line.** When two files a diagram includes each included a file
+  of the same name, an error in the second one's was listed on the line that
+  includes the first. It is now on the line the error came through.
 
 ## [1.0.2] - 2026-12-05
 

@@ -18,6 +18,14 @@
  * layout fails there rather than letting its errors through as diagrams.
  */
 
+/** A line of a file the rendered source includes, as the engine names it. */
+export interface IncludedPlace {
+  /** The file, as the line that includes it wrote it. */
+  origin: string;
+  /** The line of that file, counting from 1. */
+  line: number;
+}
+
 /** What the engine drew instead of the diagram. */
 export interface EngineError {
   /** The engine's own description of the problem. */
@@ -33,6 +41,14 @@ export interface EngineError {
    * it wrote it: `parts/common.puml`, `<C4/C4_Context>`.
    */
   origin?: string;
+  /**
+   * With `origin`, when the engine traces the error back to the source:
+   * the files it came through, from the one the source includes to the
+   * one blamed, each with the line the engine names in it. Absent when
+   * the engine names the file alone, as it does a whole diagram of a file
+   * (`desc2`).
+   */
+  trail?: readonly IncludedPlace[];
 }
 
 interface TextElement {
@@ -89,6 +105,16 @@ function locatedError(texts: readonly TextElement[]): EngineError | null {
   if (where === null) {
     return null;
   }
+  // The lines that follow say how the engine came there: each file that
+  // included the one before, and last the source.
+  const places: IncludedPlace[] = [];
+  for (const text of texts.slice(1)) {
+    const place = LOCATION.exec(text.content);
+    if (place === null) {
+      break;
+    }
+    places.push({ origin: place[1] ?? '', line: Number(place[2]) });
+  }
 
   const red = texts.filter((text) => /\bfill="#FF0000"/i.test(text.attributes)).at(-1);
   const message = (red ?? texts.at(-1) ?? location).content.trim();
@@ -97,9 +123,16 @@ function locatedError(texts: readonly TextElement[]): EngineError | null {
   // `textarea` is the source that was rendered. Anything else is a file it
   // included (`parts/common.puml`, `<azure/…>`), whose lines are not the
   // source's.
-  return origin === 'textarea'
-    ? { message, line }
-    : { message: `${message} (${origin}, line ${String(line)})`, line: null, origin };
+  if (origin === 'textarea') {
+    return { message, line };
+  }
+  const traced = places.length > 1 && places.at(-1)?.origin === 'textarea';
+  return {
+    message: `${message} (${origin}, line ${String(line)})`,
+    line: null,
+    origin,
+    ...(traced ? { trail: places.slice(0, -1).reverse() } : {}),
+  };
 }
 
 /**
