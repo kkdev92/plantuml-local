@@ -15,6 +15,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gh attestation verify` with `--bundle`, it checks a file against that
   copy instead of the one GitHub keeps. The 1.0.2 release has one as well.
 
+### Changed
+
+- **Updating the image links keeps what you wrote on them.** On a link that
+  *Export All Diagrams as SVG and Update Image Links* manages, a description
+  written between the square brackets in place of the diagram's name — an
+  empty one too — and a title after the path now stay as written when the
+  diagram is renamed or the export directory changes; only the path is
+  rewritten. Until now the next run put the name back in place of the
+  description. A description that is still the name the export wrote follows
+  the new name, as before. *Check Export Freshness* no longer lists a link for
+  showing the image under another name than the diagram's.
+
+### Fixed
+
+- **A managed image link with a title, or with square brackets in its
+  description, no longer gets a second link above it.** The export did not
+  take such a line for its own and inserted another reference to the same
+  image, so the diagram showed twice wherever the file is rendered without
+  this extension. A hand-written link to the exported file is likewise
+  recognised with a title. A managed link that is not one image on a line of
+  its own — it runs over two lines, or text follows it — is now left as it is
+  and named in the summary.
+
 ## [1.0.2] - 2026-12-05
 
 ### Added

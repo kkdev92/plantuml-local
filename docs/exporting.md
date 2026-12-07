@@ -126,9 +126,16 @@ diagram would appear twice (`plantumlLocal.hideExportedImages` turns this off,
 for checking how the exported file itself looks). It also marks the line as
 machine-managed: renaming a block or changing the export directory rewrites the
 line on the next run, while every line without the marker — including a
-hand-written reference to the same file — is never touched. The update command
-is idempotent: running it twice changes nothing, and one Undo reverts whatever
-it wrote. A block inside a block quote or a list item gets its reference inside
+hand-written reference to the same file — is never touched. What you write on a
+marked line stays yours: a description in place of the name between the square
+brackets — say what the diagram shows, for a reader who cannot see it — and a
+title after the path are kept as written, and only the path is rewritten. A
+description that is still the name the export wrote follows the block when you
+rename it. A marked reference that is not one image on a line of its own — it
+runs over two lines, or text follows it — is left as it is and named in the
+summary, rather than given a second reference above it. The update command is
+idempotent: running it twice changes nothing, and one Undo reverts whatever it
+wrote. A block inside a block quote or a list item gets its reference inside
 the same quote or item. If the document changes while the export runs, the
 references are left alone, and a diagram that changed is not written either; run
 the command again.
@@ -204,8 +211,8 @@ preprocessor beyond plain includes and themes, or larger than 64 MiB or
 unreadable; *Not managed by the export*, without a record of it; or *Cannot be
 checked*, a link or a folder where the file would be. Each comes with all its
 reasons, in the list and in the Output panel. Apart from the images come the
-marked image links that lead to another file, show another name or lead to no
-image, and the recorded images that no diagram of the file is exported to any
+marked image links that lead to another file or to no image, and the recorded
+images that no diagram of the file is exported to any
 more, which are left as they are. Picking an image exports it again, asking
 what an export asks; a link goes to its line; a recorded image is shown in the
 Explorer.

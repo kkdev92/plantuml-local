@@ -103,16 +103,15 @@ export interface ReferenceProblem {
   /** The diagram the link follows, and the line of the link, counting from 0. */
   readonly name: string;
   readonly line: number;
-  /** What it shows the image as, and what it links to, as written. */
-  readonly alt: string;
+  /** What it links to, as written. */
   readonly target: string;
   /**
    * `invalid`: no path relative to the document; `elsewhere`: a file other
-   * than the one the diagram is exported to; `name`: that file, under
-   * another name than the diagram's; `no-image`: that file, which is not
-   * there.
+   * than the one the diagram is exported to; `no-image`: that file, which
+   * is not there. What the link shows the image as is the author's to
+   * write, and no problem.
    */
-  readonly problem: 'invalid' | 'elsewhere' | 'name' | 'no-image';
+  readonly problem: 'invalid' | 'elsewhere' | 'no-image';
 }
 
 /** What a check of a document found. */
@@ -389,13 +388,11 @@ export async function checkFreshness(
           ? 'invalid'
           : deps.resolve(document, path) !== each.output
             ? 'elsewhere'
-            : reference.alt !== each.name
-              ? 'name'
-              : there.get(each.output) === true
-                ? null
-                : 'no-image';
+            : there.get(each.output) === true
+              ? null
+              : 'no-image';
       if (problem !== null) {
-        references.push({ name: each.name, line: reference.line, alt: reference.alt, target: reference.target, problem });
+        references.push({ name: each.name, line: reference.line, target: reference.target, problem });
       }
     }
   }

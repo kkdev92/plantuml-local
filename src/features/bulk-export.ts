@@ -20,7 +20,7 @@ import {
 import { MAX_DOCUMENTS, findDocuments } from '../export/folder';
 import type { ExportLedger } from '../export/history';
 import { hasStartLine } from '../core/shape';
-import { lineAfterEdits, planReferenceEdits, type ReferenceEdit } from '../export/references';
+import { lineAfterEdits, planReferenceEdits, unreadReferences, type ReferenceEdit } from '../export/references';
 import { scanText } from '../export/replay';
 import { ReadSnapshot } from '../includes/snapshot';
 import type { RendererClient } from '../render/client';
@@ -401,12 +401,15 @@ export function registerExportAll(module: ModuleBuilder): void {
       // the edit makes VS Code refuse the edit.
       const exported = new Set([...outcome.written, ...outcome.unchanged].map((result) => result.name));
       const edits = planReferenceEdits(document.text, exported, directory);
+      // A marked link the plan could not read was left as it is: said by
+      // its line, as it is numbered once the edits are in.
+      const unread = unreadReferences(document.text, exported).map((line) => lineAfterEdits(edits, line + 1));
 
       const extra: string[] = [];
       let applyFailed = false;
       let reported = outcome;
       if (edits.length === 0) {
-        if (exported.size > 0) {
+        if (exported.size > 0 && unread.length === 0) {
           extra.push(context.l10n.t('Image links are up to date'));
         }
       } else if (await applyReferenceEdits(document.textDocument, edits)) {
@@ -423,8 +426,16 @@ export function registerExportAll(module: ModuleBuilder): void {
         applyFailed = true;
         extra.push(context.l10n.t('Could not update the image links'));
       }
+      if (unread.length > 0) {
+        extra.push(
+          context.l10n.t(
+            'Image links that could not be read were left as they are (line {0}). Write each on one line, with nothing after it.',
+            unread.join(', ')
+          )
+        );
+      }
 
-      await reportOutcome(context, reported, extra, applyFailed, 0, document.textDocument.uri);
+      await reportOutcome(context, reported, extra, applyFailed || unread.length > 0, 0, document.textDocument.uri);
     },
   });
 }

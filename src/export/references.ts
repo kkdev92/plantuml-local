@@ -10,6 +10,9 @@ import { findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
  * block. The fragment marks the line as this extension's (see
  * {@link EXPORT_FRAGMENT}), and only marked lines are ever rewritten:
  * everything a person wrote by hand is out of bounds by construction.
+ * On a marked line that holds for the words too: a description written
+ * in place of the name and a title after the target stay as written, and
+ * only the target is led to where the file is now.
  *
  * A block and its reference are paired by position — the first non-blank
  * line after the closing fence, inside the same block quote or list item
@@ -40,12 +43,131 @@ export type ReferenceEdit =
       text: string;
     };
 
+/** A character a backslash takes as written, in CommonMark's terms: ASCII punctuation. */
+const PUNCTUATION = /[!-/:-@[-`{-~]/;
+
+/** Whether the character at `at` is a backslash escaping the one after it. */
+function escapes(line: string, at: number): boolean {
+  return line[at] === '\\' && PUNCTUATION.test(line[at + 1] ?? '');
+}
+
+/** The index after the spaces and tabs from `from`. */
+function afterSpaces(line: string, from: number): number {
+  let at = from;
+  while (line[at] === ' ' || line[at] === '\t') {
+    at++;
+  }
+  return at;
+}
+
 /**
- * A whole line that is exactly one image reference: optional indent,
- * `![alt](target)`, nothing else. Group 1 captures the alt text, 2/3 the
- * target with and without CommonMark's angle-bracket form.
+ * The index of the `close` that ends what starts at `from`, or -1. An
+ * escaped character is skipped; an `open` on the way either nests, as the
+ * brackets of a description do, or has no place there.
  */
-const IMAGE_LINE = /^\s*!\[([^\]]*)\]\(\s*(?:<([^<>]*)>|([^)\s]+))\s*\)\s*$/;
+function closing(line: string, from: number, open: string, close: string, nests: boolean): number {
+  let depth = 0;
+  for (let at = from; at < line.length; at++) {
+    const char = line[at];
+    if (escapes(line, at)) {
+      at++;
+    } else if (char === close) {
+      if (depth === 0) {
+        return at;
+      }
+      depth--;
+    } else if (char === open) {
+      if (!nests) {
+        return -1;
+      }
+      depth++;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The index after a target written without angle brackets from `from`, or
+ * -1: it runs to the first space, or to a closing parenthesis that none of
+ * its own opened.
+ */
+function afterBareTarget(line: string, from: number): number {
+  let depth = 0;
+  let at = from;
+  for (; at < line.length; at++) {
+    const char = line[at];
+    if (escapes(line, at)) {
+      at++;
+    } else if (char === ' ' || char === '\t') {
+      break;
+    } else if (char === '(') {
+      depth++;
+    } else if (char === ')') {
+      if (depth === 0) {
+        break;
+      }
+      depth--;
+    }
+  }
+  return depth === 0 ? at : -1;
+}
+
+/** The parts of a line that is one image reference, by where they sit in it. */
+interface ImageLine {
+  /** The description between the square brackets, as written, and where it starts. */
+  alt: string;
+  altStart: number;
+  /** The target as written, without the angle brackets that may hold it. */
+  target: string;
+  /** Where the target starts and ends, angle brackets included. */
+  targetStart: number;
+  targetEnd: number;
+}
+
+/**
+ * Reads a whole line that is exactly one image reference: optional indent,
+ * `![description](target)` or `![description](target "title")`, nothing
+ * else. The parts are found as CommonMark finds them — a description with
+ * brackets that pair up or are escaped, a target in angle brackets or
+ * without spaces, a title in quotes or parentheses — and anything else,
+ * a reference that runs over lines included, is not read.
+ */
+function readImageLine(line: string): ImageLine | null {
+  const altStart = line.length - line.trimStart().length + 2;
+  if (!line.startsWith('![', altStart - 2)) {
+    return null;
+  }
+  const altEnd = closing(line, altStart, '[', ']', true);
+  if (altEnd < 0 || line[altEnd + 1] !== '(') {
+    return null;
+  }
+  const targetStart = afterSpaces(line, altEnd + 2);
+  const bracketed = line[targetStart] === '<';
+  const targetEnd = bracketed ? closing(line, targetStart + 1, '<', '>', false) + 1 : afterBareTarget(line, targetStart);
+  if (targetEnd <= 0) {
+    return null;
+  }
+
+  let at = afterSpaces(line, targetEnd);
+  const quote = line[at] ?? '';
+  if (at > targetEnd && (quote === '"' || quote === "'" || quote === '(')) {
+    const titleEnd = closing(line, at + 1, quote, quote === '(' ? ')' : quote, false);
+    if (titleEnd < 0) {
+      return null;
+    }
+    at = afterSpaces(line, titleEnd + 1);
+  }
+  if (line[at] !== ')' || line.slice(at + 1).trim() !== '') {
+    return null;
+  }
+  return {
+    alt: line.slice(altStart, altEnd),
+    altStart,
+    target: bracketed ? line.slice(targetStart + 1, targetEnd - 1) : line.slice(targetStart, targetEnd),
+    targetStart,
+    targetEnd,
+  };
+}
 
 /** The reference target for `name` under `directory`, POSIX separators. */
 function targetPath(directory: string, name: string): string {
@@ -53,13 +175,23 @@ function targetPath(directory: string, name: string): string {
   return trimmed === '' || trimmed === '.' ? `${name}.svg` : `${trimmed}/${name}.svg`;
 }
 
-/** The managed line for `name`: marked, and bracketed when the path needs it. */
-function managedLine(directory: string, name: string): string {
-  const target = `${targetPath(directory, name)}${EXPORT_FRAGMENT}`;
+/** The marked target for `name` under `directory`. */
+function managedTarget(directory: string, name: string): string {
+  return `${targetPath(directory, name)}${EXPORT_FRAGMENT}`;
+}
+
+/** A target as a reference holds it: in angle brackets when the path needs them. */
+function written(target: string): string {
   // CommonMark cannot parse a bare destination containing spaces or
   // parentheses; the angle-bracket form carries them.
-  const wrapped = /[ ()]/.test(target) ? `<${target}>` : target;
-  return `![${name}](${wrapped})`;
+  return /[ ()]/.test(target) ? `<${target}>` : target;
+}
+
+/** The name a marked target was written for: its file, without the extension. */
+function nameIn(target: string): string {
+  const file = target.slice(target.lastIndexOf('/') + 1, -EXPORT_FRAGMENT.length);
+  const dot = file.lastIndexOf('.');
+  return dot < 0 ? file : file.slice(0, dot);
 }
 
 /**
@@ -80,15 +212,6 @@ function insideContainer(container: string): (line: string) => string | null {
     }
     return rest;
   };
-}
-
-/** The image target of a full-line reference, or null. */
-function imageTarget(line: string): string | null {
-  const match = IMAGE_LINE.exec(line);
-  if (match === null) {
-    return null;
-  }
-  return match[2] ?? match[3] ?? null;
 }
 
 /**
@@ -129,11 +252,54 @@ export function managedReferenceOf(lines: readonly string[], block: PlantUmlBloc
     return null;
   }
   const { slot, occupant } = slotOf(lines, block);
-  const match = occupant === null ? null : IMAGE_LINE.exec(occupant);
-  const target = match?.[2] ?? match?.[3] ?? null;
-  return match === null || target === null || !target.endsWith(EXPORT_FRAGMENT)
+  const image = occupant === null ? null : readImageLine(occupant);
+  return image === null || !image.target.endsWith(EXPORT_FRAGMENT)
     ? null
-    : { line: slot, alt: match[1] ?? '', target };
+    : { line: slot, alt: image.alt, target: image.target };
+}
+
+/**
+ * Whether the slot of `block` holds a marked reference that
+ * {@link readImageLine} does not read: a paragraph that starts as an image
+ * and carries the marker, but runs over lines, goes on after the image or
+ * is cut short. Such a line is neither rewritten, which would be a guess,
+ * nor given a reference above it, which would show the diagram twice.
+ */
+function unreadIn(lines: readonly string[], block: PlantUmlBlock, slot: number, occupant: string | null): boolean {
+  if (occupant === null || !/^\s*!\[/.test(occupant) || readImageLine(occupant) !== null) {
+    return false;
+  }
+  const inside = insideContainer(block.container);
+  for (let at = slot; at < lines.length; at++) {
+    const body = inside(lines[at] ?? '');
+    if (body === null || body.trim() === '') {
+      break;
+    }
+    if (body.includes(EXPORT_FRAGMENT)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The lines, counting from 0, of the marked references after the blocks
+ * named in `exportedNames` that {@link planReferenceEdits} left as they
+ * are because it could not read them.
+ */
+export function unreadReferences(text: string, exportedNames: ReadonlySet<string>): number[] {
+  const lines = splitLines(text);
+  const unread: number[] = [];
+  for (const block of findPlantUmlBlocks(text)) {
+    if (block.name === null || !exportedNames.has(block.name) || !block.closed) {
+      continue;
+    }
+    const { slot, occupant } = slotOf(lines, block);
+    if (unreadIn(lines, block, slot, occupant)) {
+      unread.push(slot);
+    }
+  }
+  return unread;
 }
 
 /**
@@ -143,7 +309,8 @@ export function managedReferenceOf(lines: readonly string[], block: PlantUmlBloc
  * Only blocks whose name is in `exportedNames` get a reference — a block
  * that failed to export must not gain a link to a file that is stale or
  * absent. Running the plan on its own output yields no edits, which is
- * the property the command's contract rests on.
+ * the property the command's contract rests on. A marked reference it
+ * cannot read gets no edit either; {@link unreadReferences} names those.
  */
 export function planReferenceEdits(
   text: string,
@@ -159,30 +326,48 @@ export function planReferenceEdits(
     if (block.name === null || !exportedNames.has(block.name) || !block.closed) {
       continue;
     }
-    const wanted = managedLine(directory, block.name);
+    const wanted = managedTarget(directory, block.name);
     const { container } = block;
     const inside = insideContainer(container);
 
     // The block's slot: the first non-blank line after the closing fence,
     // within the block's container.
     const { slot, occupant } = slotOf(lines, block);
-    const target = occupant === null ? null : imageTarget(occupant);
+    const image = occupant === null ? null : readImageLine(occupant);
 
-    if (target !== null && target.endsWith(EXPORT_FRAGMENT)) {
-      // Ours. Rewrite only if the name or directory moved under it, keeping
-      // whatever the line starts with.
-      const line = lines[slot] ?? '';
-      const kept = `${line.slice(0, line.indexOf('!['))}${wanted}`;
-      if (line !== kept) {
-        edits.push({ kind: 'replace-line', line: slot, text: kept });
+    if (image !== null && image.target.endsWith(EXPORT_FRAGMENT)) {
+      // Ours. Lead it to the file only if the name or directory moved under
+      // it, keeping the rest of the line. The description moves with the
+      // name while it is the name the export wrote, the file's; one written
+      // in its place is the author's.
+      if (image.target !== wanted) {
+        const line = lines[slot] ?? '';
+        const shift = line.length - (occupant ?? line).length;
+        const alt = image.alt === nameIn(image.target) ? block.name : image.alt;
+        const afterAlt = shift + image.altStart + image.alt.length;
+        edits.push({
+          kind: 'replace-line',
+          line: slot,
+          text: [
+            line.slice(0, shift + image.altStart),
+            alt,
+            line.slice(afterAlt, shift + image.targetStart),
+            written(wanted),
+            line.slice(shift + image.targetEnd),
+          ].join(''),
+        });
       }
       continue;
     }
 
-    if (target !== null && target === targetPath(directory, block.name)) {
+    if (image !== null && image.target === targetPath(directory, block.name)) {
       // A hand-written reference to the very file this block exports to.
       // It renders the same image; adding a managed line above it would
       // show the diagram twice everywhere but the preview.
+      continue;
+    }
+
+    if (unreadIn(lines, block, slot, occupant)) {
       continue;
     }
 
@@ -203,7 +388,7 @@ export function planReferenceEdits(
     edits.push({
       kind: 'insert-after',
       line: block.closeLine,
-      text: `\n${blank}\n${container}${wanted}${separator}`,
+      text: `\n${blank}\n${container}![${block.name}](${written(wanted)})${separator}`,
     });
   }
 
