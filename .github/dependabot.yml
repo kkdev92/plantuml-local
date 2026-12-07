@@ -37,6 +37,14 @@ updates:
       # it was to 1.144.
       - dependency-name: "@types/vscode"
 
+      # @kkdev92/vscode-ext-kit moves by hand too. It is bundled into the VSIX,
+      # and the build stops when THIRD_PARTY_NOTICES.md does not list the version
+      # that ships (scripts/notices.mjs), so a bump on its own fails CI. Take a
+      # kit release in a change that also updates the notices and the changelog.
+      # From 7.3.0 the kit needs VS Code 1.146, so those releases come with
+      # raising engines.vscode and @types/vscode to ^1.146.0.
+      - dependency-name: "@kkdev92/vscode-ext-kit"
+
       # @types/node: these types decide what Node API the code may compile
       # against, so they must not exceed the Node of the oldest VS Code this
       # extension accepts. `engines.vscode: ^1.144.0` makes that VS Code 1.144,
