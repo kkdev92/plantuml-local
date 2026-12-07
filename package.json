@@ -160,6 +160,11 @@
         "category": "PlantUML Local"
       },
       {
+        "command": "plantumlLocal.copyPng",
+        "title": "%command.copyPng.title%",
+        "category": "PlantUML Local"
+      },
+      {
         "command": "plantumlLocal.exportAllSvg",
         "title": "%command.exportAllSvg.title%",
         "category": "PlantUML Local"
@@ -305,14 +310,19 @@
           "group": "2_plantuml@3"
         },
         {
+          "command": "plantumlLocal.copyPng",
+          "when": "editorLangId =~ /^(markdown|plantuml)$/ && plantumlLocal.cursorInDiagram",
+          "group": "2_plantuml@4"
+        },
+        {
           "command": "plantumlLocal.exportAllSvg",
           "when": "editorLangId =~ /^(markdown|plantuml)$/ && plantumlLocal.hasDiagrams",
-          "group": "2_plantuml@4"
+          "group": "2_plantuml@5"
         },
         {
           "command": "plantumlLocal.exportAllAndUpdateRefs",
           "when": "editorLangId == markdown && plantumlLocal.hasDiagrams",
-          "group": "2_plantuml@5"
+          "group": "2_plantuml@6"
         }
       ],
       "explorer/context": [

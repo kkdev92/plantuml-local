@@ -65,6 +65,8 @@ const REQUIRED = [
   'extension/media/viewer/zoom.js',
   'extension/media/viewer/viewer.css',
   'extension/media/png/png.js',
+  'extension/media/png/copy.js',
+  'extension/media/png/copy.css',
   'extension/l10n/bundle.l10n.ja.json',
   'extension/images/icon.png',
 ];

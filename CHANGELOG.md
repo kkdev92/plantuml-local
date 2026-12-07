@@ -63,6 +63,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behind renders asked for before it, and how much its own turn took, which
   holds starting the renderer for the first one and reading the files a
   diagram includes. The line holds numbers only, nothing of the diagram.
+- **A diagram of a Markdown or PlantUML file can be copied as a PNG.** *Copy
+  Diagram as PNG*, in the command palette and the editor's right-click menu,
+  shows the diagram under the cursor as *Export Diagram as PNG* would draw
+  it, in a panel beside the editor whose *Copy* button puts it on the
+  clipboard as an image: Enter there copies, and the panel closes once the
+  image is on the clipboard. No file is written, also when the clipboard
+  does not take the image. After the diagram is edited the button is
+  disabled until the command is run again.
 
 ### Changed
 
