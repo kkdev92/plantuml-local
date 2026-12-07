@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { NAMED_COLORS, findColors } from '../../src/core/colors';
 import { EMOJI_UNAVAILABLE } from '../../src/core/constants';
-import { englishMessages } from '../../src/core/messages';
+import { englishMessages, errorMessage } from '../../src/core/messages';
 import type { RenderResponseMessage } from '../../src/core/types';
 import { SUPPORTED_DIAGRAMS } from '../../src/grammar/plantuml';
 import { newNameRefusal, renameAt, type NamePlace, type RenameTarget } from '../../src/language/alias-rename';
@@ -425,6 +425,32 @@ describe('render worker (dist)', () => {
       // The emoji images are not bundled; the preview and the export turn
       // this error into a message of their own.
       await expect(render('@startuml\nAlice -> Bob : <:smile:> hi\n@enduml')).rejects.toThrow(EMOJI_UNAVAILABLE);
+    });
+  });
+
+  describe('a call that matches no definition (re-check on every engine update)', () => {
+    const SEND = ['!procedure $send($from, $to, $text)', '$from -> $to : $text', '!endprocedure'];
+    const failureOf = async (...lines: string[]): Promise<{ message: string; line: number | null } | null> => {
+      const failure = recognizeEngineError(await render(['@startuml', ...SEND, ...lines, '@enduml'].join('\n')));
+      return failure === null ? null : { message: failure.message, line: failure.line };
+    };
+
+    it('is told of the name, on the line of the call, in words the extension explains', async () => {
+      // Too few arguments, too many, and one by a name the procedure does not have.
+      for (const call of ['$send("A", "B")', '$send("A", "B", "hi", "more")', '$send("A", "B", $colour="red")']) {
+        const failure = await failureOf('Alice -> Bob', call);
+        expect(failure, call).toEqual({ message: 'Function not found $send', line: 6 });
+        expect(errorMessage(failure?.message ?? '', englishMessages), call).toBe(
+          'The call to $send does not match its definition. Check the number of arguments, and the names of any passed by name.'
+        );
+      }
+      // The call that matches is drawn.
+      expect(await failureOf('$send("A", "B", "hi")')).toBeNull();
+    });
+
+    it('is not what the engine says of a name it does not know', async () => {
+      // A line it cannot read, not a call: the words for that stay.
+      expect((await failureOf('$nothing("A")'))?.message).toMatch(/^Syntax Error\?/);
     });
   });
 

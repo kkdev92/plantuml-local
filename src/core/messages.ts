@@ -140,6 +140,14 @@ function translateDetail(detail: string, l10n: MessageLocalizer): string {
       : l10n.t('The bundled version of PlantUML does not support {0}.', unsupported[1]);
   }
 
+  // The engine says this of a name it has a definition for, called with a
+  // number of arguments, or an argument by name, that no definition of the
+  // name takes. A name it has none for is a line it cannot read.
+  const call = /^Function not found (\S+)$/.exec(detail);
+  if (call !== null) {
+    return l10n.t('The call to {0} does not match its definition. Check the number of arguments, and the names of any passed by name.', call[1] ?? '');
+  }
+
   const deprecated = /^This syntax is deprecated, you must add (.+) at the end of the line, after the ';'$/.exec(detail);
   if (deprecated !== null) {
     return l10n.t('This syntax is deprecated. Add {0} after the semicolon at the end of the line.', deprecated[1] ?? '');
