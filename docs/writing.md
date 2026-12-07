@@ -44,6 +44,18 @@ and the other participants of a sequence diagram, `class`, `interface`,
 shows beside it, and what a `{ … }` body declares sits under it. A name that
 only appears in a relation, or that a procedure creates, is not listed.
 
+The procedures, the functions and the `!define` and `!definelong` macros a
+file defines are listed too, each by its name with its parameters beside it
+as written, under the diagram that defines it. A file of definitions with no
+diagram — one that other files include — lists them at the top, so *Go to
+Symbol in Editor* finds a procedure in a long library. Picking one goes to
+its name. The list is what the text says, in its order, with nothing run:
+every definition of a name is listed, one under `!if`, `!while` or
+`!foreach` is marked *conditional*, and one whose body has no end line is
+marked *unclosed*. A variable is not listed, nor is what an include brings
+in, a definition in a comment or between two diagrams, or anything in a file
+larger than 2 MiB or longer than 50,000 lines.
+
 ## Completion
 
 In a diagram — a ` ```plantuml ` block or a `.puml` file — suggestions open on:

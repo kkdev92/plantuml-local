@@ -4,6 +4,7 @@ import { includedLines, sectionLines } from '../includes/included-lines';
 import { goesOnFrom, type Reading } from './calls';
 import {
   declarationsOf,
+  hasBody,
   type Declaration,
   type Definition,
   type DefinitionKind,
@@ -186,15 +187,6 @@ export function pastAnalysisLimits(text: string, limits: AnalysisLimits = ANALYS
 }
 
 const CALLABLE: ReadonlySet<MacroKind> = new Set<MacroKind>(['procedure', 'function', 'define', 'definelong']);
-
-/** A procedure, `!definelong` or function written over several lines, which the engine takes at its `!end…` line. */
-function hasBody(definition: Definition): boolean {
-  return (
-    definition.kind === 'procedure' ||
-    definition.kind === 'definelong' ||
-    (definition.kind === 'function' && definition.value === undefined)
-  );
-}
 
 /** The path of an include as written, with its `!` and what follows. */
 function writtenOf(inclusion: Inclusion): string {

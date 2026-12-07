@@ -25,6 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   creates, and a word that is only text — in a label, a note, a comment or a
   title — get no hover; a name the preprocessor defines shows its
   definition, as before.
+- **The Outline of a `.puml` file lists the procedures, functions and macros
+  it defines.** They appear in the Outline view, the breadcrumbs and *Go to
+  Symbol in Editor* (`Ctrl+Shift+O`), each by its name with its parameters
+  beside it, under the diagram that defines it. A file of definitions with
+  no diagram, which until now had an empty outline, lists them at the top.
+  A definition under `!if`, `!while` or `!foreach` is marked *conditional*,
+  and one whose body has no end line *unclosed*; variables and what an
+  include brings in are not listed. *Go to Symbol in Workspace* already
+  found these definitions.
 
 ### Changed
 
