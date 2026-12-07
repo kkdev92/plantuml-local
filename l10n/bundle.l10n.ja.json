@@ -252,6 +252,7 @@
   "Graphviz crashed while laying out a diagram. Restarting the render worker.": "図のレイアウト中に Graphviz がクラッシュしたため、描画用ワーカーを再起動します。",
   "The render worker stopped while drawing a diagram. Restarting the render worker.": "図の描画中に描画用ワーカーが終了したため、描画用ワーカーを再起動します。",
   "Starting the render worker.": "描画用ワーカーを起動します。",
+  "Render {0} was answered after {1} ms: {2} ms waiting behind other renders, {3} ms on its turn.": "描画 {0} は {1} ミリ秒で応答しました（ほかの描画の後ろで待った時間 {2} ミリ秒、順番が来てからの時間 {3} ミリ秒）。",
   "Render worker stopped (exit code: {0}).": "描画用ワーカーが終了しました（終了コード: {0}）。",
   "PlantUML Definitions": "PlantUML の定義",
   "Definitions: not read": "定義: 読み込んでいません",

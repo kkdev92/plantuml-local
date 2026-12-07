@@ -117,6 +117,76 @@ describe('RendererClient', () => {
     await timedOut;
   });
 
+  describe('the time a render took', () => {
+    /** The lines of the log that tell how long a render took, in the order they were written. */
+    const timings = (): string[] =>
+      log.debug.mock.calls.map(([message]) => String(message)).filter((message) => /answered|応答/.test(message));
+
+    it('is logged for each render answered: in all, behind the others, and on its own turn', async () => {
+      // The clock the durations are read from moves only when the test moves it.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      log.debug.mockClear();
+      client = new RendererClient(stepWorkerPath, log, { timeoutMs: 10_000 });
+
+      const first = client.render('first', false);
+      const second = client.render('second', false);
+      await vi.advanceTimersByTimeAsync(200);
+      await client.render('NEXT', false);
+      await first;
+      await vi.advanceTimersByTimeAsync(300);
+      await client.render('NEXT', false);
+      await second;
+
+      // The first was drawn from the start. The second waited the 200 ms the
+      // first took, and its own turn took 300 ms. The two that had the
+      // fixture let them through were answered at once.
+      expect(timings()).toEqual([
+        'Render 1 was answered after 200 ms: 0 ms waiting behind other renders, 200 ms on its turn.',
+        'Render 3 was answered after 0 ms: 0 ms waiting behind other renders, 0 ms on its turn.',
+        'Render 2 was answered after 500 ms: 200 ms waiting behind other renders, 300 ms on its turn.',
+        'Render 4 was answered after 0 ms: 0 ms waiting behind other renders, 0 ms on its turn.',
+      ]);
+      // Nothing of what was drawn is in the log.
+      expect(log.debug.mock.calls.flat().join('\n')).not.toMatch(/first|second/);
+    });
+
+    it('is logged in Japanese', async () => {
+      const japanese = JSON.parse(readFileSync(join(__dirname, '../../l10n/bundle.l10n.ja.json'), 'utf8')) as Record<string, string>;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      log.debug.mockClear();
+      client = new RendererClient(stepWorkerPath, log, {
+        timeoutMs: 10_000,
+        l10n: {
+          t: (message, ...args) => (japanese[message] ?? message).replace(/\{(\d+)\}/g,
+            (placeholder, index: string) => args[Number(index)] ?? placeholder),
+        },
+      });
+
+      const first = client.render('first', false);
+      await vi.advanceTimersByTimeAsync(120);
+      await client.render('NEXT', false);
+      await first;
+
+      expect(timings()[0]).toBe('描画 1 は 120 ミリ秒で応答しました（ほかの描画の後ろで待った時間 0 ミリ秒、順番が来てからの時間 120 ミリ秒）。');
+    });
+
+    it('counts the turn of a render sent to a new worker from when that worker got it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      log.debug.mockClear();
+      client = new RendererClient(wedgeWorkerPath, log, { timeoutMs: 250 });
+
+      const hung = expect(client.render('@startuml\nHANG\n@enduml', false)).rejects.toThrow('Rendering timed out');
+      const queued = client.render('@startuml\nA -> B\n@enduml', false);
+      await vi.advanceTimersByTimeAsync(250);
+      await hung;
+      await queued;
+
+      // The render that hung has the warning of its timeout and no such
+      // line. The one behind it waited the 250 ms of the limit.
+      expect(timings()).toEqual(['Render 2 was answered after 250 ms: 250 ms waiting behind other renders, 0 ms on its turn.']);
+    });
+  });
+
   it('renders through the real worker within the default timeout', async () => {
     expect(existsSync(realWorkerPath), 'dist/worker.js missing — run `npm run bundle` first').toBe(
       true

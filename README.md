@@ -146,7 +146,10 @@ component diagrams.
 The first render after startup is the slow one — around half a second on a
 typical development machine while the WebAssembly engine initialises. Later
 renders are considerably faster, though timings depend on the machine and on
-how complex the diagram is.
+how complex the diagram is. With the log at Debug (see
+[Troubleshooting](#troubleshooting)), the *PlantUML Local* output channel has
+a line for each render answered: how long it took in all, how much of that it
+waited behind renders asked for before it, and how much its own turn took.
 
 If a diagram looks stale, run `PlantUML Local: Clear Render Cache and Re-render`
 from the Command Palette.
