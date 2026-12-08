@@ -177,6 +177,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the element of the same name, and Find All References listed the word
   among the places that name the element. Such a word now names no element.
   A variable or a macro written on such a line is followed as before.
+- **A C4 or Azure diagram whose theme sets no colour is drawn in the light
+  palette.** The colours of these libraries are made for a white page, so
+  their diagrams are drawn in the light palette in a dark editor. One that
+  also picked a theme was drawn in the dark palette whenever the theme's own
+  text could be read there, and a theme that sets words and no colour — a
+  copy of a C4 language theme read with `!theme … from`, say — left the title
+  of the legend black on the dark backdrop. Such a diagram is now drawn in
+  the light palette unless its theme is made for a dark page.
 
 ## [1.0.2] - 2026-12-05
 

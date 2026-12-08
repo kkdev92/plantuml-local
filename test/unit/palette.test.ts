@@ -200,6 +200,40 @@ describe('ThemePalettes', () => {
     expect(render).toHaveBeenCalled();
   });
 
+  it('draws a diagram with a bundled library in the light palette unless its theme is made for a dark page', async () => {
+    // What the engine draws of a probe: an error for a theme of a folder, which the probe is not
+    // given; white for a theme made for a dark page; and the palette's own text for a theme that
+    // sets no colour.
+    const render = vi.fn((source: string, dark: boolean): Promise<string> => {
+      if (/!theme \S+ from themes/.test(source)) {
+        return Promise.resolve('<svg><text fill="#33FF02">Cannot load theme words in themes</text></svg>');
+      }
+      if (source.includes('!theme for-dark-page')) {
+        return Promise.resolve(probeSvg('#FFFFFF'));
+      }
+      return Promise.resolve(probeSvg(dark ? '#FFFFFF' : '#000000'));
+    });
+    const palettes = new ThemePalettes(render);
+    const library = '!include <C4/C4_Context>';
+
+    // A theme that leaves the text to the palette reads in both: the library's colours decide.
+    expect(await palettes.resolve(diagram('!theme words-only', library), true)).toBe(false);
+    expect(await palettes.resolve(diagram('!theme words-only', library), false)).toBe(false);
+    expect(await palettes.resolve(diagram('!theme words-only', '!include <azure/AzureCommon>'), true)).toBe(false);
+    // One read from a folder: before a drawing tells its lines, and after.
+    const folder = diagram('!theme words from themes', library);
+    expect(await palettes.resolve(folder, true)).toBe(false);
+    expect(await palettes.resolve(folder, true, { themes: ['!$LEGEND_TITLE_TEXT ?= "Words"'], whitePageLibrary: false })).toBe(false);
+    // The library an included file brings counts the same.
+    expect(
+      await palettes.resolve(diagram('!theme words-only', '!include parts.puml'), true, { themes: [], whitePageLibrary: true })
+    ).toBe(false);
+    // A theme made for a dark page still turns it; and without the library, the palette asked for stays.
+    expect(await palettes.resolve(diagram('!theme for-dark-page', library), true)).toBe(true);
+    expect(await palettes.resolve(diagram('!theme words-only'), true)).toBe(true);
+    expect(await palettes.resolve(diagram('!theme words from themes'), true)).toBe(true);
+  });
+
   it('draws a theme made for a dark page in the dark palette', async () => {
     const palettes = new ThemePalettes(engine());
 

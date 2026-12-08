@@ -274,6 +274,76 @@ describe('the palette of a diagram whose included file picks a theme or a librar
   });
 });
 
+describe('a library made for a white page, with a theme read from a folder', () => {
+  let client: RendererClient;
+  let temp: string;
+  let access: IncludeAccess;
+
+  beforeAll(async () => {
+    client = new RendererClient(workerPath, log);
+    temp = await realpath(await mkdtemp(join(tmpdir(), 'plantuml-local-include-library-theme-')));
+    const root = join(temp, 'ws');
+    await mkdir(join(root, 'themes'), { recursive: true });
+    // A theme that sets words and no colour, as the language themes of the library do.
+    await writeFile(join(root, 'themes', 'puml-theme-words.puml'), '!$LEGEND_TITLE_TEXT ?= "Words"\n');
+    access = { available: true, scope: { root, documentFolder: root, searchFolders: [] } };
+  });
+
+  afterAll(async () => {
+    client.dispose();
+    await rm(temp, { recursive: true, force: true });
+  });
+
+  /** Draws the lines as the extension does, the dark palette asked for: the palettes drawn in, the one taken, and the drawing. */
+  const drawn = async (...lines: string[]): Promise<{ asked: boolean[]; palette: boolean; svg: string; themes: readonly string[] }> => {
+    const palettes = new ThemePalettes((source, dark) => client.render(source, dark));
+    const source = ['@startuml', ...lines, '@enduml'].join('\n');
+    const asked: boolean[] = [];
+    let themes: readonly string[] = [];
+    const { palette, result } = await drawReadable(
+      source,
+      true,
+      (themed, dark, included) => palettes.resolve(themed, dark, included),
+      async (dark) => {
+        asked.push(dark);
+        const session = new IncludeSession(access, () => undefined);
+        const svg = await client.render(source, dark, session.load);
+        themes = [...session.themes];
+        return {
+          svg,
+          failedIncludes: new Map(),
+          dependencies: [],
+          includedStyle: { themes: session.themes, whitePageLibrary: session.whitePageLibrary },
+        };
+      }
+    );
+    return { asked, palette, svg: result.svg, themes };
+  };
+  const C4 = ['!include <C4/C4_Context>', 'Person(customer, "Customer")', 'System(shop, "Shop")', 'Rel(customer, shop, "Orders")', 'SHOW_LEGEND()'];
+
+  it('is drawn once, in the light palette, when the theme sets words and no colour', async () => {
+    const themed = await drawn('!theme words from themes', ...C4);
+    expect(recognizeEngineError(themed.svg)).toBeNull();
+    // The theme was read, and its word is the legend's title.
+    expect(themed.themes).toEqual(['!$LEGEND_TITLE_TEXT ?= "Words"']);
+    expect(labels(themed.svg).map((label) => label.trim())).toContain('Words');
+    // The library decides before the theme's lines are known, and they do not turn it.
+    expect(themed.asked).toEqual([false]);
+    expect(themed.palette).toBe(false);
+    // As the library alone does.
+    const alone = await drawn(...C4);
+    expect(alone.asked).toEqual([false]);
+    expect(alone.palette).toBe(false);
+  });
+
+  it('leaves a diagram without the library, with the same theme, in the palette asked for', async () => {
+    const other = await drawn('!theme words from themes', 'Alice -> Bob : hello');
+    expect(recognizeEngineError(other.svg)).toBeNull();
+    expect(other.themes).toEqual(['!$LEGEND_TITLE_TEXT ?= "Words"']);
+    expect(other.palette).toBe(true);
+  });
+});
+
 describe('the path an include line asks for', () => {
   let client: RendererClient;
 

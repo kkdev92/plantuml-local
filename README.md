@@ -297,9 +297,10 @@ themes paint no background of their own, leaving the diagram on the backdrop
 of the palette. When the theme's text would be hard to read on that backdrop,
 the diagram is drawn in the other palette instead — a theme made for a white
 page, such as `plain` or `cerulean`, gets the light palette in a dark editor.
-So does a diagram with the Azure icons or the C4 library and no theme, whose
-colours are made for a white page whatever the palette — Azure's boxes are
-white, C4 writes the names of boundaries and relations in grey — and one whose
+So does a diagram with the Azure icons or the C4 library, whose colours are
+made for a white page whatever the palette — Azure's boxes are white, C4
+writes the names of boundaries and relations in grey — unless it picks a
+theme made for a dark page; and so does one whose
 own colours — set with `skinparam`, a style, or on an element as in
 `class Foo #pink` — leave its text hard to read in the dark palette: a diagram
 drawn in the dark palette is looked at once drawn, and drawn in the light one
