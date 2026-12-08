@@ -51,7 +51,7 @@ Before reporting a problem or working on this project, read the [project guide](
 - **Writing Help**: Completion for start lines, directives, themes, icons and the names a diagram and the files it includes define, with parameter hints, snippets, nineteen diagram templates and quick fixes
 - **Go to Definition**: `F12`, Ctrl+Click and Peek lead from a call, a variable or a participant to where the diagram, a file it includes or a bundled library defines or declares it
 - **Find All References**: `Shift+Alt+F12`, `Shift+F12` and Peek list each use of a procedure, function, variable or participant, in the diagram and the files it includes
-- **Go to Symbol in Workspace**: `Ctrl+T` finds the named diagrams, the declared elements and the procedures, functions and macros of the Markdown and PlantUML files in the workspace folders, in a trusted workspace
+- **Go to Symbol in Workspace**: `Ctrl+T` finds the named diagrams, the declared elements — by their alias or by the name the diagram shows — and the procedures, functions and macros of the Markdown and PlantUML files in the workspace folders, in a trusted workspace
 - **Rename Symbol**: `F2` on the alias of a sequence diagram's participant, in a Markdown block, renames it where it is declared and on each line that names it
 - **Hovers**: Directives, diagram kinds, bundled themes, OpenIconic icons, the style properties and `skinparam` names the completion offers, calls, variables, the names of declared elements and the paths of includes show what they are, in English or Japanese, with nothing fetched
 - **Actions Above Each Diagram**: *Preview*, *Export SVG* and *Export PNG* sit above the first line of each diagram, in `.puml` files and Markdown alike, and act on that diagram

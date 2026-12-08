@@ -115,6 +115,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the copies take the source as it is, and say the error.
   `plantumlLocal.preview.keepDiagramOnError`, on by default and settable per
   folder, turns this off.
+- **Go to Symbol in Workspace finds an element by the name its diagram
+  shows.** An element declared with an alias, as in
+  `participant "Order service" as ORD`, was found by the alias alone. It is
+  now listed as `ORD — Order service`, and a query for either name finds it,
+  so a declaration can be reached from the name seen in the drawing without
+  knowing its alias. The name is searched as its line writes it. Picking the
+  row goes to the alias as before, found again by the alias when the file has
+  changed since.
 
 ### Fixed
 

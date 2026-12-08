@@ -17,7 +17,8 @@
  *
  * A file lists the names of its diagrams (the `id=` of a start line, the
  * name of a Markdown block), what its lines declare with a keyword
- * (src/language/symbols.ts) and the procedures, functions and macros it
+ * (src/language/symbols.ts), each alias with the name its diagram shows
+ * for it ({@link listedName}), and the procedures, functions and macros it
  * defines (src/language/declarations.ts), in the diagrams the engine reads
  * (findFileDiagrams). Nothing is run: what lies under `!if`, `!while` or
  * `!foreach` is listed as conditional, and what lies in a diagram, a block
@@ -311,6 +312,11 @@ export async function walkRoots(
 export interface FileSymbol {
   name: string;
   /**
+   * The name the diagram shows for an element, as the line writes it, when
+   * `name` is an alias that stands for it; else ''.
+   */
+  shown: string;
+  /**
    * `diagram`; the keyword of an element in lower case (`participant`,
    * `class`, `abstract` for `abstract class`); or the kind of a definition:
    * `procedure`, `function`, `define`, `definelong`, or `constant` for
@@ -378,6 +384,7 @@ function textSymbols(source: string, named: string): FileSymbol[] {
     if (id !== '') {
       symbols.push({
         name: id,
+        shown: '',
         kind: 'diagram',
         label: `${start?.[1] ?? '@'}start${start?.[2] ?? 'uml'}`,
         line: diagram.openLine,
@@ -399,6 +406,7 @@ function textSymbols(source: string, named: string): FileSymbol[] {
       if (element.start >= from && element.start < to && element.at !== undefined) {
         symbols.push({
           name: element.name,
+          shown: element.detail,
           kind: element.keyword,
           label: element.keyword,
           line: element.start,
@@ -420,6 +428,7 @@ function textSymbols(source: string, named: string): FileSymbol[] {
       }
       symbols.push({
         name: definition.name,
+        shown: '',
         kind: definition.kind,
         label,
         line: definition.line,
@@ -462,6 +471,7 @@ export function fileSymbols(text: string, markdown: boolean): FileSymbol[] {
       const fence = /(`{3,}|~{3,})\s*(plantuml|puml)/.exec(opening);
       symbols.push({
         name: block.name,
+        shown: '',
         kind: 'diagram',
         label: fence === null ? '```plantuml' : `${fence[1] ?? ''}${fence[2] ?? ''}`,
         line: block.openLine,
@@ -485,6 +495,17 @@ export function fileSymbols(text: string, markdown: boolean): FileSymbol[] {
     }
   }
   return symbols;
+}
+
+/**
+ * The name the search lists `symbol` by: its name, followed by the name its
+ * diagram shows when it is an alias for that, as in `ORD — Order service`.
+ * VS Code keeps a symbol only when its query matches the name it is listed
+ * by, so a name to be found by is a part of that name; the declaration is
+ * found again by `symbol.name` alone.
+ */
+export function listedName(symbol: FileSymbol): string {
+  return symbol.shown === '' ? symbol.name : `${symbol.name} — ${symbol.shown}`;
 }
 
 /**

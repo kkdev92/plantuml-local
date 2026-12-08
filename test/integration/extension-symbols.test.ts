@@ -405,6 +405,75 @@ describe('Go to Symbol in Workspace (dist)', () => {
     expect(await search('Unsaved')).toEqual([]);
   });
 
+  it('finds an element by the name its diagram shows, lists it once by both names, and goes to its alias', async () => {
+    await search('OrdSvc');
+    const events = watcher();
+    const SHOP = [
+      '@startuml(id=shop)',
+      'participant "注文サービス" as ZQA',
+      'participant Desk as "Desk of payments"',
+      'ZQA -> Desk : invoice',
+      '@enduml',
+    ];
+    const warned = warnings().length;
+    try {
+      await write('shown.puml', SHOP);
+      await write('docs/shown.puml', ['participant "注文サービス" as ZQB']);
+      events.fire('create', uriOf('shown.puml'));
+      events.fire('create', uriOf('docs/shown.puml'));
+
+      // By the name shown, or a part of it: each declaration once, told apart by its alias and its place.
+      expect(rows(await search('注文'))).toEqual([
+        'ZQB — 注文サービス | participant · line 1 | docs/shown.puml',
+        'ZQA — 注文サービス | shop · participant · line 2 | shown.puml',
+      ]);
+      expect(rows(await search('サービス'))).toEqual([
+        'ZQB — 注文サービス | participant · line 1 | docs/shown.puml',
+        'ZQA — 注文サービス | shop · participant · line 2 | shown.puml',
+      ]);
+      // By the alias, as before, and by what both names match: still once.
+      const byAlias = only(await search('ZQA'));
+      expect(rows([byAlias])).toEqual(['ZQA — 注文サービス | shop · participant · line 2 | shown.puml']);
+      expect(rows(await search('Desk'))).toEqual(['Desk — Desk of payments | shop · participant · line 3 | shown.puml']);
+      // The first word of a name of several, which is what VS Code asks for.
+      expect(rows(await search('payments'))).toEqual(['Desk — Desk of payments | shop · participant · line 3 | shown.puml']);
+
+      // Picked: the alias, where it is then, under the name it was listed by.
+      const picked = await resolve(byAlias);
+      expect(picked.name).toBe('ZQA — 注文サービス');
+      expect(placeOf(picked)).toBe('1:24-1:27');
+      // The name shown changed since, and a line added above: the declaration of the alias still.
+      await write('shown.puml', [SHOP[0] ?? '', 'participant Added', 'participant "受注サービス" as ZQA', ...SHOP.slice(2)]);
+      expect(placeOf(await resolve(byAlias))).toBe('2:24-2:27');
+      // The alias gone: nothing to go to, and a warning by the name it was listed by.
+      await write('shown.puml', SHOP.filter((line) => !line.includes('as ZQA')));
+      await expect(resolve(byAlias)).rejects.toMatchObject({ name: 'Canceled' });
+      expect(await waitFor(() => warnings().length >= warned + 1, 5_000)).toBe(true);
+      expect(warnings().slice(warned)).toEqual([
+        'ZQA — 注文サービス in shown.puml has changed or is gone since the search. Search for it again.',
+      ]);
+
+      // An open document is searched by the name it shows now, and no longer by the one on disk.
+      await write('shown.puml', SHOP);
+      events.fire('change', uriOf('shown.puml'));
+      const editor = makeEditor(uriOf('shown.puml').toString(), SHOP.join('\n').replace('注文サービス', '受注サービス'), 0, {
+        languageId: 'plantuml',
+      });
+      vscodeStub._test.openDocument(editor.document);
+      try {
+        expect(rows(await search('受注'))).toEqual(['ZQA — 受注サービス | shop · participant · line 2 | shown.puml']);
+        expect(rows(await search('注文'))).toEqual(['ZQB — 注文サービス | participant · line 1 | docs/shown.puml']);
+      } finally {
+        vscodeStub._test.closeDocument(editor.document);
+      }
+    } finally {
+      await rm(join(ws, 'shown.puml'), { force: true });
+      await rm(join(ws, 'docs', 'shown.puml'), { force: true });
+      events.fire('delete', uriOf('shown.puml'));
+      events.fire('delete', uriOf('docs/shown.puml'));
+    }
+  });
+
   it('searches again when a file or a folder is created or deleted, and reads a file again when it changes', async () => {
     await search('OrdSvc');
     const events = watcher();

@@ -14,6 +14,7 @@ import { pastAnalysisLimits } from './macros';
 import {
   compileExclude,
   fileSymbols,
+  listedName,
   matchesQuery,
   walkRoots,
   type EntryKind,
@@ -36,6 +37,9 @@ import {
  * searched as it is in the editor. A file created, deleted or changed on
  * disk is seen through a watcher: the next query searches again, or reads
  * the changed file again. In Restricted Mode nothing is read or listed.
+ *
+ * An element declared with an alias is listed by the alias and the name
+ * its diagram shows (listedName), and a query for either finds it.
  *
  * A symbol is given without its place in the file: it is found again only
  * when it is picked, in the text as it is then. If the file has changed
@@ -518,7 +522,7 @@ export class WorkspaceSymbolSearch implements vscode.WorkspaceSymbolProvider<vsc
       const document = open.get(key);
       const parsed = document === undefined ? file.parsed : this.parsedOpen(key, document, file.markdown);
       for (const symbol of parsed?.symbols ?? []) {
-        if (matchesQuery(symbol.name, query)) {
+        if (matchesQuery(listedName(symbol), query)) {
           matched.push({ file, hash: parsed?.hash ?? '', symbol });
         }
       }
@@ -536,7 +540,7 @@ export class WorkspaceSymbolSearch implements vscode.WorkspaceSymbolProvider<vsc
       // No range: it is found again when picked (resolveWorkspaceSymbol).
       const location = new vscode.Location(file.uri, undefined as unknown as vscode.Range);
       const information = new vscode.SymbolInformation(
-        symbol.name,
+        listedName(symbol),
         this.kinds[symbol.kind] ?? vscode.SymbolKind.Object,
         this.containerOf(symbol),
         location
