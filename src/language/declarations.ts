@@ -120,6 +120,19 @@ export interface Inclusion extends Placed {
 
 export type Declaration = Definition | Undefinition | Inclusion;
 
+/**
+ * Whether a definition has a body of lines its `!end…` line closes: a
+ * procedure, a `!definelong`, or a function written over several lines.
+ * One left open has its own line as its {@link Definition.last}.
+ */
+export function hasBody(definition: Definition): boolean {
+  return (
+    definition.kind === 'procedure' ||
+    definition.kind === 'definelong' ||
+    (definition.kind === 'function' && definition.value === undefined)
+  );
+}
+
 const LETTER = /^\p{L}$/u;
 
 /** A letter, `_` or an emoji: what may start a name after its `$`. */

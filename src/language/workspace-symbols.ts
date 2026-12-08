@@ -32,7 +32,7 @@ import { splitLines } from '../core/lines';
 import { DATA, START } from '../core/shape';
 import { DECLARED_ID, findFileDiagrams, findPlantUmlBlocks } from '../document/blocks';
 import { MARKDOWN, PLANTUML, SKIPPED } from '../document/files';
-import { conditionalLines, declarationsOf, type Definition } from './declarations';
+import { conditionalLines, declarationsOf, hasBody, type Definition } from './declarations';
 import { declarations as declared, type Declaration as Declared } from './symbols';
 
 export type WorkspaceSymbolLimits = { readonly [K in keyof typeof WORKSPACE_SYMBOL_LIMITS]: number };
@@ -344,15 +344,6 @@ const DEFINITIONS: Readonly<Partial<Record<Definition['kind'], string>>> = {
   constant: '!define',
 };
 
-/** A procedure, `!definelong` or function written over several lines, which its `!end…` line closes. */
-function opensBody(definition: Definition): boolean {
-  return (
-    definition.kind === 'procedure' ||
-    definition.kind === 'definelong' ||
-    (definition.kind === 'function' && definition.value === undefined)
-  );
-}
-
 /** Columns of `name` in `line`, from `from`; the start of the line's text when it is not there. */
 function columnsOf(line: string, name: string, from: number): { start: number; end: number } {
   const at = line.indexOf(name, from);
@@ -436,7 +427,7 @@ function textSymbols(source: string, named: string): FileSymbol[] {
         end: definition.end,
         diagram: name,
         conditional: definition.conditional,
-        unclosed: unclosed || (opensBody(definition) && definition.last === definition.line),
+        unclosed: unclosed || (hasBody(definition) && definition.last === definition.line),
       });
     }
   }

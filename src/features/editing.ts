@@ -20,7 +20,8 @@ import { missingEndAt, namesDiagram, unnamedAt, withName } from '../language/cod
 import { diagramLenses, type DiagramAction, type DiagramTarget } from '../language/code-lens';
 import { listDiagrams } from '../language/diagram-list';
 import { foldingRanges } from '../language/folding';
-import { declarations, type Declaration } from '../language/symbols';
+import { pastAnalysisLimits } from '../language/macros';
+import { declarations, outlineOf, type Declaration } from '../language/symbols';
 import { WorkspaceSymbolSearch } from '../language/workspace-symbol-provider';
 import { AliasRename } from '../language/alias-rename-provider';
 import { PROBLEM_CODES } from '../diagnostics/problems';
@@ -201,8 +202,10 @@ export function registerEditing(module: ModuleBuilder): void {
 
   module.raw.register({
     id: 'plantuml.symbols',
-    bind: ({ registrations }): undefined => {
-      // The diagrams of a PlantUML file and what they declare, for the
+    inject: { l10n: Localization },
+    bind: ({ registrations }, { l10n }): undefined => {
+      // The diagrams of a PlantUML file, what they declare and the
+      // procedures, functions and macros the file defines, for the
       // Outline, the breadcrumbs and Go to Symbol (src/language/symbols.ts).
       // Markdown keeps its own outline of headings.
       const kinds: Readonly<Record<string, vscode.SymbolKind>> = {
@@ -215,14 +218,34 @@ export function registerEditing(module: ModuleBuilder): void {
         annotation: vscode.SymbolKind.Interface,
         enum: vscode.SymbolKind.Enum,
       };
+      // A definition, as Go to Symbol in Workspace shows its kind.
+      const definitions: Readonly<Record<string, vscode.SymbolKind>> = {
+        procedure: vscode.SymbolKind.Method,
+        function: vscode.SymbolKind.Function,
+        define: vscode.SymbolKind.Function,
+        definelong: vscode.SymbolKind.Function,
+        constant: vscode.SymbolKind.Constant,
+      };
       const symbolOf = (document: vscode.TextDocument, declared: Declaration): vscode.DocumentSymbol => {
         const line = document.lineAt(declared.start);
+        const defined = definitions[declared.keyword];
+        // Beside a definition: its parameters, and what the text alone cannot settle about it.
+        const detail = [
+          declared.detail,
+          declared.conditional === true ? l10n.t('conditional') : '',
+          declared.unclosed === true ? l10n.t('unclosed') : '',
+        ]
+          .filter((part) => part !== '')
+          .join(' · ');
         const symbol = new vscode.DocumentSymbol(
           declared.name,
-          declared.detail,
-          kinds[declared.keyword] ?? vscode.SymbolKind.Object,
+          detail,
+          defined ?? kinds[declared.keyword] ?? vscode.SymbolKind.Object,
           new vscode.Range(line.range.start, document.lineAt(declared.end).range.end),
-          new vscode.Range(declared.start, line.firstNonWhitespaceCharacterIndex, declared.start, line.range.end.character)
+          // A definition is picked by its name; a diagram and an element by their line.
+          defined !== undefined && declared.at !== undefined
+            ? new vscode.Range(declared.start, declared.at.start, declared.start, declared.at.end)
+            : new vscode.Range(declared.start, line.firstNonWhitespaceCharacterIndex, declared.start, line.range.end.character)
         );
         symbol.children = declared.children.map((child) => symbolOf(document, child));
         return symbol;
@@ -231,8 +254,12 @@ export function registerEditing(module: ModuleBuilder): void {
         vscode.languages.registerDocumentSymbolProvider(
           { language: 'plantuml' },
           {
-            provideDocumentSymbols: (document) =>
-              declarations(document.getText()).map((declared) => symbolOf(document, declared)),
+            provideDocumentSymbols: (document) => {
+              const text = document.getText();
+              // Past the limits of the analysis, the definitions are not read.
+              const listed = pastAnalysisLimits(text) ? declarations(text) : outlineOf(text);
+              return listed.map((declared) => symbolOf(document, declared));
+            },
           }
         )
       );

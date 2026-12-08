@@ -9,7 +9,8 @@
  * include creates, and the words of a comment or a note are left out. The
  * engine's output names elements too, but only once a drawing succeeds,
  * and including what has no line of this file. One declaration is read per
- * line, in the forms the engine accepts.
+ * line, in the forms the engine accepts. For the Outline, {@link outlineOf}
+ * adds the procedures, functions and macros the file defines.
  *
  * A declaration whose line ends with `{` holds what its body declares;
  * everything else sits under its diagram. Like the folding, this has no
@@ -18,21 +19,34 @@
 
 import { splitLines } from '../core/lines';
 import { DATA, END, PROCEDURE, START } from '../core/shape';
-import { DECLARED_ID } from '../document/blocks';
+import { DECLARED_ID, findFileDiagrams } from '../document/blocks';
+import { declarationsOf, hasBody, type Definition, type DefinitionKind } from './declarations';
 import { textEnd } from './folding';
 
 export interface Declaration {
   /** The alias, or the name when there is no alias. */
   name: string;
-  /** The name the diagram shows, when an alias stands for it; else ''. */
+  /**
+   * The name the diagram shows, when an alias stands for it; for a
+   * definition, its parameters as written, in their parentheses; else ''.
+   */
   detail: string;
-  /** `diagram`, or the keyword of the declaration in lower case (`abstract` for `abstract class`). */
+  /**
+   * `diagram`; the keyword of the declaration in lower case (`abstract` for
+   * `abstract class`); or, in {@link outlineOf}, the kind of a definition:
+   * `procedure`, `function`, `define`, `definelong`, or `constant` for
+   * `!define NAME text`.
+   */
   keyword: string;
   /** The line it is declared on, and the last line of its body. */
   start: number;
   end: number;
   /** Columns of `name` in its line; absent for a diagram. */
   at?: { start: number; end: number };
+  /** A definition under `!if`, `!ifdef`, `!ifndef`, `!while` or `!foreach`, which running the text may leave out. */
+  conditional?: true;
+  /** A definition whose body has no end line: it ends on the line that declares it. */
+  unclosed?: true;
   children: Declaration[];
 }
 
@@ -231,5 +245,87 @@ export function declarations(source: string): Declaration[] {
   });
   close(lines.length - 1, lines.length - 1);
 
+  return top;
+}
+
+/** The kinds of definition the outline lists: what a call or a name stands for, and no variable. */
+const DEFINED: ReadonlySet<DefinitionKind> = new Set<DefinitionKind>(['procedure', 'function', 'define', 'definelong', 'constant']);
+
+/** A definition as the outline lists it: by its name, with its parameters as written and its body's lines. */
+function definedAs(definition: Definition): Declaration {
+  const parameters = definition.parameters?.map(({ name, default: value }) => (value === undefined ? name : `${name} = ${value}`));
+  return {
+    name: definition.name,
+    detail: parameters === undefined ? '' : `(${parameters.join(', ')})`,
+    keyword: definition.kind,
+    start: definition.line,
+    end: definition.last,
+    at: { start: definition.start, end: definition.end },
+    ...(definition.conditional ? { conditional: true as const } : {}),
+    ...(hasBody(definition) && definition.last === definition.line ? { unclosed: true as const } : {}),
+    children: [],
+  };
+}
+
+/**
+ * Puts `defined` where its line is among `list`: under the innermost
+ * diagram or `{ … }` body that holds the line, and there before what a
+ * later line declares. Its body ends no later than what holds it.
+ */
+function place(list: Declaration[], defined: Declaration, last = Number.POSITIVE_INFINITY): void {
+  const holder = list.find(
+    ({ keyword, start, end }) => !DEFINED.has(keyword as DefinitionKind) && start < defined.start && defined.start <= end
+  );
+  if (holder !== undefined) {
+    place(holder.children, defined, Math.min(last, holder.end));
+    return;
+  }
+  defined.end = Math.max(defined.start, Math.min(defined.end, last));
+  const next = list.findIndex(({ start }) => start > defined.start);
+  list.splice(next === -1 ? list.length : next, 0, defined);
+}
+
+/**
+ * {@link declarations}, with the procedures, the functions and the
+ * `!define` and `!definelong` macros the text itself defines, each where
+ * its line is: under its diagram, or at the top in a file with no diagram,
+ * as a library of definitions is. They are read as the engine's
+ * preprocessor reads the lines of each diagram (src/language/declarations.ts),
+ * so none is listed from a comment, from the body of another definition,
+ * from the data of a JSON or YAML diagram, or from between two diagrams,
+ * and nothing an include brings in. A variable is not listed.
+ *
+ * Nothing is run. Each definition of a name is listed, whichever the
+ * engine would keep; one under `!if`, `!while` or `!foreach` is marked
+ * conditional; one whose body has no end line is marked unclosed and ends
+ * on its own line.
+ */
+export function outlineOf(source: string): Declaration[] {
+  const top = declarations(source);
+  const lines = splitLines(source);
+  for (const diagram of findFileDiagrams(source, '')) {
+    const opening = lines[diagram.openLine] ?? '';
+    const started = START.test(opening);
+    if (started && DATA.test(opening)) {
+      continue;
+    }
+    // The lines the engine reads: after the start line, before the end line.
+    const from = started ? diagram.openLine + 1 : diagram.openLine;
+    const to = diagram.closed ? diagram.closeLine : diagram.closeLine + 1;
+    const read = lines.slice(from, to);
+    for (const definition of declarationsOf(
+      read,
+      read.map((_, index) => from + index)
+    )) {
+      if (
+        definition.type === 'definition' &&
+        DEFINED.has(definition.kind) &&
+        definition.body === undefined &&
+        definition.name !== ''
+      ) {
+        place(top, definedAs(definition));
+      }
+    }
+  }
   return top;
 }

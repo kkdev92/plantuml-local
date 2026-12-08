@@ -106,6 +106,106 @@ describe('symbols (dist)', () => {
     ]);
   });
 
+  it('lists the procedures, functions and macros a file defines, each picked by its name, with its parameters beside it', () => {
+    const { Method, Function: Callable, Constant, Module, Object: Element } = vscodeStub.SymbolKind;
+    const library = [
+      '!procedure $send($target, $text = "hello")',
+      '  Alice -> $target : $text',
+      '!endprocedure',
+      '  !function $label($value) !return $value',
+      '!define WIDTH 120',
+      '!if %true()',
+      '!definelong Pair(a, b)',
+      'a -> b',
+      '!enddefinelong',
+      '!endif',
+      '!procedure $open()',
+    ];
+    expect(symbols(library.join('\n'))).toMatchObject([
+      {
+        name: '$send',
+        detail: '($target, $text = "hello")',
+        kind: Method,
+        range: { start: at(0, 0), end: at(2, 13) },
+        selectionRange: { start: at(0, 11), end: at(0, 16) },
+        children: [],
+      },
+      {
+        name: '$label',
+        detail: '($value)',
+        kind: Callable,
+        range: { start: at(3, 0), end: at(3, 41) },
+        selectionRange: { start: at(3, 12), end: at(3, 18) },
+      },
+      { name: 'WIDTH', detail: '', kind: Constant, selectionRange: { start: at(4, 8), end: at(4, 13) } },
+      { name: 'Pair', detail: '(a, b) · conditional', kind: Callable, range: { start: at(6, 0), end: at(8, 14) } },
+      {
+        name: '$open',
+        detail: '() · unclosed',
+        kind: Method,
+        range: { start: at(10, 0), end: at(10, 18) },
+        selectionRange: { start: at(10, 11), end: at(10, 16) },
+      },
+    ]);
+
+    // In a file of diagrams: under the diagram that defines it, among what the diagram declares.
+    const diagrams = ['@startuml(id=orders)', 'participant App', '!procedure $box()', '!endprocedure', 'class Last', '@enduml'];
+    expect(symbols(diagrams.join('\n'))).toMatchObject([
+      {
+        name: 'orders',
+        kind: Module,
+        children: [
+          { name: 'App', kind: Element, selectionRange: { start: at(1, 0), end: at(1, 15) } },
+          { name: '$box', detail: '()', kind: Method, range: { start: at(2, 0), end: at(3, 13) } },
+          { name: 'Last' },
+        ],
+      },
+    ]);
+  });
+
+  it('gives every symbol a name and a selection inside its range, as VS Code requires', () => {
+    const text = [
+      '@startuml',
+      'package P {',
+      '  !procedure $inP($a)',
+      '  !endprocedure',
+      '}',
+      '!function $f() !return 1',
+      '!procedure $open()',
+      '@enduml',
+      '@startuml',
+      '!define X(y) y',
+      '@enduml',
+    ].join('\n');
+    const within = (inner: DocumentSymbolStub['range'], outer: DocumentSymbolStub['range']): boolean =>
+      (inner.start.line > outer.start.line ||
+        (inner.start.line === outer.start.line && inner.start.character >= outer.start.character)) &&
+      (inner.end.line < outer.end.line || (inner.end.line === outer.end.line && inner.end.character <= outer.end.character));
+    let seen = 0;
+    const visit = (symbol: DocumentSymbolStub, parent?: DocumentSymbolStub): void => {
+      seen += 1;
+      expect(symbol.name).not.toBe('');
+      expect(within(symbol.selectionRange, symbol.range), symbol.name).toBe(true);
+      if (parent !== undefined) {
+        expect(within(symbol.range, parent.range), symbol.name).toBe(true);
+      }
+      symbol.children.forEach((child) => {
+        visit(child, symbol);
+      });
+    };
+    symbols(text).forEach((symbol) => {
+      visit(symbol);
+    });
+    expect(seen).toBe(7);
+  });
+
+  it('lists the diagrams and what they declare, and no definition, for a file past the limits of the analysis', () => {
+    const text = ['@startuml', 'class Kept', '!procedure $left()', '!endprocedure', '@enduml', ...Array.from({ length: 50_000 }, () => '')];
+    expect(symbols(text.join('\n'))).toMatchObject([{ name: '@startuml', children: [{ name: 'Kept' }] }]);
+    expect(symbols(text.join('\n'))[0]?.children).toHaveLength(1);
+    expect(symbols(text.slice(0, 5).join('\n'))[0]?.children.map(({ name }) => name)).toEqual(['Kept', '$left']);
+  });
+
   it('lists nothing for a file that declares nothing', () => {
     expect(symbols('A -> B\nB -> C')).toEqual([]);
   });
