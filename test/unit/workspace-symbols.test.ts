@@ -4,6 +4,7 @@ import { WORKSPACE_SYMBOL_LIMITS } from '../../src/core/constants';
 import {
   compileExclude,
   fileSymbols,
+  listedName,
   matchesQuery,
   walkRoots,
   type EntryKind,
@@ -451,6 +452,69 @@ describe('fileSymbols', () => {
   it('reads a PlantUML file with CRLF line ends at the same lines and columns', () => {
     const lines = ['@startuml(id=orders)', 'participant OrderService', '@enduml'];
     expect(fileSymbols(lines.join('\r\n'), false)).toEqual(fileSymbols(lines.join('\n'), false));
+  });
+
+  it('keeps the name a diagram shows for an alias, as written, and none for anything else', () => {
+    const text = [
+      '@startuml(id=shop)',
+      'participant "注文サービス" as ORD',
+      'participant BILL as "Billing Service"',
+      'component [Web Shop] as Web',
+      'participant "Line\\none <b>two</b>" as Two',
+      'actor "Customer"',
+      'participant Same as Same',
+      'class Plain',
+      '!procedure $notify($to)',
+      '!endprocedure',
+      '@enduml',
+    ].join('\n');
+    expect(fileSymbols(text, false).map(({ name, shown }) => [name, shown])).toEqual([
+      ['shop', ''],
+      ['ORD', '注文サービス'],
+      ['BILL', 'Billing Service'],
+      ['Web', 'Web Shop'],
+      ['Two', 'Line\\none <b>two</b>'],
+      ['Customer', ''],
+      ['Same', ''],
+      ['Plain', ''],
+      ['$notify', ''],
+    ]);
+    const markdown = ['```plantuml shop', 'participant "注文サービス" as ORD', '```'].join('\n');
+    expect(fileSymbols(markdown, true).map(({ name, shown }) => [name, shown])).toEqual([
+      ['shop', ''],
+      ['ORD', '注文サービス'],
+    ]);
+  });
+});
+
+describe('listedName', () => {
+  const symbol = (name: string, shown: string): FileSymbol => ({
+    name,
+    shown,
+    kind: 'participant',
+    label: 'participant',
+    line: 0,
+    start: 0,
+    end: 0,
+    diagram: '',
+    conditional: false,
+    unclosed: false,
+  });
+
+  it('lists an alias with the name its diagram shows after it, and anything else by its name', () => {
+    expect(listedName(symbol('ORD', '注文サービス'))).toBe('ORD — 注文サービス');
+    expect(listedName(symbol('OrderService', ''))).toBe('OrderService');
+  });
+
+  it('is matched by a query for the alias, for the name shown, in part too, and for both in that order', () => {
+    const listed = listedName(symbol('ORD', '注文サービス'));
+    expect(matchesQuery(listed, 'ord')).toBe(true);
+    expect(matchesQuery(listed, '注文')).toBe(true);
+    expect(matchesQuery(listed, 'サービス')).toBe(true);
+    expect(matchesQuery(listed, 'ord注文')).toBe(true);
+    expect(matchesQuery(listed, '注文ord')).toBe(false);
+    expect(matchesQuery(listedName(symbol('ORD', 'Order Service')), 'service')).toBe(true);
+    expect(matchesQuery(listedName(symbol('ORD', '')), '注文')).toBe(false);
   });
 });
 

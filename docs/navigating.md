@@ -78,7 +78,8 @@ files of the workspace folders:
   `@startuml(id=orders)`, and each Markdown block named after its language,
   as in ```` ```plantuml orders ````
 - each element a line declares with its keyword — a `participant`, a
-  `class`, a `component` and the like — by its alias when it has one
+  `class`, a `component` and the like — by its alias when it has one,
+  followed by the name the diagram shows for it, as in `ORD — Order service`
 - each procedure, function and macro defined with `!procedure`, `!function`,
   `!define` or `!definelong`
 
@@ -87,9 +88,13 @@ its line, as in `orders · participant · line 2`, then the path of its file. A
 declaration under `!if`, `!while` or `!foreach` is marked *conditional*, as
 running the diagram may leave it out, and one in a diagram, a block or a body
 without its end line *unclosed*. A query matches the letters of a name in
-their order, in any case: `OrdSvc` finds `OrderService`. Picking a name opens
+their order, in any case: `OrdSvc` finds `OrderService`. An element declared
+with an alias is found by the name the diagram shows as well, so `service`
+finds `ORD — Order service` without the alias being known; that name is
+searched as its line writes it, with any markup in it. Picking a name opens
 its file at the name, as the file is then: a declaration that has moved is
-found again by its name, kind and diagram, and when it is gone, or there are
+found again by its name — an element by its alias, whatever the diagram shows
+for it by then — its kind and its diagram, and when it is gone, or there are
 now two, a warning asks you to search again.
 
 The extension starts once VS Code has started up, so that the search is there
