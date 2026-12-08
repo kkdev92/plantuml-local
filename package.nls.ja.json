@@ -22,6 +22,7 @@
   "command.openPreview.title": "図のプレビューを開く",
   "command.openPreviewToSide.title": "図のプレビューを横に開く",
   "command.zoomToArea.title": "範囲を拡大",
+  "command.fitToWidth.title": "幅に合わせて表示",
   "command.scrollToTop.title": "図の上端へ移動",
   "command.scrollToBottom.title": "図の下端へ移動",
   "command.scrollToLeftEdge.title": "図の左端へ移動",

@@ -22,6 +22,7 @@
   "command.openPreview.title": "Open Diagram Preview",
   "command.openPreviewToSide.title": "Open Diagram Preview to the Side",
   "command.zoomToArea.title": "Zoom to Area",
+  "command.fitToWidth.title": "Fit to Width",
   "command.scrollToTop.title": "Scroll to Top",
   "command.scrollToBottom.title": "Scroll to Bottom",
   "command.scrollToLeftEdge.title": "Scroll to Left Edge",

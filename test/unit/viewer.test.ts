@@ -499,12 +499,13 @@ describe('DiagramViewer and its context menu', () => {
     const panel = makePanel();
     const viewer = new DiagramViewer(panel, makeDeps(), 'flows', 'file:///flows.puml');
 
-    for (const action of ['zoomToArea', 'top', 'bottom', 'left', 'right', 'centre'] as const) {
+    for (const action of ['zoomToArea', 'fitWidth', 'top', 'bottom', 'left', 'right', 'centre'] as const) {
       await viewer.act(action);
     }
 
     expect(panel.sent).toEqual([
       { type: 'act', action: 'zoomToArea' },
+      { type: 'act', action: 'fitWidth' },
       { type: 'act', action: 'top' },
       { type: 'act', action: 'bottom' },
       { type: 'act', action: 'left' },

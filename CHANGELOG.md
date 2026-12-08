@@ -43,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and opens the file the drawing read. A whole diagram taken from a file, a
   theme and a bundled library have the message alone, as the engine does
   not say which file the error is in.
+- **The preview zooms a diagram to the width of its panel.** *Fit to Width*,
+  in the panel's context menu and on the `W` key, zooms the diagram so that
+  it is as wide as the panel, never past 100%. A long sequence diagram,
+  which the fit of the whole makes too small to read and 100% makes run off
+  the sides, is then read down by scrolling: from its top while that is in
+  view, and otherwise around what is in the middle of the panel. The zoom
+  it leaves is one like any other: it stays as the panel is resized.
 
 ### Changed
 

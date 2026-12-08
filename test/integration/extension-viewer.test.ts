@@ -307,6 +307,7 @@ describe('viewer (dist)', () => {
     const context = { 'plantumlLocal.viewerUri': 'file:///c/menu/two.puml', webview: 'plantumlLocal.viewer' };
     const items = [
       ['plantumlLocal.zoomToArea', 'zoomToArea'],
+      ['plantumlLocal.fitToWidth', 'fitWidth'],
       ['plantumlLocal.scrollToTop', 'top'],
       ['plantumlLocal.scrollToBottom', 'bottom'],
       ['plantumlLocal.scrollToLeftEdge', 'left'],

@@ -25,6 +25,7 @@ import {
   type ViewerDeps,
 } from '../viewer/viewer';
 import {
+  FitToWidth,
   OpenPreview,
   OpenPreviewToSide,
   ScrollToBottom,
@@ -365,6 +366,7 @@ export function registerViewerCommands(module: ModuleBuilder): void {
 
   const viewActions = [
     [ZoomToArea, 'zoomToArea'],
+    [FitToWidth, 'fitWidth'],
     [ScrollToTop, 'top'],
     [ScrollToBottom, 'bottom'],
     [ScrollToLeftEdge, 'left'],

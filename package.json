@@ -252,6 +252,11 @@
         "category": "PlantUML Local"
       },
       {
+        "command": "plantumlLocal.fitToWidth",
+        "title": "%command.fitToWidth.title%",
+        "category": "PlantUML Local"
+      },
+      {
         "command": "plantumlLocal.scrollToTop",
         "title": "%command.scrollToTop.title%",
         "category": "PlantUML Local"
@@ -332,6 +337,11 @@
           "group": "1_zoom@1"
         },
         {
+          "command": "plantumlLocal.fitToWidth",
+          "when": "webviewId == 'plantumlLocal.viewer' && plantumlLocal.viewerUri",
+          "group": "1_zoom@2"
+        },
+        {
           "command": "plantumlLocal.scrollToTop",
           "when": "webviewId == 'plantumlLocal.viewer' && plantumlLocal.viewerUri",
           "group": "2_scroll@1"
@@ -408,6 +418,10 @@
         },
         {
           "command": "plantumlLocal.zoomToArea",
+          "when": "false"
+        },
+        {
+          "command": "plantumlLocal.fitToWidth",
           "when": "false"
         },
         {

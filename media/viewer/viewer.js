@@ -225,6 +225,54 @@
     }
   }
 
+  /** The zoom showing the diagram as wide as the stage, never past 100%; null in a stage with no room. */
+  function widthZoom() {
+    return viewerZoom.toWidth({
+      client: { width: stage.clientWidth },
+      box: { width: stage.getBoundingClientRect().width },
+      size,
+      margin: MARGIN,
+    });
+  }
+
+  /**
+   * Zooms the diagram to the width of the stage, never past 100%, to read a
+   * long one down at a size its text is read at: from its top while that is
+   * in sight, as when the whole of it is, and around what is in the middle
+   * of the stage once it is not. A zoom as the buttons leave: it does not
+   * follow the panel as Fit does.
+   */
+  function fitWidth() {
+    if (size === null) {
+      return;
+    }
+    const top = (stage.scrollTop - at.top) / zoom;
+    const middle = centre().y;
+    // Measured without the scroll bars a larger zoom may have left, then once
+    // more: higher than the stage at that zoom, the diagram brings a scroll
+    // bar down the side, which takes from the width.
+    canvas.style.width = '0';
+    canvas.style.height = '0';
+    const wide = widthZoom();
+    if (wide === null) {
+      apply();
+      return;
+    }
+    zoom = wide;
+    layout();
+    const narrow = widthZoom();
+    if (narrow !== null && narrow < zoom) {
+      zoom = narrow;
+      layout();
+    }
+    stage.scrollLeft = at.left + (size.width * zoom - stage.clientWidth) / 2;
+    stage.scrollTop = top > 0 ? at.top + middle * zoom - stage.clientHeight / 2 : 0;
+    view = { fit: false, zoom, ...centre() };
+    indicate();
+    remember();
+    tellZoom();
+  }
+
   /**
    * Tells a screen reader the zoom the buttons, keys or wheel left, once it
    * stands. Fitting a diagram drawn again is not said: it follows typing.
@@ -634,6 +682,10 @@
       case 'C':
         moveTo('centre');
         break;
+      case 'w':
+      case 'W':
+        fitWidth();
+        break;
       case 'z':
       case 'Z':
         setMarking(!marking);
@@ -949,6 +1001,8 @@
       // Chosen in the panel's context menu.
       if (message.action === 'zoomToArea') {
         setMarking(true);
+      } else if (message.action === 'fitWidth') {
+        fitWidth();
       } else {
         moveTo(message.action);
       }

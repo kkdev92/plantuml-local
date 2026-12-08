@@ -214,12 +214,20 @@ export const OpenPreviewToSide = defineCommandContract<readonly [], void>({
 
 /*
  * The viewer's context menu: take the next drag as marking an area to zoom
- * to, or move the view to an edge of the diagram or to its centre. Each is
- * given what the page set where the menu was opened (VIEWER_URI_CONTEXT),
- * which names the viewer, and acts on nothing else.
+ * to, zoom the diagram to the width of the panel, or move the view to an
+ * edge of the diagram or to its centre. Each is given what the page set
+ * where the menu was opened (VIEWER_URI_CONTEXT), which names the viewer,
+ * and acts on nothing else.
  */
 export const ZoomToArea = defineCommandContract<readonly unknown[], void>({
   id: COMMANDS.ZOOM_TO_AREA,
+});
+
+// The id is written here, not among COMMANDS: constants.ts is bundled into
+// the worker as well, an export is checked against the worker's bytes, and a
+// name added there would have every exported image read as stale.
+export const FitToWidth = defineCommandContract<readonly unknown[], void>({
+  id: `${EXTENSION_ID}.fitToWidth`,
 });
 
 export const ScrollToTop = defineCommandContract<readonly unknown[], void>({

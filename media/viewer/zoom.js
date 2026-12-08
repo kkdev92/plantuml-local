@@ -1,7 +1,7 @@
 // The zoom of the diagram viewer's page, viewer.js, which runs after this
 // and takes it from here: how far the diagram zooms, the zoom that fits it
-// in the stage, and the view that shows an area marked on it. Apart from the
-// page, so that it is tested on its own.
+// in the stage or to its width, and the view that shows an area marked on
+// it. Apart from the page, so that it is tested on its own.
 //
 // Points and boxes are in CSS pixels of the area the stage scrolls. A view is
 // a zoom and the point of the diagram at the centre of the stage, at 100%.
@@ -53,6 +53,17 @@ const viewerZoom = (() => {
     return clamp(Math.min(1, width / size.width, height / size.height));
   }
 
+  /**
+   * The zoom that shows a diagram of `size` at 100% as wide as the stage,
+   * less `margin` each side, however high it is; never past 100%. The room
+   * is measured as toFit measures it. Null where the stage has no room, or
+   * a width is not a finite number above zero: there is no zoom to show.
+   */
+  function toWidth({ client, box, size, margin }) {
+    const width = Math.min(client.width, Math.floor(box.width)) - 2 * margin;
+    return [width, size.width].every((length) => Number.isFinite(length) && length > 0) ? clamp(Math.min(1, width / size.width)) : null;
+  }
+
   /** Size of the overview and the visible rectangle relative to its actual image. */
   function minimap(size, zoom, at, visible) {
     const { width: sw, height: sh, left, top } = visible;
@@ -75,5 +86,5 @@ const viewerZoom = (() => {
     return { boxWidth, boxHeight, iw, ih, x: x * iw, y: y * ih, width: (right - x) * iw, height: (bottom - y) * ih };
   }
 
-  return { clamp, toArea, toFit, minimap };
+  return { clamp, toArea, toFit, toWidth, minimap };
 })();

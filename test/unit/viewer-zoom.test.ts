@@ -45,6 +45,7 @@ const viewerZoom = runInNewContext(
   `${readFileSync(join(__dirname, '../../media/viewer/zoom.js'), 'utf8')}\n;viewerZoom`,
   {}
 ) as { clamp(value: number): number; toArea(area: Area): View | null; toFit(fit: Fit): number;
+  toWidth(fit: { client: { width: number }; box: { width: number }; size: Size; margin: number }): number | null;
   minimap(size: Size, zoom: number, at: { left: number; top: number }, visible: Box):
     { boxWidth: number; boxHeight: number; iw: number; ih: number; x: number; y: number; width: number; height: number } | null;
 };
@@ -290,6 +291,52 @@ describe('viewerZoom.toFit', () => {
       margin: 16,
     });
     expect(zoom).toBeCloseTo((528 - 32) / 2000, 10);
+  });
+});
+
+describe('viewerZoom.toWidth', () => {
+  const wide = (width: number): { client: { width: number }; box: { width: number } } => ({ client: { width }, box: { width } });
+  /** A sequence much higher than it is wide. */
+  const long = { width: 800, height: 4000 };
+
+  it('makes the diagram as wide as the stage less the margin each side, however high it is', () => {
+    expect(viewerZoom.toWidth({ ...wide(600), size: long, margin: 16 })).toBeCloseTo(568 / 800, 10);
+    // The whole of it fits at a zoom its text is not read at (the control).
+    const whole = viewerZoom.toFit({ client: { width: 600, height: 700 }, box: { width: 600, height: 700 }, size: long, margin: 16 });
+    expect(whole).toBeCloseTo(668 / 4000, 10);
+  });
+
+  it('never zooms past 100%', () => {
+    expect(viewerZoom.toWidth({ ...wide(600), size: { width: 200, height: 100 }, margin: 16 })).toBe(1);
+  });
+
+  it('takes the client width where a scroll bar takes from the box, and the box rounded down where it is a fraction of a pixel wide', () => {
+    expect(viewerZoom.toWidth({ client: { width: 585 }, box: { width: 600 }, size: long, margin: 16 })).toBeCloseTo(553 / 800, 10);
+    for (const client of [543, 544]) {
+      const zoom = viewerZoom.toWidth({ client: { width: client }, box: { width: 543.7 }, size: long, margin: 16 })!;
+      expect(long.width * zoom + 32).toBeLessThanOrEqual(543.7);
+      expect(long.width * zoom + 32).toBeGreaterThan(542.7);
+    }
+  });
+
+  it('keeps to the least zoom for a diagram wider than that shows', () => {
+    expect(viewerZoom.toWidth({ ...wide(600), size: { width: 100_000, height: 100 }, margin: 16 })).toBe(0.01);
+  });
+
+  it('comes to no zoom where the stage has no room or a size is not a finite number above zero', () => {
+    for (const fit of [
+      { ...wide(0), size: long },
+      { ...wide(32), size: long },
+      { ...wide(NaN), size: long },
+      { client: { width: 600 }, box: { width: NaN }, size: long },
+      { ...wide(600), size: { width: 0, height: 100 } },
+      { ...wide(600), size: { width: NaN, height: 100 } },
+      { ...wide(600), size: { width: Infinity, height: 100 } },
+    ]) {
+      expect(viewerZoom.toWidth({ ...fit, margin: 16 })).toBeNull();
+    }
+    // With a pixel of room, the same diagram comes to a zoom (the control).
+    expect(viewerZoom.toWidth({ ...wide(33), size: { width: 1, height: 5 }, margin: 16 })).toBe(1);
   });
 });
 
