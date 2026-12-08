@@ -147,6 +147,17 @@ function translateDetail(detail: string, l10n: MessageLocalizer): string {
   if (call !== null) {
     return l10n.t('The call to {0} does not match its definition. Check the number of arguments, and the names of any passed by name.', call[1] ?? '');
   }
+  // In an expression (an assignment, a condition, an argument) the engine
+  // says this of a call no function takes: a name no function has, its own or
+  // the diagram's, a number of arguments none of the name takes, or a
+  // parameter with no default passed by name, which it does not count there.
+  const taken = /^Unknown built-in function (\S+)$/.exec(detail);
+  if (taken !== null) {
+    return l10n.t(
+      'No function named {0} takes these arguments. Check the name and the number of arguments. In an expression, pass each parameter that has no default value by position, not by name.',
+      taken[1] ?? ''
+    );
+  }
 
   const deprecated = /^This syntax is deprecated, you must add (.+) at the end of the line, after the ';'$/.exec(detail);
   if (deprecated !== null) {
