@@ -202,6 +202,18 @@ export function recognizeEngineError(svg: string): EngineError | null {
 }
 
 /**
+ * Whether `error` is one the engine blames on the source it rendered: on a
+ * line of it, as it does a syntax error, or on the whole of it as data it
+ * cannot read (JSON, EBNF). Not an error in a file the source includes, a
+ * diagram type the engine does not draw, or a crash of the layout. An
+ * include the engine could not read is blamed on its line as well: the
+ * caller knows of those from the includes that failed.
+ */
+export function blamesSource(error: EngineError): boolean {
+  return error.line !== null || LONE_MESSAGES.some((pattern) => pattern.test(error.message));
+}
+
+/**
  * Whether `svg` is the report the engine draws when Graphviz crashed while
  * laying out the diagram. The WebAssembly Graphviz does not recover from a
  * crash: every later layout in the same worker fails with the same report.

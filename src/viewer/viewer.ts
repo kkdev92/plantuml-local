@@ -9,6 +9,12 @@
  * of diagrams and the drawing again. All it keeps is the file and diagram
  * it is told to, for a restart, and how each diagram was zoomed.
  *
+ * While the source of the diagram has an error of its own, the panel can
+ * go on showing the diagram as it was last drawn without it, marked as
+ * that, in place of the error the engine draws: what is being typed is
+ * then read against the diagram it changes. The error is said as ever, and
+ * the PNG and the copies take the source as it is, not the diagram kept.
+ *
  * A screen reader is told what a drawing comes to, not that one is under
  * way: the file is drawn again each time it stops changing, and being told
  * each time would get in the way of typing. The image and the panel are
@@ -30,7 +36,7 @@ import type { PngSource } from '../export/exporter';
 import { withIncludeReason } from '../includes/describe';
 import { changeTo } from '../includes/tracking';
 import { drawReadable } from '../render/palette';
-import { recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';
+import { blamesSource, recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';
 import { drawnTitle } from '../render/title';
 
 /** What the viewer needs of its panel. */
@@ -71,6 +77,8 @@ export interface ViewerLabels {
   engineError(message: string, line: number | null): string;
   /** The diagram is drawn in the palette `dark` names, as its colours are hard to read in the one asked for. */
   otherPalette(dark: boolean): string;
+  /** The diagram shown is the one from before the error: what a screen reader is told after the error. */
+  kept: string;
 }
 
 export interface ViewerDeps {
@@ -78,6 +86,11 @@ export interface ViewerDeps {
   render(source: string, dark: boolean, document: string): Promise<DiagramRender>;
   resolvePalette(source: string, dark: boolean, included?: IncludedStyle): Promise<boolean>;
   isDark(): boolean;
+  /**
+   * Whether the diagram of the file at `document`, a URI, stays as it was
+   * last drawn while its source has an error.
+   */
+  keepsDiagram(document: string): boolean;
   exportPng(snapshot: ViewerSnapshot): Promise<void>;
   copySvgText(snapshot: ViewerSnapshot): Promise<void>;
   /**
@@ -164,6 +177,8 @@ export interface ToolbarLabels {
     /** The reason for an image the clipboard did not take. */
     unwritten: string;
   };
+  /** What marks a diagram shown as it was before an error. */
+  kept: string;
 }
 
 /**
@@ -201,6 +216,9 @@ export function viewerBody(labels: ToolbarLabels, escape: (text: string) => stri
     '</div>',
     '</div>',
     '</header>',
+    // Shown over a diagram kept from before an error, which it then
+    // describes with the status line.
+    `<div id="kept" hidden>${escape(labels.kept)}</div>`,
     // Focused, the drawing area is described by the status line. The
     // marquee outlines an area being marked to zoom to.
     '<main id="stage" tabindex="0" aria-describedby="status"><div id="canvas">' +
@@ -223,6 +241,12 @@ export class DiagramViewer {
   private note = '';
   /** What the local includes of the diagram drawn last looked at (path keys). */
   private dependencies: readonly string[] = [];
+  /**
+   * A diagram as it was last drawn without an error, to show while its
+   * source has one, with the key of the diagram it is of: null when none
+   * is kept.
+   */
+  private kept: { key: string; svg: string; backdrop: string; label: string } | null = null;
   /** Set once the panel is closed: there is no page to send to. */
   private closed = false;
 
@@ -254,6 +278,7 @@ export class DiagramViewer {
   /** The panel is closed: what is under way is dropped, and nothing more is sent. */
   dispose(): void {
     this.closed = true;
+    this.kept = null;
     this.invalidate();
   }
 
@@ -437,6 +462,8 @@ export class DiagramViewer {
       return;
     }
     if (!diagram || !current) {
+      // Which diagram the one kept was of can no longer be told.
+      this.kept = null;
       await this.noSelection();
       return;
     }
@@ -468,26 +495,45 @@ export class DiagramViewer {
         return;
       }
       this.dependencies = dependencies;
-      const label = drawnTitle(svg) ?? diagram.name ?? labels.unnamed(index + 1, this.fileName);
+      // The engine draws its errors.
+      const failure = recognizeEngineError(svg);
+      const drawn = {
+        svg,
+        backdrop: dark ? DIAGRAM_BACKDROP.dark : DIAGRAM_BACKDROP.light,
+        label: drawnTitle(svg) ?? diagram.name ?? labels.unnamed(index + 1, this.fileName),
+      };
+      if (!this.deps.keepsDiagram(this.uri)) {
+        this.kept = null;
+      } else if (failure === null) {
+        this.kept = { key: current.key, ...drawn };
+      }
+      // An error the engine blames on the source itself leaves the diagram
+      // as it was last drawn without it, in the palette it was drawn in,
+      // when this diagram was: a line being typed is often no diagram yet.
+      // An include that failed, as anything else, is shown as drawn.
+      const before =
+        failure !== null && failedIncludes.size === 0 && blamesSource(failure) && this.kept?.key === current.key ? this.kept : null;
+      const { label } = before ?? drawn;
       this.renderedToken = this.targetToken;
       await this.send({
         type: 'render',
         targetToken: this.targetToken,
         generation,
-        svg,
-        backdrop: dark ? DIAGRAM_BACKDROP.dark : DIAGRAM_BACKDROP.light,
+        svg: (before ?? drawn).svg,
+        backdrop: (before ?? drawn).backdrop,
         // Which diagram this is, so the page keeps each one's zoom apart.
         key: current.key,
         // What the image and the drawing area are called.
         label,
+        // Whether it is the diagram from before an error, which the page marks.
+        kept: before !== null,
       });
       if (generation !== this.generation) {
         return;
       }
-      // The engine draws its errors: the drawing stays, and the reason is
-      // named with the line of the file it points to. sourceLine counts
-      // from 0 and the engine's line from 1.
-      const failure = recognizeEngineError(svg);
+      // The drawing of an error stays unless a diagram is kept in its
+      // place, and the reason is named with the line of the file it points
+      // to. sourceLine counts from 0 and the engine's line from 1.
       if (failure === null) {
         // Not drawn as asked: say why, unless the drawing is not up to date.
         const why = this.note === '' && dark !== asked ? labels.otherPalette(dark) : this.note;
@@ -501,8 +547,8 @@ export class DiagramViewer {
         await this.status(text, false, false, [labels.rendered(label), text].filter((part) => part !== '').join(' '));
       } else {
         const line = failure.line === null ? null : diagram.sourceLine + failure.line;
-        const message = withIncludeReason(failure.message, failedIncludes);
-        await this.status(labels.engineError(message, line), true, false);
+        const reason = labels.engineError(withIncludeReason(failure.message, failedIncludes), line);
+        await this.status(reason, true, false, before === null ? reason : `${reason} ${labels.kept}`);
       }
     } catch (error: unknown) {
       if (generation !== this.generation) {

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { addBackground } from '../../src/export/exporter';
-import { recognizeEngineError, recognizeEngineWarnings, recognizeGraphvizCrash } from '../../src/render/engine-error';
+import { blamesSource, recognizeEngineError, recognizeEngineWarnings, recognizeGraphvizCrash } from '../../src/render/engine-error';
 
 /**
  * The fixtures are what the bundled engine returned through the render
@@ -225,6 +225,26 @@ describe('recognizeEngineWarnings', () => {
   it('finds none in a diagram without the banner, or in an error', () => {
     expect(recognizeEngineWarnings(fixture('sequence'))).toEqual([]);
     expect(recognizeEngineWarnings(fixture('syntax-error'))).toEqual([]);
+  });
+});
+
+describe('blamesSource', () => {
+  const blamed = (svg: string): boolean | null => {
+    const error = recognizeEngineError(svg);
+    return error === null ? null : blamesSource(error);
+  };
+
+  it('holds for an error on a line of the source, an include the engine could not read among them, and for data it cannot read', () => {
+    for (const name of ['syntax-error', 'empty-diagram', 'include-failure', 'json-error', 'ebnf-error']) {
+      expect(blamed(fixture(name)), name).toBe(true);
+    }
+  });
+
+  it('does not hold for an error in a file included, a diagram type that is not drawn, or a crash of the layout', () => {
+    const inLibrary = fixture('syntax-error').replace('[From textarea (line 3) ]', '[From &lt;mylib/broken&gt; (line 1) ]');
+    for (const [name, svg] of [['in a library', inLibrary], ...['not-supported', 'not-supported-empty', 'graphviz-crash'].map((each) => [each, fixture(each)])] as const) {
+      expect(blamed(svg ?? ''), name).toBe(false);
+    }
   });
 });
 

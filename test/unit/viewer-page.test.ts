@@ -42,6 +42,7 @@ const labels = {
     unmade: 'No PNG.',
     unwritten: 'Not taken.',
   },
+  kept: 'Before the error',
 };
 
 /** The origin VS Code's frame posts the extension's messages with: the page's own. */
@@ -219,6 +220,51 @@ describe('the viewer page', () => {
     expect(byId('diagram').hidden).toBe(true);
     expect(disabled()).toBe(true);
     decode.mockRestore();
+  });
+
+  it('marks a diagram kept from before an error, whatever its status line says, until a drawing or none takes its place', async () => {
+    const page = openPage();
+    await page.show();
+    const { window, byId, stage } = page;
+    const post = (data: unknown) => window.dispatchEvent(new window.MessageEvent('message', { origin: ORIGIN, data }));
+    const drawing = {
+      type: 'render', targetToken: 1, generation: 1, key: 'checkout', label: 'Checkout', backdrop: '#ffffff',
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"></svg>',
+    };
+    const status = { type: 'status', targetToken: 1, generation: 1, clear: false, spoken: null };
+    const mark = byId('kept');
+    const enabled = () => ['export-png', 'copy-png', 'copy-svg'].every(id => !byId(id).hasAttribute('disabled'));
+
+    // Drawn as asked: no mark, and the status line alone describes the drawing area.
+    expect(mark.hidden).toBe(true);
+    expect(mark.textContent).toBe('Before the error');
+    expect(stage.getAttribute('aria-describedby')).toBe('status');
+
+    post({ ...drawing, kept: true });
+    await vi.waitFor(() => expect(mark.hidden).toBe(false));
+
+    // The mark describes the drawing area too, before the status line.
+    expect(stage.getAttribute('aria-describedby')).toBe('kept status');
+    // The PNG and the copies stay: they take the source, not the drawing.
+    expect(enabled()).toBe(true);
+
+    // The error, then other words in the status line, as of a copy: the mark is not theirs to take.
+    post({ ...status, error: true, text: 'PlantUML error on line 3: Syntax Error?' });
+    expect(byId('status').textContent).toBe('PlantUML error on line 3: Syntax Error?');
+    post({ ...status, error: false, text: 'Preview is out of date.' });
+    expect(mark.hidden).toBe(false);
+
+    post({ ...drawing, kept: false });
+    await vi.waitFor(() => expect(mark.hidden).toBe(true));
+    expect(stage.getAttribute('aria-describedby')).toBe('status');
+
+    // Nor does it outlast the drawing: a status that clears it clears the mark.
+    post({ ...drawing, kept: true });
+    await vi.waitFor(() => expect(mark.hidden).toBe(false));
+    post({ ...status, clear: true, error: true, text: 'Choose again' });
+    expect(byId('diagram').hidden).toBe(true);
+    expect(mark.hidden).toBe(true);
+    expect(stage.getAttribute('aria-describedby')).toBe('status');
   });
 
   it('correlates a pending clipboard promise with its page token and settles it on refusal or pagehide', async () => {

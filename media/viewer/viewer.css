@@ -39,6 +39,17 @@ select {
 	color: var(--vscode-errorForeground);
 }
 
+/* Over a diagram shown as it was before an error (viewer.js): in the theme's
+   colours of a warning, and not by colour alone, as it has its words and a
+   border. */
+#kept {
+	flex: none;
+	padding: 0.25rem 1rem;
+	color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground));
+	background: var(--vscode-inputValidation-warningBackground);
+	border-bottom: 1px solid var(--vscode-inputValidation-warningBorder, var(--vscode-contrastBorder, transparent));
+}
+
 /* The zoom and the actions keep to the right. A narrow panel wraps them,
    PNG and Copy together, rather than breaking a button's label; a group
    too wide for its row wraps inside, and its rows keep to the right too. */

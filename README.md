@@ -162,6 +162,11 @@ diagram they show, with a note that it is not updated. A diagram shown for the
 first time is drawn whatever the mode; the Problems checks still follow every
 change, and export always uses the current text.
 
+While the source of a diagram has an error, as a line being typed often has,
+the `.puml` preview keeps showing the diagram as it was last drawn, under a
+notice that it is the diagram from before the error; see
+[Previewing](docs/previewing.md#previewing-puml-files).
+
 A diagram whose `@enduml` line is missing is drawn as if the block ended with
 one, with a note above it saying so; the export writes it the same way. Lines
 above `@startuml` in a block are left out of the drawing, as the engine reads
@@ -278,6 +283,7 @@ The guides say how each part works, with examples:
 | `plantumlLocal.hideExportedImages` | `true` | Hide images marked `#plantuml-local` in the preview, so an exported diagram is not shown next to its block's render |
 | `plantumlLocal.autoExport.enabled` | `false` | Export the SVG file of each diagram allowed with *Enable SVG Auto Export for Diagram* again when its files are saved; see [Exporting a diagram again on save](docs/exporting.md#exporting-a-diagram-again-on-save). Read from User settings only (Remote settings in a remote window), not from a workspace's or folder's, and not synced |
 | `plantumlLocal.preview.updateMode` | `onChange` | When a changed diagram is drawn again in the previews: `onChange`, `onSave`, or `manual` (with *Clear Render Cache and Re-render*). Can be set per folder |
+| `plantumlLocal.preview.keepDiagramOnError` | `true` | In the `.puml` preview, keep showing a diagram as it was last drawn while its source has an error, under a notice that it is the diagram from before the error, rather than the error PlantUML draws. Can be set per folder |
 | `plantumlLocal.diagnostics.enabled` | `true` | List the problems of the diagrams in open Markdown and PlantUML files in the Problems panel; can be set per folder |
 | `plantumlLocal.codeLens.enabled` | `true` | Show *Preview*, *Export SVG* and *Export PNG* above each diagram in Markdown and PlantUML files; `editor.codeLens` must be on as well. Can be set per folder |
 | `plantumlLocal.styleHelp.enabled` | `true` | Offer the properties of common `<style>` rules and a few `skinparam` names, with their values, and explain them on hover; the other suggestions and hovers stay. Can be set per folder |

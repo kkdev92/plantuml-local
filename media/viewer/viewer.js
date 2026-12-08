@@ -46,6 +46,9 @@
   let failedMiniUrl = null;
   let leftPage = false;
 
+  /** What marks a diagram shown as it was before an error. */
+  const keptMark = /** @type {HTMLElement} */ (document.getElementById('kept'));
+
   /** Space between the diagram and the edges of the stage, in CSS pixels. */
   const MARGIN = 16;
   /** The factor of one step of the buttons and keys. */
@@ -122,6 +125,16 @@
         announce(spoken);
       }
     }, SETTLE);
+  }
+
+  /**
+   * Marks the diagram shown as the one from before an error, or as drawn
+   * as asked. The mark describes the drawing area, ahead of the status
+   * line, only while it shows: hidden, it would be read out all the same.
+   */
+  function markKept(kept) {
+    keptMark.hidden = !kept;
+    stage.setAttribute('aria-describedby', kept ? 'kept status' : 'status');
   }
 
   function isEntry(entry) {
@@ -867,6 +880,7 @@
     size = null;
     setMarking(false);
     image.hidden = true;
+    markKept(false);
     image.removeAttribute('src');
     if (shown !== null) {
       URL.revokeObjectURL(shown);
@@ -962,6 +976,8 @@
           image.hidden = false;
           image.style.background = message.backdrop;
           image.style.boxShadow = `0 0 0 8px ${message.backdrop}`;
+          // Before the view is put in place: the mark takes room from the stage.
+          markKept(message.kept === true);
           size = { width: next.naturalWidth || 1, height: next.naturalHeight || 1 };
           // The same diagram drawn again keeps its view; another gets its own.
           if (message.key !== key) {
