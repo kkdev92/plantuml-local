@@ -238,8 +238,8 @@ error that lists the files bundled. A sprite given as an image
 (`$sprite="img:…"`) is drawn only when it is a PNG written inline
 (`img:data:image/png;base64,…`); any other is drawn as placeholder text, and
 the Problems panel says so on its line. C4's colours are made for a white
-page, so a C4 diagram that picks no theme is drawn in the light palette (see
-[Configuration](../README.md#configuration)).
+page, so a C4 diagram is drawn in the light palette unless it picks a theme
+made for a dark page (see [Configuration](../README.md#configuration)).
 
 The words of the legend — "Legend", "person", "system" — are variables of the
 library, which it reads as its file is included. Set before the include, they
@@ -282,6 +282,5 @@ SHOW_LEGEND()
 ````
 
 Either way, the words go before the include of the library: once it is read,
-it has taken its own for the elements. Included rather than named with
-`!theme`, the file leaves the diagram one that picks no theme, which is drawn
-in the light palette.
+it has taken its own for the elements. The file can be named as a theme as
+well, with `!theme C4Language_japanese from themes` in place of its include.

@@ -16,9 +16,9 @@ export interface BundledLibrary {
   readonly files?: readonly string[];
   /**
    * Whether its colours are made for a white page, the same in either
-   * palette: a diagram that includes it and picks no theme is then drawn in
-   * the light palette (src/render/palette.ts). Measured for each library,
-   * in the dark palette.
+   * palette: a diagram that includes it is then drawn in the light palette
+   * unless it picks a theme made for a dark page (src/render/palette.ts).
+   * Measured for each library, in the dark palette.
    */
   readonly forWhitePage: boolean;
 }

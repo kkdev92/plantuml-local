@@ -74,10 +74,14 @@ export const DARK_LINK = '#9ECBFF';
  * C4 legend are as faint in either palette, so the light drawing reads no
  * better by the weakest text, and the lines are not measured at all.
  *
- * So a diagram that includes one and picks no theme is drawn in the light
- * palette, as one whose theme is made for a white page is. A theme sets the
- * text colour itself, the same in either palette, so a diagram with one is
- * measured like any other.
+ * So a diagram that includes one is drawn as if the light palette were
+ * asked for, whatever the editor's: in the light palette when it picks no
+ * theme, as one whose theme is made for a white page is. A theme is measured
+ * as for any diagram, and turns the choice only when its text is hard to
+ * read in the light palette and easier in the dark one. A theme that sets no
+ * colour — the words of a legend, say — reads in both and leaves the
+ * library's colours to decide, and so does one the probe cannot read, such
+ * as a theme of a folder before a drawing has told its lines.
  */
 const LIBRARY_INCLUDE = /^[ \t]*!include(?:_many|_once)?[ \t]*<([^/>]+)\//gm;
 
@@ -367,12 +371,15 @@ export class ThemePalettes {
    * the files it included set, once a drawing has told.
    */
   async resolve(source: string, dark: boolean, included?: IncludedStyle): Promise<boolean> {
+    // A library made for a white page is drawn as if the light palette were
+    // asked for, which only a theme made for a dark page turns.
+    const asked = dark && !(includesWhitePageLibrary(source) || included?.whitePageLibrary === true);
     const lines = paletteLines(source, included);
     if (lines.length === 0) {
-      return includesWhitePageLibrary(source) || included?.whitePageLibrary === true ? false : dark;
+      return asked;
     }
     const measured = await this.measure(lines.join('\n'), lines);
-    return measured === undefined ? dark : choosePalette(dark, measured);
+    return measured === undefined ? asked : choosePalette(asked, measured);
   }
 
   private measure(key: string, lines: readonly string[]): Promise<LabelContrast | undefined> {
