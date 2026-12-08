@@ -40,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workspace defines again, a call in the body of a procedure, and an alias
   in quotes or put together from a variable do not. The Outline and *Go to
   Symbol in Workspace* do not list these elements.
+- **The path of a bundled library completes.** After the `<` of an
+  `!include`, the list offers `azure` and `C4`, then the folders and files
+  of the library named — `<azure/` lists `Compute`, `Databases` and the
+  other folders with `AzureCommon` beside them, `<azure/Compute/` the icons
+  of that folder — and picking a file closes the path with its `>`. Until
+  now only the path of a local file completed, and the file of an Azure icon
+  had to be known or looked up. It works after `!include_once` and
+  `!include_many` too, in `.puml` files and Markdown blocks, saved or not,
+  and in Restricted Mode.
 - **The Outline of a `.puml` file lists the procedures, functions and macros
   it defines.** They appear in the Outline view, the breadcrumbs and *Go to
   Symbol in Editor* (`Ctrl+Shift+O`), each by its name with its parameters

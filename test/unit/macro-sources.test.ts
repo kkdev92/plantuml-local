@@ -33,6 +33,20 @@ describe('LibraryDeclarations', () => {
     await expect(libraries.readNames('other')).resolves.toBeUndefined();
   });
 
+  it('lists the files of a library as upstream writes them, and none for a library that is not bundled', async () => {
+    const libraries = new LibraryDeclarations(assets);
+    const written = JSON.parse(readFileSync(join(assets, 'c4.json'), 'utf8')) as { files: Record<string, string> };
+
+    await expect(libraries.fileNames('C4')).resolves.toEqual(Object.values(written.files));
+    await expect(libraries.fileNames('c4')).resolves.toContain('C4_Context');
+    const azure = await libraries.fileNames('azure');
+    expect(azure).toContain('Compute/AzureFunction');
+    expect(azure).toHaveLength(291);
+    await expect(libraries.fileNames('other')).resolves.toEqual([]);
+    // Listing reads the library, so its files are named from then on.
+    expect(libraries.fileName('azure', 'compute/azurefunction')).toBe('Compute/AzureFunction');
+  });
+
   describe('with its files in a folder of their own', () => {
     let folder: string;
 

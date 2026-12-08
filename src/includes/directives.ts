@@ -124,6 +124,24 @@ export function includePathOf(line: string): { start: number; end: number; path:
 }
 
 /**
+ * Where the path of an include of a library is, from after its `<` up to
+ * its `>` or to where what is written of it ends, and what it is, perhaps
+ * empty; null for a line that includes no library. `!includesub` reads
+ * none, and a space ends the path.
+ */
+export function libraryPathOf(line: string): { start: number; end: number; path: string; closed: boolean } | null {
+  const found = DIRECTIVE.exec(line);
+  const directive = found?.[1] ?? '';
+  const written = /^<([^<>\s]*)(>?)/.exec(found?.[2] ?? '');
+  if (written === null || directive.trimStart().startsWith('!includesub')) {
+    return null;
+  }
+  const start = directive.length + 1;
+  const path = written[1] ?? '';
+  return { start, end: start + path.length, path, closed: written[2] === '>' };
+}
+
+/**
  * Where the folder of a `!theme … from` line is, and what it is, perhaps
  * empty, with the name of the theme and where that starts; null for a line
  * that is not one, or reads its theme from a library or a URL.

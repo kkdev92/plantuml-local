@@ -59,6 +59,16 @@ export class LibraryDeclarations {
     }
   }
 
+  /**
+   * The paths upstream gives the files of `library`, each in its own case
+   * and without its extension, in the order they are bundled; none for a
+   * library that is not bundled. Rejects as `declared` does.
+   */
+  async fileNames(library: string): Promise<readonly string[]> {
+    const bundled = bundledLibrary(library);
+    return bundled === undefined ? [] : Object.values((await this.library(bundled.name)).files);
+  }
+
   /** The bundled library `name`, read once, and again when next asked for after it could not be. */
   private library(name: string): Promise<Library> {
     let file = this.read.get(name);

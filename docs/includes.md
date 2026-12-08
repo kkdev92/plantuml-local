@@ -138,6 +138,16 @@ and the include paths are its own, so existing diagrams work unchanged — and,
 as everywhere else here, nothing is downloaded to render them. Sprites written
 directly into the diagram with `sprite $name […] { … }` work too.
 
+The path completes: after `!include <`, the list offers the bundled
+libraries, `azure` and `C4`; after `<azure/`, the folders of the library and
+the files beside them, such as `Compute` and `AzureCommon`; after
+`<azure/Compute/`, the files of that folder. A library or a folder goes on
+with its slash and the list again, and a file closes the path with its `>`.
+The names are the ones the library gives its files, though the engine finds
+a path in any case. So after `!include_once` and `!include_many`, in `.puml`
+files and in the diagram blocks of Markdown, saved or not, in Restricted Mode
+too; not after `!includesub`, which reads no library.
+
 Azure is the only icon set bundled. The AWS and GCP libraries both place their
 icons under CC-BY-ND 2.0 with only the macros under MIT, and this extension
 ships nothing but MIT / BSD / EPL; Azure-PlantUML has no such split. Other

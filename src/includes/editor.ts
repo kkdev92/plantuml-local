@@ -4,6 +4,7 @@ import { lineContext } from '../core/shape';
 import { findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
 import { includeDirectives, includePathOf, themeFolderOf } from './directives';
 import { accessFor, asOpened, type IncludeHost } from './host';
+import { libraryEntries, libraryPathAt, type LibraryEntry } from './library-paths';
 import { includeEntries, includeTarget } from './targets';
 
 /**
@@ -11,6 +12,8 @@ import { includeEntries, includeTarget } from './targets';
  * can go on with, in PlantUML files and in the diagram blocks of Markdown
  * documents: the editor's side of directives.ts and targets.ts. So for
  * `!includesub`, and for `!theme … from` a folder, which offers folders.
+ * After the `<` of an include, the bundled libraries and their files are
+ * offered instead (library-paths.ts).
  *
  * Going there is a definition (Ctrl+Click, F12, Peek), not a document link
  * as well: VS Code runs both on one Ctrl+Click, which would open the file
@@ -179,6 +182,75 @@ export function includeCompletions(host: Pick<IncludeHost, 'includePaths'>): vsc
         if (entry.folder && next === -1) {
           item.insertText = `${entry.name}/`;
           item.command = { command: 'editor.action.triggerSuggest', title: '' };
+        }
+        return item;
+      });
+    },
+  };
+}
+
+/**
+ * Offers what the path of a bundled library can go on with after the `<` of
+ * an include: the libraries, then the folders and the files of the one
+ * named, as upstream writes them. A library and a folder go on with their
+ * slash and the list again; a file ends the path with its `>`, unless one
+ * is there.
+ *
+ * The libraries come with the extension, so they are offered wherever a
+ * diagram is written: in Restricted Mode and in a document on no disk too.
+ */
+export function libraryPathCompletions(libraries: {
+  fileNames(library: string): Promise<readonly string[]>;
+}): vscode.CompletionItemProvider {
+  const blocks = blocksOf();
+  return {
+    provideCompletionItems: async (document, position): Promise<vscode.CompletionItem[] | undefined> => {
+      const before = document.lineAt(position.line).text.slice(0, position.character);
+      if (!/^[\s>]*!include(?:_once|_many)?\s+</.test(before)) {
+        return undefined;
+      }
+      const diagram = diagramAt(document, position.line, blocks);
+      if (diagram === null) {
+        return undefined;
+      }
+      const row = position.line - diagram.firstLine;
+      const offset = diagram.offsets[row] ?? 0;
+      const line = document.lineAt(position.line).text.slice(offset);
+      const column = position.character - offset;
+      const path = libraryPathAt(line, column);
+      if (path === null || lineContext(diagram.text, row) === null) {
+        return undefined;
+      }
+
+      // The name being typed is replaced, up to the next separator.
+      const cut = path.typed.lastIndexOf('/') + 1;
+      const next = line.slice(column, path.end).indexOf('/');
+      const start = new vscode.Position(position.line, offset + path.start + cut);
+      const end = new vscode.Position(position.line, next === -1 ? offset + path.end : position.character + next);
+
+      let entries: LibraryEntry[];
+      try {
+        entries = await libraryEntries(path.typed.slice(0, cut), (library) => libraries.fileNames(library));
+      } catch {
+        // The files of the library could not be read: there is nothing to offer.
+        return undefined;
+      }
+      if (entries.length === 0) {
+        return undefined;
+      }
+      return entries.map((entry) => {
+        const item = new vscode.CompletionItem(
+          entry.name,
+          entry.folder ? vscode.CompletionItemKind.Folder : vscode.CompletionItemKind.File
+        );
+        item.range = { inserting: new vscode.Range(start, position), replacing: new vscode.Range(start, end) };
+        if (next === -1 && entry.folder) {
+          // A library or a folder at the end of the path goes on: its slash, and the list again.
+          item.insertText = `${entry.name}/`;
+          item.command = { command: 'editor.action.triggerSuggest', title: '' };
+        } else if (next === -1 && !path.closed) {
+          // A file ends the path.
+          item.insertText = `${entry.name}>`;
         }
         return item;
       });
