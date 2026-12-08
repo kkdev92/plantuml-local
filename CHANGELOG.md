@@ -71,6 +71,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image is on the clipboard. No file is written, also when the clipboard
   does not take the image. After the diagram is edited the button is
   disabled until the command is run again.
+- **Every diagram of a folder can be checked at once.** *Check All Diagrams
+  in Folder*, in the Command Palette and on a folder's right-click menu in
+  the Explorer, checks the diagrams of the Markdown and PlantUML files under
+  a folder as the Problems panel checks those of open files — closed files
+  too, and diagrams without a name — after a change to a file many diagrams
+  include, or before a commit. When it ends, a message gives the counts, the
+  Output panel has a line for each problem that links to its line, and *Go
+  to Problem…* lists the problems to open one. It writes no file and leaves
+  the Problems panel as it is. The check shows how far it is and can be
+  cancelled; a folder of more than 500 documents or 1,000 diagrams is
+  refused rather than checked in part, and a PlantUML file with no start
+  line is counted and named rather than checked on its own.
 
 ### Changed
 

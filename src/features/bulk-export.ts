@@ -196,8 +196,8 @@ async function reportOutcome(
   );
 }
 
-/** A document of a folder export, and its diagrams. */
-interface FolderSource {
+/** A document of a folder, and its diagrams. */
+export interface FolderSource {
   uri: vscode.Uri;
   blocks: PlantUmlBlock[];
   /** A PlantUML file rather than a Markdown document. */
@@ -212,13 +212,14 @@ function unnamedDiagrams(sources: readonly FolderSource[]): number {
 }
 
 /**
- * The folder to export: the one the Explorer passes, or one picked. Null
- * after saying why there is none.
+ * The folder a command is for: the one the Explorer passes, or one picked
+ * with the button `openLabel`. Null after saying why there is none.
  */
-async function folderToExport(
+export async function chosenFolder(
   context: OperationContext,
   workspace: WorkspaceService,
-  target: unknown
+  target: unknown,
+  openLabel: string
 ): Promise<vscode.Uri | null> {
   // Anyone can run the command with anything, so only a URI is taken; one
   // that is not in the workspace is refused below.
@@ -234,7 +235,7 @@ async function folderToExport(
         canSelectFolders: true,
         canSelectMany: false,
         defaultUri: workspace.folders()[0]?.uri as vscode.Uri | undefined,
-        openLabel: context.l10n.t('Export Diagrams'),
+        openLabel,
       })
     )?.[0];
   if (folder === undefined) {
@@ -248,10 +249,23 @@ async function folderToExport(
 }
 
 /**
- * The documents under `folder` that hold diagrams, with their unsaved
- * edits; null when there are too many, undefined once cancelled.
+ * The document at `uri` and its diagrams, with its unsaved edits when it is
+ * open. A PlantUML file with no start line has none: it is lines for other
+ * files to include.
  */
-async function folderSources(folder: vscode.Uri, signal: AbortSignal): Promise<FolderSource[] | null | undefined> {
+export async function folderSource(uri: vscode.Uri, plantUml: boolean): Promise<FolderSource> {
+  const open = vscode.workspace.textDocuments.find((candidate) => candidate.uri.toString() === uri.toString());
+  const text = open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+  const name = withoutExtension(uri.path.slice(uri.path.lastIndexOf('/') + 1));
+  const blocks = !plantUml ? findPlantUmlBlocks(text) : hasStartLine(text) ? findFileDiagrams(text, name) : [];
+  return { uri, blocks, plantUml };
+}
+
+/**
+ * The Markdown and PlantUML documents under `folder`, with or without
+ * diagrams; null when there are too many, undefined once cancelled.
+ */
+export async function folderDocuments(folder: vscode.Uri, signal: AbortSignal): Promise<FolderSource[] | null | undefined> {
   const documents = await findDocuments(
     {
       readDirectory: async (path) => vscode.workspace.fs.readDirectory(vscode.Uri.parse(path)),
@@ -268,14 +282,7 @@ async function folderSources(folder: vscode.Uri, signal: AbortSignal): Promise<F
     if (signal.aborted) {
       return undefined;
     }
-    const uri = vscode.Uri.parse(document.path);
-    const open = vscode.workspace.textDocuments.find((candidate) => candidate.uri.toString() === uri.toString());
-    const text = open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
-    const name = withoutExtension(uri.path.slice(uri.path.lastIndexOf('/') + 1));
-    const blocks = !document.plantUml ? findPlantUmlBlocks(text) : hasStartLine(text) ? findFileDiagrams(text, name) : [];
-    if (blocks.length > 0) {
-      sources.push({ uri, blocks, plantUml: document.plantUml });
-    }
+    sources.push(await folderSource(vscode.Uri.parse(document.path), document.plantUml));
   }
   return signal.aborted ? undefined : sources;
 }
@@ -468,17 +475,17 @@ export function registerFolderExport(module: ModuleBuilder): void {
         void refuseUntrusted(context);
         return;
       }
-      const folder = await folderToExport(context, workspace, args[0]);
+      const folder = await chosenFolder(context, workspace, args[0], context.l10n.t('Export Diagrams'));
       if (folder === null) {
         return;
       }
       const where = workspace.relativePath(folder);
 
-      const sources = await context.progress.run(
+      const found = await context.progress.run(
         { title: context.l10n.t('Looking for diagrams…'), cancellable: true },
-        (_report, signal) => folderSources(folder, signal)
+        (_report, signal) => folderDocuments(folder, signal)
       );
-      if (sources === undefined) {
+      if (found === undefined) {
         return;
       }
       // Part of a folder is never exported as if it were the whole. Without a
@@ -487,7 +494,7 @@ export function registerFolderExport(module: ModuleBuilder): void {
         title: context.l10n.t('Choose Folder…'),
         run: () => context.commands.execute(format === 'png' ? COMMANDS.EXPORT_FOLDER_PNG : COMMANDS.EXPORT_FOLDER_SVG),
       };
-      if (sources === null) {
+      if (found === null) {
         void notifyWith(
           context,
           'warn',
@@ -500,6 +507,7 @@ export function registerFolderExport(module: ModuleBuilder): void {
         );
         return;
       }
+      const sources = found.filter((source) => source.blocks.length > 0);
       const named = sources.reduce((sum, source) => sum + source.blocks.filter((block) => block.name !== null).length, 0);
       if (named > MAX_BULK_DIAGRAMS) {
         void notifyWith(

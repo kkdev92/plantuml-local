@@ -1,0 +1,253 @@
+/** The command that checks the diagrams of every document under a folder. */
+
+import { Workspace, type ModuleBuilder, type OperationContext, type WorkspaceService } from '@kkdev92/vscode-ext-kit';
+import * as vscode from 'vscode';
+
+import { CONFIG } from '../core/constants';
+import { checkDiagrams, type FolderCheck, type FoundProblem } from '../diagnostics/folder-check';
+import { MAX_BULK_DIAGRAMS } from '../export/exporter';
+import { MAX_DOCUMENTS } from '../export/folder';
+import { scanText } from '../export/replay';
+import { ReadSnapshot } from '../includes/snapshot';
+import { chosenFolder, folderDocuments, folderSource, type FolderSource } from './bulk-export';
+import { CheckFolderDiagrams, Settings } from './contracts';
+import { notifyWith, outputButton, type NoticeAction } from './notices';
+import { drawWith, Palettes, Renderer } from './services';
+import { isDark } from './settings';
+import { problemLabels } from './words';
+
+/** How many of the files that were not checked the output channel names. */
+const NAMED_FILES = 20;
+
+/** What a check found, in a line: for its message and for the output channel. */
+function summaryOf(context: OperationContext, where: string, found: FolderCheck, fragments: number): string {
+  const { l10n } = context;
+  const parts = [l10n.t('Diagrams checked in {0}: {1}', where, String(found.checked))];
+  if (found.failing > 0) {
+    parts.push(l10n.t('With errors: {0}', String(found.failing)));
+  }
+  if (found.warned > 0) {
+    parts.push(l10n.t('With warnings: {0}', String(found.warned)));
+  }
+  if (found.checked < found.total) {
+    parts.push(l10n.t('Not checked because the check was stopped: {0}', String(found.total - found.checked)));
+  } else if (found.checked > 0 && found.problems.length === 0) {
+    parts.push(l10n.t('No problems found'));
+  }
+  if (fragments > 0) {
+    parts.push(l10n.t('PlantUML files with no start line, not checked on their own: {0}', String(fragments)));
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * A problem as the output channel has it: the path of its file with its
+ * line as `path(line)`, which the Output panel makes a link of for a file
+ * of the workspace, then what the Problems panel would say; and the same
+ * for the place in an included file the problem is in.
+ */
+function problemLine(context: OperationContext, problem: FoundProblem): string {
+  const { l10n } = context;
+  const place = (file: string, line: number): string => `${file}(${String(line + 1)})`;
+  const severity = problem.severity === 'error' ? l10n.t('Error') : l10n.t('Warning');
+  const words = `${place(vscode.Uri.parse(problem.document).fsPath, problem.line)}: ${severity}: ${problem.message} [${problem.code}]`;
+  return problem.related === undefined
+    ? words
+    : `${words} ${place(problem.related.file, problem.related.line)}: ${problem.related.message}`;
+}
+
+/** Writes what a check found to the output channel: each problem, the files that were not checked, and `summary`. */
+function logCheck(
+  context: OperationContext,
+  workspace: WorkspaceService,
+  where: string,
+  found: FolderCheck,
+  fragments: readonly vscode.Uri[],
+  summary: string
+): void {
+  const { l10n, logger } = context;
+  if (found.problems.length > 0) {
+    logger.info(l10n.t('Problems of the diagrams in {0}:', where));
+    for (const problem of found.problems) {
+      logger.info(problemLine(context, problem));
+    }
+  }
+  if (fragments.length > 0) {
+    const named = fragments.slice(0, NAMED_FILES).map((uri) => workspace.relativePath(uri));
+    if (fragments.length > named.length) {
+      named.push(l10n.t('…and {0} more', String(fragments.length - named.length)));
+    }
+    logger.info(
+      l10n.t('PlantUML files with no start line are not checked on their own, as lines for other files to include: {0}.', named.join(', '))
+    );
+  }
+  logger.info(summary);
+}
+
+/**
+ * Lists the problems a check found, and goes to the line of the one
+ * picked. The line is that of the diagrams as they were checked: when
+ * those of the file have changed since, it is gone to all the same, with a
+ * word that the problem may have moved.
+ */
+async function goToProblem(
+  context: OperationContext,
+  workspace: WorkspaceService,
+  where: string,
+  sources: readonly FolderSource[],
+  found: FolderCheck
+): Promise<void> {
+  const { l10n } = context;
+  const picked = await context.ask.one(
+    found.problems.map((problem) => ({
+      label: `$(${problem.severity === 'error' ? 'error' : 'warning'}) ${workspace.relativePath(vscode.Uri.parse(problem.document))}:${String(problem.line + 1)}`,
+      description: problem.code,
+      detail: problem.message,
+      problem,
+    })),
+    {
+      title: l10n.t('Problems of the diagrams in {0}', where),
+      placeHolder: l10n.t('Select a problem to go to its line'),
+      matchOnDescription: true,
+      matchOnDetail: true,
+    }
+  );
+  if (picked === undefined) {
+    return;
+  }
+  const { document, line } = picked.problem;
+  const uri = vscode.Uri.parse(document);
+  const checked = sources.find((source) => source.uri.toString() === document);
+  const now = checked === undefined ? null : await folderSource(uri, checked.plantUml).catch(() => null);
+  const changed = now === null || JSON.stringify(now.blocks) !== JSON.stringify(checked?.blocks);
+  try {
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { selection: new vscode.Range(line, 0, line, 0) });
+  } catch (error: unknown) {
+    // A file that is no longer there has changed: said below.
+    if (!changed) {
+      throw error;
+    }
+  }
+  if (changed) {
+    void context.notify.warn(
+      l10n.t(
+        '{0} changed after its diagrams were checked, so the problem may be on another line now. Check the folder again.',
+        workspace.relativePath(uri)
+      )
+    );
+  }
+}
+
+/** Declares the command that checks every diagram under a folder. */
+export function registerFolderCheck(module: ModuleBuilder): void {
+  module.commands.handle(CheckFolderDiagrams, {
+    inject: { renderer: Renderer, palettes: Palettes, settings: Settings.token, workspace: Workspace },
+    execute: async (context: OperationContext, args, { renderer, palettes, settings, workspace }): Promise<void> => {
+      const { l10n } = context;
+      // It reads the files of the folder and what their diagrams include:
+      // only in a workspace trusted to have its files read.
+      if (!vscode.workspace.isTrusted) {
+        await notifyWith(
+          context,
+          'warn',
+          l10n.t('Checking the diagrams of a folder is unavailable in Restricted Mode. Trust this workspace to check them.'),
+          [{ title: l10n.t('Manage Workspace Trust'), run: (): Promise<unknown> => context.commands.execute('workbench.trust.manage') }]
+        );
+        return;
+      }
+      const folder = await chosenFolder(context, workspace, args[0], l10n.t('Check Diagrams'));
+      if (folder === null) {
+        return;
+      }
+      const where = workspace.relativePath(folder);
+
+      const documents = await context.progress.run(
+        { title: l10n.t('Looking for diagrams…'), cancellable: true },
+        (_report, signal) => folderDocuments(folder, signal)
+      );
+      if (documents === undefined) {
+        return;
+      }
+      // Part of a folder is never checked as if it were the whole. Without a
+      // folder, the command asks for one.
+      const chooseFolder: NoticeAction = {
+        title: l10n.t('Choose Folder…'),
+        run: () => context.commands.execute(CheckFolderDiagrams.descriptor.id),
+      };
+      if (documents === null) {
+        void notifyWith(
+          context,
+          'warn',
+          l10n.t(
+            '{0} has more than {1} Markdown and PlantUML files, too many to check at once. Choose a smaller folder.',
+            where,
+            String(MAX_DOCUMENTS)
+          ),
+          [chooseFolder]
+        );
+        return;
+      }
+      const sources = documents.filter((source) => source.blocks.length > 0);
+      // A PlantUML file has no diagram when it has no start line: it is
+      // checked where it is included, as the Problems panel does.
+      const fragments = documents.filter((source) => source.plantUml && source.blocks.length === 0).map((source) => source.uri);
+      // Every diagram is checked, named or not.
+      const total = sources.reduce((sum, source) => sum + source.blocks.length, 0);
+      if (total > MAX_BULK_DIAGRAMS) {
+        void notifyWith(
+          context,
+          'warn',
+          l10n.t('{0} has more than {1} diagrams, too many to check at once. Choose a smaller folder.', where, String(MAX_BULK_DIAGRAMS)),
+          [chooseFolder]
+        );
+        return;
+      }
+      if (total === 0 && fragments.length === 0) {
+        void context.notify.info(l10n.t('No diagrams to check in {0}.', where));
+        return;
+      }
+
+      const found = await context.progress.run({ title: l10n.t('Checking diagrams…'), cancellable: true }, (report, signal) => {
+        // Every diagram of the folder is drawn from the same reads, and
+        // apart from the previews: nothing drawn here is kept or followed.
+        const draw = drawWith(renderer, settings, l10n, undefined, new ReadSnapshot(scanText));
+        return checkDiagrams(
+          {
+            labels: problemLabels(l10n),
+            // In the palette the Problems panel draws in.
+            draw: async (source, document) => {
+              const dark = await palettes.resolve(source, isDark(settings.read().values[CONFIG.THEME]));
+              const { svg, failedIncludes, log } = await draw(source, dark, document);
+              return { svg, failedIncludes, requests: log?.requests ?? [] };
+            },
+            stopped: () => signal.aborted,
+            progress: (document, done) => {
+              report.report({
+                message: `${workspace.relativePath(vscode.Uri.parse(document))} (${String(done + 1)}/${String(total)})`,
+                increment: 100 / total,
+              });
+            },
+          },
+          sources.map((source) => ({ document: source.uri.toString(), blocks: source.blocks }))
+        );
+      });
+
+      const summary = summaryOf(context, where, found, fragments.length);
+      logCheck(context, workspace, where, found, fragments, summary);
+      if (found.problems.length === 0) {
+        // The files that were not checked are named in the output channel.
+        void notifyWith(context, 'info', summary, fragments.length > 0 ? [outputButton(context)] : []);
+        return;
+      }
+      // A message, not the list at once: the check may end while something
+      // else is being typed, and a list would take the keys.
+      await notifyWith(context, 'warn', summary, [
+        {
+          title: l10n.t('Go to Problem…'),
+          run: (): Promise<void> => goToProblem(context, workspace, where, sources, found),
+        },
+        outputButton(context),
+      ]);
+    },
+  });
+}

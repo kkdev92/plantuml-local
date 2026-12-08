@@ -47,7 +47,7 @@ Before reporting a problem or working on this project, read the [project guide](
 - **Offline Rendering**: No Java, no PlantUML server, no network connection required — nothing to install besides the extension
 - **C4 and Azure Libraries**: `!include <C4/C4_Container>` and the other C4 modules, and the Azure icons with `!include <azure/…>`, ship inside the extension and render offline
 - **Fault-Tolerant**: A syntax error shows up inline at the broken diagram; the rest of the page stays intact
-- **Problems Panel**: Errors, warnings and unsupported syntax in the diagrams of open Markdown and PlantUML files are listed with their line, preview or not
+- **Problems Panel**: Errors, warnings and unsupported syntax in the diagrams of open Markdown and PlantUML files are listed with their line, preview or not; *Check All Diagrams in Folder* checks those of a whole folder, closed files included
 - **Writing Help**: Completion for start lines, directives, themes, icons and the names a diagram and the files it includes define, with parameter hints, snippets, nineteen diagram templates and quick fixes
 - **Go to Definition**: `F12`, Ctrl+Click and Peek lead from a call, a variable or a participant to where the diagram, a file it includes or a bundled library defines or declares it
 - **Find All References**: `Shift+Alt+F12`, `Shift+F12` and Peek list each use of a procedure, function, variable or participant, in the diagram and the files it includes
@@ -178,7 +178,7 @@ The guides say how each part works, with examples:
   ![Typing puml and Ctrl+Space in a Markdown file inserts a sequence diagram template; Tab moves through its names while the preview draws it](images/insert-template.gif)
 
 - **[Finding and renaming](docs/navigating.md)**: Go to Definition, Find All References, Go to Symbol in Workspace, and Rename Symbol on the alias of a participant.
-- **[Problems](docs/problems.md)**: what the Problems panel lists for the diagrams of open Markdown and PlantUML files.
+- **[Problems](docs/problems.md)**: what the Problems panel lists for the diagrams of open Markdown and PlantUML files, and checking every diagram of a folder at once.
 
   ![Three diagrams with problems: the lines marked in the editor, the engine's messages in the preview, and the list in the Problems panel](images/problems-panel.png)
 
