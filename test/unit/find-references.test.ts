@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { libraryLines } from '../../src/includes/included-lines';
+import { calledElements } from '../../src/language/called-elements';
+import { declarationsOf } from '../../src/language/declarations';
 import { readDiagram } from '../../src/language/macro-help';
 import { diagramReading, type DiagramLines, type MacroSources } from '../../src/language/macros';
 import {
@@ -13,7 +16,20 @@ import {
 /** A diagram whose start line is line 0 of its document, so that line `n` of the document is `lines[n - 1]`. */
 const diagramOf = (lines: readonly string[]): DiagramLines => ({ lines, numbers: lines.map((_, index) => index + 1) });
 
-/** Sources that read the local files of `files`, a file's id being its path under `/w/`, and no bundled library. */
+/** What file `c4_context` of a bundled library `c4` declares here: three procedures written as those of C4. */
+const C4_CONTEXT = [
+  '!procedure Person($alias, $label)',
+  'rectangle "$label" as $alias',
+  '!endprocedure',
+  '!procedure System($alias, $label)',
+  'rectangle "$label" as $alias',
+  '!endprocedure',
+  '!procedure Rel($from, $to, $label)',
+  '$from --> $to : $label',
+  '!endprocedure',
+];
+
+/** Sources that read the local files of `files`, a file's id being its path under `/w/`, and the one file of a bundled library above. */
 function sourcesOf(
   files: Record<string, string[]>,
   texts: Map<string, string>,
@@ -29,7 +45,13 @@ function sourcesOf(
       texts.set(read.id, read.text);
       return Promise.resolve(read);
     },
-    library: () => Promise.resolve(undefined),
+    library(library, key) {
+      if (library !== 'c4') {
+        return Promise.resolve(undefined);
+      }
+      const read = libraryLines(C4_CONTEXT.join('\n'));
+      return Promise.resolve(key === 'c4_context' ? declarationsOf(read.lines, read.numbers) : null);
+    },
     cancelled,
   };
 }
@@ -57,12 +79,15 @@ async function references(
   }
   const texts = new Map<string, string>();
   const whole = await diagramReading(diagram, sourcesOf(files, texts));
+  const called = (await calledElements(read, (at) => whole.at(at))) ?? [];
   const goal: ReferenceGoal | null =
-    'goal' in subject ? subject.goal : goalOfName(await whole.at(line), subject.name, diagram, diagram.lines[here] ?? '');
+    'goal' in subject
+      ? subject.goal
+      : goalOfName(await whole.at(line), subject.name, diagram, diagram.lines[here] ?? '', called);
   if (goal === null) {
     return 'nothing read';
   }
-  const places = await referencesTo(goal, read, whole, texts, () => false);
+  const places = await referencesTo(goal, read, whole, texts, () => false, called);
   return places === null ? 'not wanted' : places.map(show);
 }
 
@@ -147,6 +172,21 @@ describe('references', () => {
     expect(await references(lines, 3, 10)).toBe('nothing read');
     expect(await references(lines, 3, 5)).toBe('nothing read');
     expect(await references(lines, 3, 0)).toEqual(['3:0-1']);
+  });
+
+  it('finds an element a call of a bundled library declares, from the call and from each line that names it', async () => {
+    const lines = [
+      '!include <c4/c4_context>',
+      'Person(customer, "Customer")',
+      'System(shop, "customer shop")',
+      'Rel(customer, shop, "customer orders")',
+      'customer --> shop : pays',
+    ];
+    expect(await references(lines, 2, 8)).toEqual(['4:4-12', '5:0-8']);
+    expect(await references(lines, 4, 5)).toEqual(['4:4-12', '5:0-8']);
+    expect(await references(lines, 5, 14)).toEqual(['4:14-18', '5:13-17']);
+    // Without the library, the call declares nothing.
+    expect(await references(lines.slice(1), 1, 8)).toBe('nothing read');
   });
 
   it('leaves out a place that text not read may define again', async () => {

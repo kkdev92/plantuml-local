@@ -111,4 +111,23 @@ describe('aliasesOf', () => {
       aliases(['A -> B : call "foo" as bar', "' participant \"x\" as y", 'note left', 'participant "x" as z', 'end note'])
     ).toEqual([]);
   });
+
+  it('lists what the calls of a bundled library declare after the others, by the same rules', () => {
+    const lines = ['participant "注文係" as A', 'usecase "One" as twice'];
+    expect(
+      aliasesOf(lines, protect(lines, false), [
+        { name: 'customer', display: 'Customer' },
+        { name: 'A', display: 'Other' },
+        { name: 'twice', display: 'One' },
+        { name: 'bare', display: '' },
+        { name: 'two.words', display: 'Cut' },
+        { name: 'again', display: 'First' },
+        { name: 'again', display: 'Second' },
+      ])
+    ).toEqual([
+      { name: 'twice', display: 'One' },
+      { name: 'customer', display: 'Customer' },
+      { name: 'bare', display: '' },
+    ]);
+  });
 });

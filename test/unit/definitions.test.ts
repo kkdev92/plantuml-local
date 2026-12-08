@@ -262,6 +262,24 @@ describe('elementsNamed', () => {
     ]);
     expect(elementsNamed(found.diagram, 'P')).toEqual([{ line: 1, start: 8, end: 9, last: 3 }]);
   });
+
+  it('finds what a call of a bundled library declares too, among the lines that declare the name', () => {
+    const lines = ['@startuml', 'Person(customer, "Customer")', 'actor customer', 'Rel(‸customer, shop, "orders")', '@enduml'];
+    const found = at(lines).found;
+    if (found === null) {
+      throw new Error('no name');
+    }
+    const called = [
+      { name: 'shop', line: 9, start: 7, end: 11, keyword: 'System', display: 'Shop' },
+      { name: 'customer', line: 1, start: 7, end: 15, keyword: 'Person', display: 'Customer' },
+    ];
+    expect(elementsNamed(found.diagram, 'customer', called)).toEqual([
+      { line: 1, start: 7, end: 15, last: 1 },
+      { line: 2, start: 6, end: 14, last: 2 },
+    ]);
+    expect(elementsNamed(found.diagram, 'shop', called)).toEqual([{ line: 9, start: 7, end: 11, last: 9 }]);
+    expect(elementsNamed(found.diagram, 'customer')).toEqual([{ line: 2, start: 6, end: 14, last: 2 }]);
+  });
 });
 
 describe('elementDescribed', () => {
@@ -333,6 +351,27 @@ describe('elementDescribed', () => {
     expect(elementDescribed(found.diagram, 'C')).toBeNull();
     expect(elementDescribed(found.diagram, 'Q')).toBeNull();
     expect(elementDescribed(found.diagram, 'P')).toMatchObject({ keyword: 'package', line: 1, declaration: 'package P {' });
+  });
+
+  it('describes what one call of a bundled library declares: the procedure called, the label given and the line', () => {
+    const found = at(['@startuml', '  Person(customer, "Customer")  ', 'participant Twice', '‸customer -> Twice', '@enduml']).found;
+    if (found === null) {
+      throw new Error('no name');
+    }
+    const called = [
+      { name: 'customer', line: 1, start: 9, end: 17, keyword: 'Person', display: 'Customer' },
+      { name: 'Twice', line: 1, start: 0, end: 5, keyword: 'System', display: '' },
+    ];
+    expect(elementDescribed(found.diagram, 'customer', called)).toEqual({
+      keyword: 'Person',
+      display: 'Customer',
+      line: 1,
+      declaration: 'Person(customer, "Customer")',
+    });
+    // One a line with a keyword declares as well is declared twice, as one two calls declare is.
+    expect(elementDescribed(found.diagram, 'Twice', called)).toBeNull();
+    expect(elementDescribed(found.diagram, 'customer', [...called, ...called])).toBeNull();
+    expect(elementDescribed(found.diagram, 'customer')).toBeNull();
   });
 });
 

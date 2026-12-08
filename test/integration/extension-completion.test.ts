@@ -133,6 +133,35 @@ describe('completion (dist)', () => {
       '@enduml',
     ].join('\n');
 
+    it('offers what the calls of a bundled library declare as aliases of the diagram, each with its label', async () => {
+      const document = makeEditor(
+        'file:///c/names/c4.puml',
+        [
+          '@startuml',
+          '!include <C4/C4_Context>',
+          'Person(customer, "Customer")',
+          'System(shop, "Web Shop")',
+          'Rel(cu',
+          '@enduml',
+        ].join('\n'),
+        0,
+        { languageId: 'plantuml' }
+      ).document;
+
+      const items = (await invoke(document, 4, 6)) ?? [];
+      expect(items.slice(0, 2)).toMatchObject([
+        {
+          label: { label: 'customer', description: 'Customer' },
+          kind: vscodeStub.CompletionItemKind.Variable,
+          detail: 'Alias in this diagram',
+        },
+        { label: { label: 'shop', description: 'Web Shop' }, detail: 'Alias in this diagram' },
+      ]);
+      // Once, as an alias: not again as a word of the diagram.
+      expect(items.filter((item) => labelOf(item) === 'customer')).toHaveLength(1);
+      expect(items.filter((item) => labelOf(item) === 'shop')).toHaveLength(1);
+    });
+
     it('offers the aliases with what they stand for, then the snippets of the diagram type, then its words', async () => {
       const document = makeEditor('file:///c/names/flows.puml', flows, 0, { languageId: 'plantuml' }).document;
 

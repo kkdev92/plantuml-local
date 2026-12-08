@@ -25,6 +25,7 @@ import {
   type CompletionData,
   type Suggestions,
 } from '../language/completion';
+import { calledElements, startsCalls, type CalledElement } from '../language/called-elements';
 import { callAt } from '../language/calls';
 import {
   definitionsOf,
@@ -517,6 +518,28 @@ export function registerCompletion(module: ModuleBuilder): void {
       };
 
       /**
+       * The elements the calls of a bundled library declare in `diagram`
+       * (src/language/called-elements.ts), read as the documents are now:
+       * none where no line starts with a call, for which nothing is read,
+       * and none in a document larger than what the background reads.
+       * Undefined once the request is `stale`.
+       */
+      const calledIn = async (
+        document: vscode.TextDocument,
+        diagram: DiagramLines,
+        stale: () => boolean
+      ): Promise<readonly CalledElement[] | undefined> => {
+        const read = readDiagram(diagram);
+        if (!startsCalls(read) || pastAnalysisLimits(document.getText())) {
+          return [];
+        }
+        const reading = await readingFor(document, stale);
+        const whole = await diagramReading(diagram, reading.sources);
+        const called = stale() ? null : await calledElements(read, (line) => whole.at(line));
+        return called === null || stale() ? undefined : called;
+      };
+
+      /**
        * Markdown for a hover, the details of a completion item or the
        * parameter hints: untrusted and without HTML, so that nothing in it
        * runs a command or loads anything.
@@ -610,6 +633,8 @@ export function registerCompletion(module: ModuleBuilder): void {
         if (where === null) {
           return undefined;
         }
+        const version = document.version;
+        const stale = (): boolean => token?.isCancellationRequested === true || document.version !== version;
         const column = position.character - where.offset;
         const place = macroPlace(where.source, where.line, column, {
           bare: where.bare,
@@ -634,8 +659,15 @@ export function registerCompletion(module: ModuleBuilder): void {
           vscode.workspace
             .getConfiguration('editor', { uri: document.uri, languageId: 'plantuml' })
             .get<string>('wordBasedSuggestions') ?? 'offWithInlineSuggestions';
+        // What the calls of a bundled library declare is offered with the aliases the lines declare.
+        const lines = diagramLinesAt(where.source, where.line, { bare: where.bare, first: position.line - where.line });
+        const called = lines === null ? [] : await calledIn(document, lines.diagram, stale);
+        if (called === undefined) {
+          return undefined;
+        }
         const found = suggestNames(where.source, where.line, column, {
           bare: where.bare,
+          called,
           words:
             setting === 'off'
               ? 'never'
@@ -961,9 +993,9 @@ export function registerCompletion(module: ModuleBuilder): void {
        * on the path of an include of a bundled library, the start of its file;
        * on a call or a variable, where what it stands for is defined, each
        * definition it may stand for from its line to the end of its body,
-       * its name selected; on a name that a line of the diagram declares with
-       * a keyword, each such line. Nothing where text that was not read may
-       * define the name again.
+       * its name selected; on a name that a line of the diagram declares,
+       * with a keyword or by calling a bundled library, each such line.
+       * Nothing where text that was not read may define the name again.
        */
       const definitionLinks = async (
         document: vscode.TextDocument,
@@ -1012,10 +1044,11 @@ export function registerCompletion(module: ModuleBuilder): void {
         if (entry === null) {
           // No procedure, function, macro or variable has the name: an element the diagram declares may.
           const element = found.call ? null : found.element;
-          if (element === null) {
+          const called = element === null ? undefined : await calledIn(document, found.diagram, stale);
+          if (element === null || called === undefined) {
             return undefined;
           }
-          const links = elementsNamed(found.diagram, element.name).map((declared): vscode.LocationLink => {
+          const links = elementsNamed(found.diagram, element.name, called).map((declared): vscode.LocationLink => {
             const indent = indentOf(declared.line);
             return {
               originSelectionRange: here(element.start, element.end),
@@ -1071,8 +1104,9 @@ export function registerCompletion(module: ModuleBuilder): void {
        * the definition whose name the cursor is on; with `includeDeclaration`,
        * that definition too. A procedure, function, macro or variable is
        * looked for in the diagram and in the local files its includes read,
-       * each line of a file as the diagram first reads it; an element, in the
-       * diagram alone. Other diagrams and the files of the bundled libraries
+       * each line of a file as the diagram first reads it; an element, which
+       * a keyword or a call of a bundled library declares, in the diagram
+       * alone. Other diagrams and the files of the bundled libraries
        * are not searched. A place where text that was not read may stand for
        * the name is not counted, which the Language Status and the output
        * tell, as they tell when the list stops at its limit.
@@ -1111,6 +1145,10 @@ export function registerCompletion(module: ModuleBuilder): void {
         if (stale() || whole.macros.status === 'cancelled') {
           return undefined;
         }
+        const called = await calledElements(inDiagram, (line) => whole.at(line));
+        if (called === null || stale()) {
+          return undefined;
+        }
 
         // What the cursor names: the definition whose name it is on, or what Go to Definition goes to from it.
         let goal: ReferenceGoal;
@@ -1121,7 +1159,7 @@ export function registerCompletion(module: ModuleBuilder): void {
           if (stale() || macros.status === 'cancelled') {
             return undefined;
           }
-          const named = goalOfName(macros, subject.name, diagram, diagram.lines[here] ?? '');
+          const named = goalOfName(macros, subject.name, diagram, diagram.lines[here] ?? '', called);
           if (named === null) {
             // Nothing to look for, maybe as text that was not read defines it: why, as Go to Definition says.
             report(document, { reasons: reading.reasonsOf(whole.macros), cut: false });
@@ -1147,7 +1185,7 @@ export function registerCompletion(module: ModuleBuilder): void {
         // The definitions first, so that the limit leaves them in.
         if (context.includeDeclaration) {
           if ('element' in goal) {
-            for (const { line, start, end } of elementsNamed(diagram, goal.element)) {
+            for (const { line, start, end } of elementsNamed(diagram, goal.element, called)) {
               const indent = quote(line);
               add(document.uri, line, indent + start, indent + end);
             }
@@ -1163,7 +1201,7 @@ export function registerCompletion(module: ModuleBuilder): void {
         }
 
         // In the diagram, then in the local files its includes read (src/language/find-references.ts).
-        const places = await referencesTo(goal, inDiagram, whole, reading.texts, stale);
+        const places = await referencesTo(goal, inDiagram, whole, reading.texts, stale, called);
         if (places === null) {
           return undefined;
         }
@@ -1195,8 +1233,10 @@ export function registerCompletion(module: ModuleBuilder): void {
        * it reads, found as a drawing finds it, or why it reads none; on a
        * call or a variable, each definition it may stand for, with how sure
        * that is, as the completion describes it; on any other name that one
-       * line of the diagram declares with a keyword, that element: its
-       * keyword, the name shown for an alias and the declaring line; on a
+       * line of the diagram declares, with a keyword or by calling a bundled
+       * library, that element: its keyword or the procedure called, the name
+       * shown for an alias or the label the call gives, and the declaring
+       * line; on a
        * style item or a skinparam the completion offers
        * (src/language/style.ts), its help. Nothing in a comment, on the
        * keywords of a diagram or the other skinparam and style names, nor on
@@ -1320,7 +1360,11 @@ export function registerCompletion(module: ModuleBuilder): void {
             // element the diagram declares under it, where one line does,
             // unless the line shows its words as text, as a title does.
             const named = found.call || showsText(line) ? null : found.element;
-            const element = named === null ? null : elementDescribed(found.diagram, named.name);
+            const called = named === null ? [] : await calledIn(document, found.diagram, stale);
+            if (called === undefined) {
+              return undefined;
+            }
+            const element = named === null ? null : elementDescribed(found.diagram, named.name, called);
             if (named !== null && element !== null) {
               return hover(
                 elementSections(element, read.labels.line(read.labels.diagram, element.line + 1)),

@@ -21,10 +21,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number, so `ORD` in a message reads as the participant "Order service"
   without going to its declaration. It is the same from the declaration and
   from a reference, in `.puml` files and in Markdown blocks. A name declared
-  more than once, the name of something only a procedure or an included file
-  creates, and a word that is only text — in a label, a note, a comment or a
-  title — get no hover; a name the preprocessor defines shows its
-  definition, as before.
+  more than once, the name of something only a procedure of the diagram or
+  an included file creates, and a word that is only text — in a label, a
+  note, a comment or a title — get no hover; a name the preprocessor defines
+  shows its definition, as before.
+- **The elements of a C4 or Azure diagram are found like those a keyword
+  declares.** A call of the bundled libraries that draws an element —
+  `Person(customer, "Customer")`, `Container(web, "Web", "TypeScript")`,
+  `System_Boundary(shop, "Shop")`, `AzureFunction(fn, "Orders", "Node")` —
+  declares its alias. *Go to Definition* leads to that call from
+  `Rel(customer, web, "orders")` and from `customer --> web` alike, *Find
+  All References* lists each line that names the alias, the hover shows the
+  procedure called, the label given and the declaring line, and the
+  completion offers the alias with its label, as it offers the aliases
+  written with `as`. The alias is read from the call as written, with
+  nothing run: each procedure of the library whose first parameter is the
+  alias counts, while a call that the diagram or an included file of the
+  workspace defines again, a call in the body of a procedure, and an alias
+  in quotes or put together from a variable do not. The Outline and *Go to
+  Symbol in Workspace* do not list these elements.
 - **The Outline of a `.puml` file lists the procedures, functions and macros
   it defines.** They appear in the Outline view, the breadcrumbs and *Go to
   Symbol in Editor* (`Ctrl+Shift+O`), each by its name with its parameters

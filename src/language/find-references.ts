@@ -1,4 +1,5 @@
 import { splitLines } from '../core/lines';
+import type { CalledElement } from './called-elements';
 import {
   declaredAt,
   definitionsOfName,
@@ -19,7 +20,9 @@ import { sameMacro, type DiagramLines, type DiagramReading, type Macro, type Mac
  *
  * A procedure, function, macro or variable is looked for in the diagram
  * and in the local files its includes read, each line of a file as the
- * diagram first reads it; an element, in the diagram alone. Other diagrams
+ * diagram first reads it; an element, in the diagram alone, whether a
+ * keyword declares it or a call of a bundled library
+ * (src/language/called-elements.ts). Other diagrams
  * and the files of the bundled libraries are not searched. A place where
  * text that was not read may stand for the name is not one: nothing says
  * that it goes there.
@@ -67,15 +70,22 @@ export function referenceSubject(read: DiagramText, here: number, column: number
  * What the name `at`, written on the line `text` of `diagram`, refers to
  * where `macros` are defined: the definitions it may stand for, or, for a
  * name that is no call and that nothing defines, the element of that name
- * the diagram declares. Null when it stands for nothing that was read,
- * which text that was not read may be why.
+ * the diagram declares, with a keyword or by a call among `called`. Null
+ * when it stands for nothing that was read, which text that was not read
+ * may be why.
  */
-export function goalOfName(macros: Macros, at: NameWritten, diagram: DiagramLines, text: string): ReferenceGoal | null {
+export function goalOfName(
+  macros: Macros,
+  at: NameWritten,
+  diagram: DiagramLines,
+  text: string,
+  called: readonly CalledElement[] = []
+): ReferenceGoal | null {
   const entry = definitionsOfName(macros, at, text);
   if (entry !== null) {
     return entry.certainty === 'unresolved' ? null : { macros: entry.candidates.map(({ macro }) => macro) };
   }
-  return !at.call && at.element !== null && elementsNamed(diagram, at.element.name).length > 0
+  return !at.call && at.element !== null && elementsNamed(diagram, at.element.name, called).length > 0
     ? { element: at.element.name }
     : null;
 }
@@ -97,19 +107,21 @@ export interface ReferencePlace {
  * defined at each line (`whole` is what the diagram reads), then, for
  * definitions, in the local files its includes read (`texts`, by the id of
  * each), where what is defined is what the diagram has defined where it
- * first reads each line. A line that declares the element is its
- * definition, not a reference to it. Null once the answer is no longer
- * wanted (`stale`) or the reading was cancelled.
+ * first reads each line. A line that declares the element, with a keyword
+ * or by a call among `called`, is its definition, not a reference to it.
+ * Null once the answer is no longer wanted (`stale`) or the reading was
+ * cancelled.
  */
 export async function referencesTo(
   goal: ReferenceGoal,
   read: DiagramText,
   whole: DiagramReading,
   texts: ReadonlyMap<string, string>,
-  stale: () => boolean
+  stale: () => boolean,
+  called: readonly CalledElement[] = []
 ): Promise<ReferencePlace[] | null> {
   const { diagram } = read;
-  const declarations = 'element' in goal ? elementsNamed(diagram, goal.element) : [];
+  const declarations = 'element' in goal ? elementsNamed(diagram, goal.element, called) : [];
   /** Whether Go to Definition from `at`, on line `written` where `macros` are defined, goes to the goal. */
   const goesToGoal = (macros: Macros, at: Occurrence, written: string): boolean => {
     const entry = definitionsOfName(macros, at, written);
