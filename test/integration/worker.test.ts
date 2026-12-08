@@ -452,6 +452,32 @@ describe('render worker (dist)', () => {
       // A line it cannot read, not a call: the words for that stay.
       expect((await failureOf('$nothing("A")'))?.message).toMatch(/^Syntax Error\?/);
     });
+
+    it('in an expression is told of the name in other words, for a name no function has too, and the extension explains them', async () => {
+      const TWICE = ['!function $twice($a)', '!return $a * 2', '!endfunction'];
+      const ADD = ['!function $add($a, $b = 1)', '!return $a + $b', '!endfunction'];
+      const explained = (name: string): string =>
+        `No function named ${name} takes these arguments. Check the name and the number of arguments. In an expression, pass each parameter that has no default value by position, not by name.`;
+      // Too many arguments and too few, a parameter with no default passed by name, a name no
+      // function has, and a function of the engine's own: one it does not have, and one given too many.
+      for (const [call, name] of [
+        ['$twice(1, 2)', '$twice'],
+        ['$twice()', '$twice'],
+        ['$add($a = 5)', '$add'],
+        ['$nothing(1)', '$nothing'],
+        ['%nothing("a")', '%nothing'],
+        ['%strlen("a", "b")', '%strlen'],
+      ] as const) {
+        const failure = await failureOf(...TWICE, ...ADD, `!$x = ${call}`, 'Alice -> Bob : $x');
+        expect(failure, call).toEqual({ message: `Unknown built-in function ${name}`, line: 11 });
+        expect(errorMessage(failure?.message ?? '', englishMessages), call).toBe(explained(name));
+      }
+      // The same in a condition. Outside an expression the parameter passed by name is taken,
+      // and the calls that match are drawn.
+      expect((await failureOf(...TWICE, '!if $twice(1, 2) == 2', 'Alice -> Bob', '!endif'))?.message).toBe('Unknown built-in function $twice');
+      expect(await failureOf(...ADD, 'Alice -> Bob : $add($a = 5)')).toBeNull();
+      expect(await failureOf(...TWICE, ...ADD, '!$x = $twice(1) + $add(5, $b = 2)', 'Alice -> Bob : $x')).toBeNull();
+    });
   });
 
   describe('the colours a diagram sets itself (re-check on every engine update)', () => {

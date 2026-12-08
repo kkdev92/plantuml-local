@@ -126,6 +126,7 @@ describe('renderer error messages', () => {
     'java.lang.RuntimeException: Unsupported diagram type',
     'Infinite loop?',
     'Function not found $send',
+    'Unknown built-in function $twice',
     'For some reason, dot/GraphViz has crashed.',
     'Rendering abandoned after 20 rounds of loading resources; still missing: s20.puml (from C:\\docs\\s19.puml)',
     'cannot include notes.puml',
@@ -165,7 +166,41 @@ describe('renderer error messages', () => {
       '$send の呼び出しが定義と合いません。引数の数と、名前を付けて渡した引数の名前を確認してください。（parts/calls.puml の 2 行目）'
     );
     // What else the engine says of a function is left in its words.
-    for (const other of ['Unknown built-in function $twice', 'Function not found', 'Function not found $a $b', 'function not found $send']) {
+    for (const other of [
+      'Illegal call here. Is there a return directive in your function?',
+      'Function not found',
+      'Function not found $a $b',
+      'function not found $send',
+    ]) {
+      expect(errorMessage(other, english), other).toBe(other);
+      expect(errorMessage(other, ja), other).toBe(other);
+    }
+  });
+
+  it('explains a call in an expression that no function takes, keeping the name and where the call is', () => {
+    // The engine says this in an expression of a name no function has, its own
+    // or the diagram's, of a number of arguments no function of the name takes,
+    // and of a parameter with no default passed by name, which it does not count there.
+    const explained =
+      'No function named $twice takes these arguments. Check the name and the number of arguments. In an expression, pass each parameter that has no default value by position, not by name.';
+    const translated =
+      '$twice という名前で、この引数を取る関数がありません。名前と引数の数を確認してください。式の中では、既定値の無い引数は名前を付けずに順に渡してください。';
+    expect(errorMessage('Unknown built-in function $twice', english)).toBe(explained);
+    expect(errorMessage('Unknown built-in function $twice', ja)).toBe(translated);
+    // A name with no dollar sign, and a function of the engine's own.
+    expect(errorMessage('Unknown built-in function twice', english)).toBe(explained.replace('$twice', 'twice'));
+    expect(errorMessage('Unknown built-in function %strlen', english)).toBe(explained.replace('$twice', '%strlen'));
+    // In an included file, the file and the line stay.
+    expect(errorMessage('Unknown built-in function $twice (parts/calls.puml, line 2)', english)).toBe(`${explained} (parts/calls.puml, line 2)`);
+    expect(errorMessage('Unknown built-in function $twice (parts/calls.puml, line 2)', ja)).toBe(`${translated}（parts/calls.puml の 2 行目）`);
+    // Words near these are left as they are.
+    for (const other of [
+      'Unknown built-in function',
+      'Unknown built-in function $a $b',
+      'unknown built-in function $twice',
+      'Unknown function $twice',
+      'Bad number of arguments for $twice',
+    ]) {
       expect(errorMessage(other, english), other).toBe(other);
       expect(errorMessage(other, ja), other).toBe(other);
     }

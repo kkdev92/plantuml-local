@@ -126,6 +126,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missing. The problem, the preview and the export now say that the call does
   not match the definition, and to check the number of arguments and the
   names of any passed by name.
+- **A call in an expression that no function takes is explained.** In an
+  expression — the value of a variable, a condition, an argument — the engine
+  said *Unknown built-in function*, with the name, of a function of the
+  diagram's own called with the wrong number of arguments, as it does of a
+  name no function has. The problem, the preview and the export now say that
+  no function of that name takes these arguments, and to check the name and
+  the number of arguments. They also say what holds in an expression alone: a
+  parameter with no default value is passed there by position, not by name.
 - **The preview of a `.puml` file keeps the diagram in sight while its source
   has an error.** A line being typed is often not yet one PlantUML can read,
   and until now the diagram gave way to the error PlantUML draws at each such
