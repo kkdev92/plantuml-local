@@ -861,6 +861,63 @@ describe('export (dist)', () => {
     expect(warning).toContain('Image links were not updated because the Markdown file changed during export. Export again to update them.');
   });
 
+  it('update-references keeps what is written on a marked link, and names the one it could not read', async () => {
+    const text = [
+      '```plantuml kept',
+      '@startuml',
+      'A -> B : k',
+      '@enduml',
+      '```',
+      '',
+      '![How a request is kept](old/kept.svg#plantuml-local "A request")',
+      '',
+      '```plantuml added',
+      '@startuml',
+      'A -> B : a',
+      '@enduml',
+      '```',
+      '',
+      '```plantuml unread',
+      '@startuml',
+      'C -> D : u',
+      '@enduml',
+      '```',
+      '',
+      '![unread](images/unread.svg#plantuml-local) and more',
+    ].join('\n');
+    const editor = makeEditor('file:///c/kept/doc.md', text, 0);
+    vscodeStub._test.setActiveEditor(editor);
+    const warningsBefore = vscodeStub._test.notifications.warn.length;
+
+    await vscodeStub._test.registeredCommands.get('plantumlLocal.exportAllAndUpdateRefs')?.();
+
+    // The first link is led to the file and keeps its words, the second
+    // block gains its link, and the third keeps its line as it is, with no
+    // second reference above it.
+    const after = editor.document.getText();
+    const lines = after.split('\n');
+    expect(lines[6]).toBe('![How a request is kept](images/kept.svg#plantuml-local "A request")');
+    expect(lines.filter((line) => line.includes('#plantuml-local'))).toEqual([
+      lines[6],
+      '![added](images/added.svg#plantuml-local)',
+      '![unread](images/unread.svg#plantuml-local) and more',
+    ]);
+    const warning = vscodeStub._test.notifications.warn.slice(warningsBefore).join('\n');
+    expect(warning).toContain('Image links added: 1');
+    expect(warning).toContain('Image links updated: 1');
+    // By the line it is on once the link above it is in.
+    expect(lines[22]).toBe('![unread](images/unread.svg#plantuml-local) and more');
+    expect(warning).toContain('Image links that could not be read were left as they are (line 23).');
+
+    // Again: nothing to write, and the links are not said to be up to date.
+    const again = vscodeStub._test.notifications.warn.length;
+    await vscodeStub._test.registeredCommands.get('plantumlLocal.exportAllAndUpdateRefs')?.();
+    expect(editor.document.getText()).toBe(after);
+    const second = vscodeStub._test.notifications.warn.slice(again).join('\n');
+    expect(second).toContain('left as they are (line 23)');
+    expect(second).not.toContain('Image links are up to date');
+  });
+
   it('update-references links no block that the engine could not render', async () => {
     const text = [
       '```plantuml working',

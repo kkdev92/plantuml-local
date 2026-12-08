@@ -2,7 +2,13 @@ import MarkdownIt from 'markdown-it';
 import { describe, expect, it } from 'vitest';
 
 import { findPlantUmlBlocks } from '../../src/document/blocks';
-import { lineAfterEdits, managedReferenceOf, planReferenceEdits, type ReferenceEdit } from '../../src/export/references';
+import {
+  lineAfterEdits,
+  managedReferenceOf,
+  planReferenceEdits,
+  unreadReferences,
+  type ReferenceEdit,
+} from '../../src/export/references';
 
 const md = (...lines: string[]): string => lines.join('\n');
 const exported = (...names: string[]): Set<string> => new Set(names);
@@ -136,6 +142,73 @@ describe('planReferenceEdits', () => {
     expect(planReferenceEdits(text, exported('orders'), 'my diagrams')).toEqual([]);
   });
 
+  describe('a description written in place of the name', () => {
+    const planned = (line: string, directory = 'images'): string => {
+      const text = md(...BLOCK, '', line);
+      return apply(text, planReferenceEdits(text, exported('orders'), directory)).split('\n').slice(6).join('\n');
+    };
+
+    it('is left as written while the link leads to the exported file', () => {
+      for (const line of [
+        '![How an order is placed](images/orders.svg#plantuml-local)',
+        '![](images/orders.svg#plantuml-local)',
+        '![How an order is placed](images/orders.svg#plantuml-local "Placing an order")',
+        "![Orders](images/orders.svg#plantuml-local 'Placing an order')",
+        '![Orders](images/orders.svg#plantuml-local (Placing an order))',
+        '![Order [API] flow](images/orders.svg#plantuml-local)',
+        '![Order \\[API flow](images/orders.svg#plantuml-local)',
+        '![Orders](<images/orders.svg#plantuml-local> "Placing an order")  ',
+      ]) {
+        const text = md(...BLOCK, '', line);
+        expect(planReferenceEdits(text, exported('orders'), 'images'), line).toEqual([]);
+      }
+    });
+
+    it('stays when the diagram is renamed or the folder changes, with its title and the rest of the line', () => {
+      expect(planned('![How an order is placed](images/old-name.svg#plantuml-local)')).toBe(
+        '![How an order is placed](images/orders.svg#plantuml-local)'
+      );
+      expect(planned('  ![Order \\[API\\] flow](images/orders.svg#plantuml-local "Placing an order")  ', 'out')).toBe(
+        '  ![Order \\[API\\] flow](out/orders.svg#plantuml-local "Placing an order")  '
+      );
+      expect(planned('![](images/orders.svg#plantuml-local)', 'out')).toBe('![](out/orders.svg#plantuml-local)');
+      // The angle brackets come and go with what the path needs.
+      expect(planned('![Orders](images/orders.svg#plantuml-local "Placing an order")', 'my diagrams')).toBe(
+        '![Orders](<my diagrams/orders.svg#plantuml-local> "Placing an order")'
+      );
+      expect(planned('![Orders](<my diagrams/orders.svg#plantuml-local> "Placing an order")', 'images')).toBe(
+        '![Orders](images/orders.svg#plantuml-local "Placing an order")'
+      );
+    });
+
+    it('follows the diagram only while it is the name the export wrote', () => {
+      expect(planned('![old-name](images/old-name.svg#plantuml-local "Placing an order")')).toBe(
+        '![orders](images/orders.svg#plantuml-local "Placing an order")'
+      );
+      // Another diagram's name is a description like any other.
+      expect(planned('![billing](images/old-name.svg#plantuml-local)')).toBe('![billing](images/orders.svg#plantuml-local)');
+    });
+  });
+
+  it('leaves a hand-written reference to the same file alone when it has a title', () => {
+    const text = md(...BLOCK, '', '![my caption](images/orders.svg "Placing an order")');
+
+    expect(planReferenceEdits(text, exported('orders'), 'images')).toEqual([]);
+  });
+
+  it('adds no second reference where a marked one cannot be read', () => {
+    for (const lines of [
+      ['![orders](images/orders.svg#plantuml-local) and more'],
+      ['![orders](images/orders.svg#plantuml-local'],
+      ['![orders](images/orders.svg#plantuml-local "Placing an order)'],
+      ['![How an order', 'is placed](images/orders.svg#plantuml-local)'],
+    ]) {
+      const text = md(...BLOCK, '', ...lines, '', 'after');
+      expect(planReferenceEdits(text, exported('orders'), 'images'), lines[0]).toEqual([]);
+      expect(unreadReferences(text, exported('orders')), lines[0]).toEqual([6]);
+    }
+  });
+
   describe('inside block quotes and list items', () => {
     /** The image's place in the parsed document: the containers around it. */
     function containersOfImage(text: string, name: string): string[] {
@@ -230,6 +303,57 @@ describe('managedReferenceOf', () => {
     });
   });
 
+  it('reads a description with brackets in it and a title after the target, each as written', () => {
+    expect(
+      referenceOf(md(...BLOCK, '', '  ![Order \\[API\\] [v2] flow](<my diagrams/orders.svg#plantuml-local> "Placing an order")'))
+    ).toEqual({
+      line: 6,
+      alt: 'Order \\[API\\] [v2] flow',
+      target: 'my diagrams/orders.svg#plantuml-local',
+    });
+  });
+
+  it('reads a line as the Markdown parser does: the same description and target, or no image that is the whole line', () => {
+    /** What the parser makes of a line that is one image and nothing else: its description as written, and where it leads. */
+    function parsed(line: string): { alt: string; target: string } | null {
+      const children = new MarkdownIt().parseInline(line.trim(), {})[0]?.children ?? [];
+      const [image] = children;
+      return children.length === 1 && image?.type === 'image'
+        ? { alt: image.content, target: decodeURI(image.attrGet('src') ?? '') }
+        : null;
+    }
+    const lines = [
+      '![orders](images/orders.svg#plantuml-local)',
+      '  ![orders](  images/orders.svg#plantuml-local  )  ',
+      '![](images/orders.svg#plantuml-local)',
+      '![Order [API] flow](images/orders.svg#plantuml-local)',
+      '![Order \\[API flow](images/orders.svg#plantuml-local)',
+      '![How *an order* is `placed`](images/orders.svg#plantuml-local)',
+      '![Orders, with ![a mark](mark.png) and [a link](other.md)](images/orders.svg#plantuml-local)',
+      '![Orders](images/orders.svg#plantuml-local "Placing an order")',
+      '![Orders](images/orders.svg#plantuml-local "Placing \\"an\\" order (again)")',
+      "![Orders](images/orders.svg#plantuml-local 'Placing an order')",
+      '![Orders](images/orders.svg#plantuml-local (Placing an order))',
+      '![Orders](<my diagrams/orders.svg#plantuml-local>)',
+      '![Orders](<my diagrams/orders.svg#plantuml-local> "Placing an order")',
+      '![Orders](images/or(de)rs.svg#plantuml-local)',
+      // Not one image on a line of its own.
+      '![Orders](images/orders.svg#plantuml-local) and more',
+      '![Orders](images/orders.svg#plantuml-local',
+      '![Orders](images/orders.svg#plantuml-local "Placing an order)',
+      '![Orders](<images/orders.svg#plantuml-local "Placing an order")',
+      '![Order [API flow](images/orders.svg#plantuml-local)',
+      '![Orders](images/orders.svg#plantuml-local (Placing (an) order))',
+      '![Orders] (images/orders.svg#plantuml-local)',
+    ];
+
+    for (const line of lines) {
+      const read = referenceOf(md(...BLOCK, '', line));
+      expect(read === null ? null : { alt: read.alt, target: read.target }, line).toEqual(parsed(line));
+    }
+    expect(lines.filter((line) => parsed(line) !== null)).toHaveLength(14);
+  });
+
   it('takes no reference written by hand, inline in prose, past other text, outside the container, or after an unclosed fence', () => {
     expect(referenceOf(md(...BLOCK, '', '![my caption](images/orders.svg)'))).toBeNull();
     expect(referenceOf(md(...BLOCK, '', 'see ![orders](images/orders.svg#plantuml-local) inline'))).toBeNull();
@@ -239,6 +363,29 @@ describe('managedReferenceOf', () => {
     expect(referenceOf(md('```plantuml open', '@startuml', '', '![open](images/open.svg#plantuml-local)'))).toBeNull();
     // A fence the end of its quote closes, and a quote after it.
     expect(referenceOf(md('> ```plantuml q', '> @startuml', '', '> ![q](images/q.svg#plantuml-local)'))).toBeNull();
+  });
+});
+
+describe('unreadReferences', () => {
+  it('names no line the plan reads, writes or passes over', () => {
+    for (const lines of [
+      [],
+      ['![orders](images/orders.svg#plantuml-local)'],
+      ['![my caption](images/orders.svg)'],
+      ['see ![orders](images/orders.svg#plantuml-local) inline'],
+      ['![a photo](photos/desk.png) of the desk'],
+      ['Prose about #plantuml-local.'],
+    ]) {
+      expect(unreadReferences(md(...BLOCK, '', ...lines), exported('orders')), lines[0]).toEqual([]);
+    }
+  });
+
+  it('names the line of a marked reference it cannot read, for the exported diagrams only, where its container holds it', () => {
+    const broken = '![orders](images/orders.svg#plantuml-local) and more';
+
+    expect(unreadReferences(md(...BLOCK, '', broken), exported('orders'))).toEqual([6]);
+    expect(unreadReferences(md(...BLOCK, '', broken), exported('other'))).toEqual([]);
+    expect(unreadReferences(md('> ```plantuml q', '> @startuml', '> ```', '>', `> ${broken}`), exported('q'))).toEqual([4]);
   });
 });
 

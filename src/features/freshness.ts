@@ -182,8 +182,6 @@ function referenceProblemText(l10n: L10n, problem: ReferenceProblem): string {
       return l10n.t('The link {0} is not a path relative to this file.', problem.target);
     case 'elsewhere':
       return l10n.t('The link {0} does not lead to the file the diagram is exported to.', problem.target);
-    case 'name':
-      return l10n.t('The link shows the image as {0}, not by the name of the diagram.', problem.alt);
     case 'no-image':
       return l10n.t('The link {0} leads to an image that is not there.', problem.target);
   }

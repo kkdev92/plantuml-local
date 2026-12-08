@@ -550,9 +550,15 @@ describe('the marked image links after the blocks', () => {
     expect(await problems(linked('../images/orders.svg#plantuml-local'))).toEqual(['orders:6:elsewhere']);
   });
 
-  it('finds a link to another file, by another name, not relative or not decodable, or to an image not there', async () => {
+  it('finds no problem with a description or a title written on the link', async () => {
+    expect(await problems(linked('images/orders.svg#plantuml-local', 'How an order is placed'))).toEqual([]);
+    expect(await problems(linked('images/orders.svg#plantuml-local', ''))).toEqual([]);
+    expect(await problems(linked('images/orders.svg#plantuml-local "Placing an order"', 'Order [API] flow'))).toEqual([]);
+  });
+
+  it('finds a link to another file, not relative or not decodable, or to an image not there', async () => {
     expect(await problems(linked('images/old.svg#plantuml-local'))).toEqual(['orders:6:elsewhere']);
-    expect(await problems(linked('images/orders.svg#plantuml-local', 'Orders diagram'))).toEqual(['orders:6:name']);
+    expect(await problems(linked('images/old.svg#plantuml-local "Placing an order"', 'Order [API] flow'))).toEqual(['orders:6:elsewhere']);
     expect(await problems(linked('/images/orders.svg#plantuml-local'))).toEqual(['orders:6:invalid']);
     expect(await problems(linked('file:///repo/docs/images/orders.svg#plantuml-local'))).toEqual(['orders:6:invalid']);
     expect(await problems(linked('images/%FF.svg#plantuml-local'))).toEqual(['orders:6:invalid']);
