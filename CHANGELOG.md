@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-08
+
 ### Added
 
 - **A release on GitHub also carries the Sigstore bundle of its
@@ -1670,7 +1672,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/kkdev92/plantuml-local/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/kkdev92/plantuml-local/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/kkdev92/plantuml-local/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/kkdev92/plantuml-local/compare/v0.23.0...v1.0.0
