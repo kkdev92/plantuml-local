@@ -4,12 +4,14 @@ import {
   declaredAt,
   definitionsOfName,
   elementDeclaredAt,
+  elementDescribed,
   elementsNamed,
   labelStart,
   libraryIncludeAt,
   nameAt,
   occurrencesIn,
   parameterAt,
+  showsText,
   type NameAt,
 } from '../../src/language/definitions';
 import { readDiagram } from '../../src/language/macro-help';
@@ -259,6 +261,148 @@ describe('elementsNamed', () => {
       { line: 4, start: 6, end: 7, last: 4 },
     ]);
     expect(elementsNamed(found.diagram, 'P')).toEqual([{ line: 1, start: 8, end: 9, last: 3 }]);
+  });
+});
+
+describe('elementDescribed', () => {
+  it('describes the one element the diagram declares under a name: its keyword, the name shown for an alias, and its line as written', () => {
+    const found = at([
+      '@startuml',
+      '  participant "注文サービス" as ORD  ',
+      'database DB as "Orders"',
+      'class Order <<aggregate>> #lightblue {',
+      '}',
+      'abstract class Shape',
+      '‸ORD -> DB',
+      '@enduml',
+    ]).found;
+    if (found === null) {
+      throw new Error('no name');
+    }
+    expect(elementDescribed(found.diagram, 'ORD')).toEqual({
+      keyword: 'participant',
+      display: '注文サービス',
+      line: 1,
+      declaration: 'participant "注文サービス" as ORD',
+    });
+    expect(elementDescribed(found.diagram, 'DB')).toEqual({
+      keyword: 'database',
+      display: 'Orders',
+      line: 2,
+      declaration: 'database DB as "Orders"',
+    });
+    expect(elementDescribed(found.diagram, 'Order')).toEqual({
+      keyword: 'class',
+      display: '',
+      line: 3,
+      declaration: 'class Order <<aggregate>> #lightblue {',
+    });
+    expect(elementDescribed(found.diagram, 'Shape')).toEqual({
+      keyword: 'abstract',
+      display: '',
+      line: 5,
+      declaration: 'abstract class Shape',
+    });
+  });
+
+  it('describes what the diagram the cursor is in declares, on its line of the document', () => {
+    const first = at(TWO_DIAGRAMS.map((line, index) => (index === 3 ? `‸${line}` : line))).found;
+    const second = at(TWO_DIAGRAMS.map((line, index) => (index === 7 ? `‸${line}` : line))).found;
+    if (first === null || second === null) {
+      throw new Error('no name');
+    }
+    expect(elementDescribed(first.diagram, 'A')).toMatchObject({ display: '注文係', line: 1 });
+    expect(elementDescribed(second.diagram, 'A')).toMatchObject({ display: 'Other', line: 6 });
+    expect(elementDescribed(second.diagram, 'B')).toBeNull();
+  });
+
+  it('describes nothing under a name no line declares, or more than one does', () => {
+    const found = at([
+      '@startuml',
+      'package P {',
+      '  class C',
+      '}',
+      'class C',
+      'P -> Q : only in a relation',
+      '‸C -> P',
+      '@enduml',
+    ]).found;
+    if (found === null) {
+      throw new Error('no name');
+    }
+    expect(elementDescribed(found.diagram, 'C')).toBeNull();
+    expect(elementDescribed(found.diagram, 'Q')).toBeNull();
+    expect(elementDescribed(found.diagram, 'P')).toMatchObject({ keyword: 'package', line: 1, declaration: 'package P {' });
+  });
+});
+
+describe('showsText', () => {
+  it.each([
+    'title Order flow',
+    'title: Order flow',
+    '  Title Order',
+    'TITLE Order -> Shop',
+    'header Order page',
+    'footer Order page',
+    'center footer Order',
+    'Right  Header Order',
+    'leftheader Order',
+    'centerfooter -> Order : x',
+    'caption Order',
+    'legend right',
+    'mainframe Order',
+    'alt Order paid',
+    'else Order refused',
+    'opt Order',
+    'loop Order times',
+    'par',
+    'par2 Order',
+    'also Order',
+    'break Order',
+    'critical Order',
+    'group Order [label]',
+    'partition Order {',
+    'return Order done',
+    '== Order ==',
+    '====',
+    '...',
+    '...Order waits...',
+    `${String.fromCodePoint(0x2026)}Order`,
+    `${String.fromCodePoint(0xa0)}title Order`,
+    '\ttitle Order',
+  ])('takes the words of %j for text', (line) => {
+    expect(showsText(line)).toBe(true);
+  });
+
+  it.each([
+    'Order -> Shop : title',
+    'activate Order',
+    'destroy Order',
+    'note left of Order',
+    'note over Order : told',
+    'ref over Order, Shop : r',
+    'hide Order',
+    'Order : field',
+    'Order --> [*]',
+    'Order ..> Shop',
+    'Order == Shop',
+    '== Order',
+    '..Order..',
+    'participant "A title" as Order',
+    'class Order {',
+    'titles -> Order',
+    'title_page -> Order',
+    'alternative -> Order',
+    'returns -> Order',
+    'groups -> Order',
+    'left -> Order',
+    'left to right direction',
+    'center --> footer',
+    'right headers Order',
+    'end',
+    '',
+  ])('leaves the names of %j to be read', (line) => {
+    expect(showsText(line)).toBe(false);
   });
 });
 

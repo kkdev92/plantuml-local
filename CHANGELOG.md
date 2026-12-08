@@ -14,6 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `plantuml-local-<version>.vsix.sigstore.json`. Given to
   `gh attestation verify` with `--bundle`, it checks a file against that
   copy instead of the one GitHub keeps. The 1.0.2 release has one as well.
+- **Hovering the name of an element says what it stands for.** On a name
+  that one line of the diagram declares with its keyword — a participant, a
+  class, a component — the hover shows the keyword, the name the diagram
+  shows when the name is an alias, and the declaring line with its line
+  number, so `ORD` in a message reads as the participant "Order service"
+  without going to its declaration. It is the same from the declaration and
+  from a reference, in `.puml` files and in Markdown blocks. A name declared
+  more than once, the name of something only a procedure or an included file
+  creates, and a word that is only text — in a label, a note, a comment or a
+  title — get no hover; a name the preprocessor defines shows its
+  definition, as before.
 
 ### Changed
 

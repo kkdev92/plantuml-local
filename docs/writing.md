@@ -239,8 +239,22 @@ most, and says how many more there are. Above them, a line says where they
 are, what defines them and how sure that is, as the completion does:
 *conditional*, *ambiguous* or *unresolved* (see
 [Definitions and parameter hints](#definitions-and-parameter-hints)). Unlike
-Go to Definition, the hover also shows a definition marked *unresolved*. An
-element's name, such as a participant's, has no hover.
+Go to Definition, the hover also shows a definition marked *unresolved*.
+
+On any other name that a line of the same diagram declares with its keyword —
+a participant, a class, a component, as Go to Definition finds them — the
+hover says what the name stands for: the keyword, the name the diagram shows
+when the name hovered is an alias (`participant "Order service" as ORD`), and
+the declaring line as written, up to 200 characters, with its line. It is the
+same from the declaration and from a relation that uses the name. The name
+shown is the one the line writes, not what a drawing makes of it. A name that
+more than one line declares gets no hover, as nothing says which one is
+meant; nor does the name of something that only a procedure or an included
+file creates, such as a C4 element. A word that is only text gets none
+either: in a label, a note or a comment, and on a line that shows its words
+as they are — a title, a header, a footer, a caption, a legend or a frame,
+and in a sequence diagram the label of a group, a `return`, a divider or a
+delay.
 
 On the path of an `!include`, `!include_once`, `!include_many` or
 `!includesub`, and on the name and the folder of `!theme … from`, the hover

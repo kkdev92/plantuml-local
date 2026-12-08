@@ -55,16 +55,19 @@ import {
 } from '../language/macros';
 import {
   definitionsOfName,
+  elementDescribed,
   elementsNamed,
   libraryIncludeAt,
   nameAt,
   parameterAt,
+  showsText,
 } from '../language/definitions';
 import { goalOfName, referenceSubject, referencesTo, type ReferenceGoal } from '../language/find-references';
 import {
   builtinAt,
   codeBlock,
   definitionSections,
+  elementSections,
   escapeLines,
   escapeMarkdown,
   helpFor,
@@ -1191,10 +1194,14 @@ export function registerCompletion(module: ModuleBuilder): void {
        * OpenIconic icon, built-in help; on the path of an include, the file
        * it reads, found as a drawing finds it, or why it reads none; on a
        * call or a variable, each definition it may stand for, with how sure
-       * that is, as the completion describes it; on a style item or a
-       * skinparam the completion offers (src/language/style.ts), its help.
-       * Nothing in a comment, on the keywords of a diagram or the other
-       * skinparam and style names, nor on a name nothing defines.
+       * that is, as the completion describes it; on any other name that one
+       * line of the diagram declares with a keyword, that element: its
+       * keyword, the name shown for an alias and the declaring line; on a
+       * style item or a skinparam the completion offers
+       * (src/language/style.ts), its help. Nothing in a comment, on the
+       * keywords of a diagram or the other skinparam and style names, nor on
+       * a name nothing defines or more than one line declares, or on a word
+       * of a line that shows its words as text.
        */
       const hoverAt = async (
         document: vscode.TextDocument,
@@ -1307,6 +1314,18 @@ export function registerCompletion(module: ModuleBuilder): void {
                 definitionSections(describeEntry(entry, read.labels), definitionsOf(entry, read.labels), l10n),
                 found.start,
                 found.end
+              );
+            }
+            // No procedure, function, macro or variable has the name: the
+            // element the diagram declares under it, where one line does,
+            // unless the line shows its words as text, as a title does.
+            const named = found.call || showsText(line) ? null : found.element;
+            const element = named === null ? null : elementDescribed(found.diagram, named.name);
+            if (named !== null && element !== null) {
+              return hover(
+                elementSections(element, read.labels.line(read.labels.diagram, element.line + 1)),
+                named.start,
+                named.end
               );
             }
           }

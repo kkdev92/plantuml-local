@@ -31,7 +31,8 @@ import { declarations, type Declaration } from './symbols';
  * a line declares with its keyword: a participant, a class, a component
  * (src/language/symbols.ts). It is looked for in the diagram the cursor is
  * in alone, before the label of the line (what follows its `:`), and not
- * in quoted text: the same word in a label names nothing.
+ * in quoted text: the same word in a label names nothing. The hover
+ * describes such an element where one line alone declares it.
  *
  * Like the folding, this has no dependency on the `vscode` module.
  */
@@ -285,6 +286,92 @@ export function elementsNamed(diagram: DiagramLines, name: string): ElementDefin
   };
   declarations(diagram.lines.join('\n')).forEach(visit);
   return found;
+}
+
+/**
+ * First words of the lines that show what follows them as text, whatever
+ * the diagram: a title, a frame, a caption, a legend, a footer and a
+ * header, the last two also with their place written before them and no
+ * space between. The engine reads these before anything else a line could
+ * be, so `title A -> B` is a title.
+ */
+const TEXT_LINES: ReadonlySet<string> = new Set([
+  'title',
+  'mainframe',
+  'caption',
+  'legend',
+  'footer',
+  'header',
+  ...['left', 'right', 'center'].flatMap((place) => [`${place}footer`, `${place}header`]),
+]);
+/** First words of the lines of a sequence diagram that take a label and no name: its groups, and `return`. */
+const LABELLED_LINES: ReadonlySet<string> = new Set([
+  'opt',
+  'alt',
+  'loop',
+  'par',
+  'par2',
+  'break',
+  'critical',
+  'else',
+  'also',
+  'group',
+  'partition',
+  'return',
+]);
+/** A footer or a header with its place before it, a space between. */
+const PLACED_TEXT = /^(?:left|right|center)[ \t\u00A0]+(?:footer|header)(?![\p{L}\p{N}_.@])/iu;
+/** A divider (`== text ==`) and a delay (`...text...`). */
+const DIVIDER_OR_DELAY = /^(?:==.*==$|\.{3}|\u2026)/u;
+
+/**
+ * Whether the line `text` of a diagram shows its words as text and names no
+ * element: a title, a frame, a caption, a legend, a footer or a header; in
+ * a sequence diagram, a group with its label, a `return`, a divider and a
+ * delay. A word there that is also the name of an element is not a
+ * reference to it. The hover goes by this; Go to Definition takes any word
+ * before a label for a name.
+ */
+export function showsText(text: string): boolean {
+  const line = text.trim();
+  const first = (/^[\p{L}\p{N}_.@]*/u.exec(line)?.[0] ?? '').toLowerCase();
+  return TEXT_LINES.has(first) || LABELLED_LINES.has(first) || PLACED_TEXT.test(line) || DIVIDER_OR_DELAY.test(line);
+}
+
+/** An element a line of a diagram declares, as a hover describes it. */
+export interface ElementDescription {
+  /** The keyword that declares it, in lower case (`abstract` for `abstract class`). */
+  keyword: string;
+  /** The name the diagram shows for it, when the name hovered is its alias; else ''. */
+  display: string;
+  /** The line of the document that declares it, and that line as written, without the space around it. */
+  line: number;
+  declaration: string;
+}
+
+/**
+ * The one element the lines of `diagram` declare with a keyword under
+ * `name`: null when no line does, and when more than one does, as nothing
+ * says which of them a reference means.
+ */
+export function elementDescribed(diagram: DiagramLines, name: string): ElementDescription | null {
+  const found: Declaration[] = [];
+  const visit = (declared: Declaration): void => {
+    if (declared.name === name && declared.at !== undefined) {
+      found.push(declared);
+    }
+    declared.children.forEach(visit);
+  };
+  declarations(diagram.lines.join('\n')).forEach(visit);
+  const [only] = found;
+  return only === undefined || found.length > 1
+    ? null
+    : {
+        keyword: only.keyword,
+        display: only.detail,
+        line: diagram.numbers[only.start] ?? only.start,
+        declaration: (diagram.lines[only.start] ?? '').trim(),
+      };
 }
 
 /**
