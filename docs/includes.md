@@ -240,3 +240,48 @@ error that lists the files bundled. A sprite given as an image
 the Problems panel says so on its line. C4's colours are made for a white
 page, so a C4 diagram that picks no theme is drawn in the light palette (see
 [Configuration](../README.md#configuration)).
+
+The words of the legend — "Legend", "person", "system" — are variables of the
+library, which it reads as its file is included. Set before the include, they
+put the legend in another language:
+
+````markdown
+```plantuml
+@startuml
+!$LEGEND_TITLE_TEXT = "凡例"
+!$PERSON_LEGEND_TEXT = "人"
+!$SYSTEM_LEGEND_TEXT = "システム"
+!include <C4/C4_Context>
+
+Person(customer, "Customer")
+System(shop, "Online shop")
+Rel(customer, shop, "Places orders")
+SHOW_LEGEND()
+@enduml
+```
+````
+
+The library's language themes, such as `C4Language_japanese`, are files that
+set all of these words. They are not bundled either, but a copy of one —
+`puml-theme-C4Language_japanese.puml`, from the `themes` folder of C4-PlantUML
+— can be included like any file of the workspace (see
+[Including files](#including-files)), before the library as well:
+
+````markdown
+```plantuml
+@startuml
+!include themes/puml-theme-C4Language_japanese.puml
+!include <C4/C4_Context>
+
+Person(customer, "Customer")
+System(shop, "Online shop")
+Rel(customer, shop, "Places orders")
+SHOW_LEGEND()
+@enduml
+```
+````
+
+Either way, the words go before the include of the library: once it is read,
+it has taken its own for the elements. Included rather than named with
+`!theme`, the file leaves the diagram one that picks no theme, which is drawn
+in the light palette.
