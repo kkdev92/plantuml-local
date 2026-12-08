@@ -571,6 +571,12 @@
           "scope": "resource",
           "description": "%config.preview.updateMode.description%"
         },
+        "plantumlLocal.preview.keepDiagramOnError": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "%config.preview.keepDiagramOnError.description%"
+        },
         "plantumlLocal.diagnostics.enabled": {
           "type": "boolean",
           "default": true,

@@ -41,6 +41,8 @@ export const Settings = defineSettings({
       default: 'onChange',
       scope: 'resource',
     }),
+    // Resource-scoped, so a folder can have the errors drawn instead: read for the file previewed.
+    [CONFIG.PREVIEW_KEEP_DIAGRAM_ON_ERROR]: setting.boolean({ default: true, scope: 'resource' }),
     // Resource-scoped, so a folder can turn the checks off: read per document.
     [CONFIG.DIAGNOSTICS_ENABLED]: setting.boolean({ default: true, scope: 'resource' }),
     // Read as written for the document (includePathsOf), so that a value of

@@ -90,6 +90,7 @@ export const CONFIG = {
   MAX_SVG_SIZE: 'maxSvgSize',
   HIDE_EXPORTED_IMAGES: 'hideExportedImages',
   PREVIEW_UPDATE_MODE: 'preview.updateMode',
+  PREVIEW_KEEP_DIAGRAM_ON_ERROR: 'preview.keepDiagramOnError',
   DIAGNOSTICS_ENABLED: 'diagnostics.enabled',
   INCLUDE_PATHS: 'includePaths',
   CODE_LENS_ENABLED: 'codeLens.enabled',

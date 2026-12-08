@@ -642,5 +642,6 @@
   "PlantUML files with no start line are not checked on their own, as lines for other files to include: {0}.": "開始行のない PlantUML ファイルは、ほかのファイルから include される行として扱い、単独では確認しません: {0}。",
   "Go to Problem…": "問題へ移動…",
   "Select a problem to go to its line": "問題を選ぶと、その行へ移動します",
-  "{0} changed after its diagrams were checked, so the problem may be on another line now. Check the folder again.": "図を確認した後に {0} が変更されたため、問題の行がずれている可能性があります。フォルダーをもう一度確認してください。"
+  "{0} changed after its diagrams were checked, so the problem may be on another line now. Check the folder again.": "図を確認した後に {0} が変更されたため、問題の行がずれている可能性があります。フォルダーをもう一度確認してください。",
+  "Showing the diagram as it was before the error.": "エラーになる前の図を表示しています。"
 }

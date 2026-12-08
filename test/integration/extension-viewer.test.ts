@@ -502,6 +502,53 @@ describe('viewer (dist)', () => {
     expect(posted(panel, 'render').at(-1)?.svg).toContain('edited');
   });
 
+  it('keeps the diagram as it was drawn while its source has an error, and shows the error the engine draws once the setting says to', async () => {
+    const editor = makeEditor('file:///c/viewkept/edit.puml', FLOWS, 5, { languageId: 'plantuml' });
+    vscodeStub._test.setActiveEditor(editor);
+    const before = vscodeStub._test.webviewPanels.length;
+    await run('plantumlLocal.openPreview');
+    const panel = vscodeStub._test.webviewPanels[before]!;
+    // The words that mark a diagram kept, in the page from the start, hidden.
+    expect(panel.webview.html).toContain('<div id="kept" hidden>Showing the diagram as it was before the error.</div>');
+    panel.receive({ type: 'ready' });
+    await waitFor(() => posted(panel, 'render').length > 0);
+    const renders = (): { svg?: string; kept?: boolean }[] => posted(panel, 'render');
+    const statuses = (): { text?: string; error?: boolean; clear?: boolean; spoken?: string | null }[] =>
+      posted(panel, 'status') as { text?: string; error?: boolean; clear?: boolean; spoken?: string | null }[];
+    const drawn = renders().at(-1)?.svg;
+    expect(drawn).toContain('second');
+    expect(renders().at(-1)).toMatchObject({ kept: false });
+    const count = renders().length;
+
+    // A line the engine cannot read, typed under the message of the second diagram.
+    const typed = '\nthis is not valid ;;; [[[';
+    const at = FLOWS.indexOf('second') + 'second'.length;
+    editor.document.setText(FLOWS.slice(0, at) + typed + FLOWS.slice(at));
+    editor.document.version++;
+    vscodeStub._test.changeDocument(editor.document, [{ rangeOffset: at, rangeLength: 0, text: typed }]);
+
+    await waitFor(() => renders().length > count && statuses().at(-1)?.error === true);
+    expect(renders().at(-1)).toMatchObject({ svg: drawn, kept: true });
+    expect(statuses().at(-1)).toMatchObject({
+      text: expect.stringMatching(/^PlantUML error on line 7: /),
+      clear: false,
+      spoken: expect.stringMatching(/^PlantUML error on line 7: .* Showing the diagram as it was before the error\.$/),
+    });
+
+    vscodeStub._test.setConfiguration('preview.keepDiagramOnError', false, 'file:///c/viewkept');
+    try {
+      // The setting changed: every viewer is drawn again, this one as the engine drew it.
+      const again = renders().length;
+      await waitFor(() => renders().length > again && statuses().at(-1)?.error === true);
+      expect(renders().at(-1)).toMatchObject({ kept: false });
+      expect(renders().at(-1)?.svg).toContain('Syntax Error?');
+      expect(statuses().at(-1)?.spoken).not.toContain('before the error');
+    } finally {
+      vscodeStub._test.setConfiguration('preview.keepDiagramOnError', undefined, 'file:///c/viewkept');
+    }
+    panel.dispose();
+  });
+
   it('with onSave, says a changed file is not updated, and draws it again once it is saved', async () => {
     const editor = makeEditor('file:///c/viewsave/flows.puml', FLOWS, 1, { languageId: 'plantuml' });
     vscodeStub._test.setActiveEditor(editor);

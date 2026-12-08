@@ -102,6 +102,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missing. The problem, the preview and the export now say that the call does
   not match the definition, and to check the number of arguments and the
   names of any passed by name.
+- **The preview of a `.puml` file keeps the diagram in sight while its source
+  has an error.** A line being typed is often not yet one PlantUML can read,
+  and until now the diagram gave way to the error PlantUML draws at each such
+  line. The panel now keeps showing the diagram as it was last drawn, under a
+  notice that it is the diagram from before the error; the status line names
+  the error and its line as before, and the diagram is drawn again once the
+  source has no error. This is for an error in the diagram's own source: a
+  line PlantUML cannot read, or JSON or EBNF data it cannot. An include that
+  could not be read, an error in an included file, and a diagram not yet
+  drawn without an error are shown as PlantUML draws them. The PNG button and
+  the copies take the source as it is, and say the error.
+  `plantumlLocal.preview.keepDiagramOnError`, on by default and settable per
+  folder, turns this off.
 
 ### Fixed
 

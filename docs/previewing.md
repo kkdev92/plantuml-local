@@ -14,6 +14,21 @@ editor's own group (or hold Alt on the button). A panel left open comes back
 when VS Code restarts. It restores a unique diagram ID, or a lone diagram
 named after the file. Otherwise, choose the diagram again from the list.
 
+A line being typed is often not yet one PlantUML can read. While the source
+of the diagram has such an error, the panel keeps showing the diagram as it
+was last drawn, under a notice that it is the diagram from before the error,
+so that what you type is read against the diagram it changes. The status
+line above the diagram names the error and its line, as the Problems panel
+does, and the diagram is drawn again once the source has no error. This is
+for an error in the diagram's own source: a line PlantUML cannot read, or
+JSON or EBNF data it cannot. An include that could not be read, an error in
+an included file and a diagram type that is not drawn are shown as PlantUML
+draws them, and so is the error of a diagram the panel has not yet drawn
+without one. The PNG button and the copies take the source as it is, so
+they say the error rather than give the diagram kept. With
+`plantumlLocal.preview.keepDiagramOnError` off, per folder if wanted, the
+panel shows the error PlantUML draws instead.
+
 *Go to Diagram Source* goes the other way, from the panel to the file: it
 shows the file at the line where the diagram shown starts, in the editor group
 that has the file open, or else next to the panel rather than over it. It is

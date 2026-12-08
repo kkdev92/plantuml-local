@@ -42,7 +42,7 @@ import { copyBlock, exportBlock } from './export';
 import { drawingDeps } from './exporting';
 import { refuseUntrusted } from './notices';
 import { Exports, Palettes, Renderer, Renders, Viewers, type ViewerSet } from './services';
-import { isDark, notUpdatedNote, updateModeOf } from './settings';
+import { isDark, keepsDiagramOnError, notUpdatedNote, updateModeOf } from './settings';
 import { sourceLabels } from './words';
 
 /** Declares the open previews of PlantUML files. */
@@ -52,10 +52,13 @@ export function registerViewers(module: ModuleBuilder): void {
       operations: Operations, renderer: Renderer, exports: Exports, workspace: Workspace },
     create: ({ renders, l10n, operations, ...services }): ViewerSet => {
       const { settings, palettes } = services;
+      // On the page, and what a screen reader is told after the error.
+      const kept = l10n.t('Showing the diagram as it was before the error.');
       const deps: Omit<ViewerDeps, 'exportPng' | 'copySvgText'> = {
         render: renders,
         resolvePalette: (source, dark, included) => palettes.resolve(source, dark, included),
         isDark: () => isDark(settings.read().values[CONFIG.THEME]),
+        keepsDiagram: (uri) => keepsDiagramOnError(settings, vscode.Uri.parse(uri)),
         // As the PNG button exports it, but with the previews' renders: the
         // diagram shown is often drawn in that palette already.
         copyPng: async (uri, diagram) => {
@@ -84,6 +87,7 @@ export function registerViewers(module: ModuleBuilder): void {
             dark
               ? l10n.t('Using a dark background to keep this diagram readable.')
               : l10n.t('Using a light background to keep this diagram readable.'),
+          kept,
         },
       };
       const open = new Map<string, {
@@ -128,6 +132,7 @@ export function registerViewers(module: ModuleBuilder): void {
           unmade: l10n.t('The PNG was not created correctly. Try exporting as SVG.'),
           unwritten: l10n.t('The clipboard did not take the image. Try again, or save it with the PNG button.'),
         },
+        kept,
       };
 
       /** Takes over `panel` for `document`: its options, its page and its messages. */
@@ -439,8 +444,9 @@ export function registerViewerCommands(module: ModuleBuilder): void {
     bind: ({ registrations }, { viewers, settings, l10n }): undefined => {
       // Draws a viewer again once its file has stopped changing, or with
       // onSave once it is saved, and every viewer when the palette may have
-      // changed with the theme or setting. With onSave or manual, a change
-      // only marks the diagram shown as not updated.
+      // changed with the theme or setting, or what an error leaves in sight
+      // has. With onSave or manual, a change only marks the diagram shown
+      // as not updated.
       const timers = new Map<string, ReturnType<typeof setTimeout>>();
       registrations.own(
         vscode.workspace.onDidChangeTextDocument((event) => {
@@ -478,7 +484,8 @@ export function registerViewerCommands(module: ModuleBuilder): void {
         vscode.workspace.onDidChangeConfiguration((event) => {
           if (
             event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.THEME}`) ||
-            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.PREVIEW_UPDATE_MODE}`)
+            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.PREVIEW_UPDATE_MODE}`) ||
+            event.affectsConfiguration(`${EXTENSION_ID}.${CONFIG.PREVIEW_KEEP_DIAGRAM_ON_ERROR}`)
           ) {
             viewers.updateAll();
           }

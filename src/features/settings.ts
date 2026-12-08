@@ -90,6 +90,14 @@ export function updateModeOf(settings: SettingsReader, uri: vscode.Uri): UpdateM
   return mode === 'onSave' || mode === 'manual' ? mode : 'onChange';
 }
 
+/**
+ * Whether the preview of the PlantUML file at `uri` goes on showing a
+ * diagram as it was last drawn while its source has an error.
+ */
+export function keepsDiagramOnError(settings: SettingsReader, uri: vscode.Uri): boolean {
+  return settings.read({ resource: uri }).values[CONFIG.PREVIEW_KEEP_DIAGRAM_ON_ERROR] !== false;
+}
+
 /** The note on a diagram not drawn again since its file changed. */
 export function notUpdatedNote(
   l10n: { t(message: string, ...args: string[]): string },

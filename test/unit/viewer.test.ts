@@ -32,6 +32,7 @@ function makeDeps(
   return {
     resolvePalette: (_source: string, dark: boolean) => Promise.resolve(dark),
     isDark: () => false,
+    keepsDiagram: () => true,
     exportPng: vi.fn(() => Promise.resolve()),
     copySvgText: vi.fn(() => Promise.resolve()),
     copyPng: vi.fn((_uri: string, diagram: { source: string }) =>
@@ -55,6 +56,7 @@ function makeDeps(
       image: 'image',
       engineError: (message, line) => `engine: ${message} @ ${String(line)}`,
       otherPalette: (dark) => `other palette ${String(dark)}`,
+      kept: 'kept',
     },
     ...overrides,
     render,
@@ -623,6 +625,7 @@ describe('viewerBody', () => {
         copySvgText: 'Copy Diagram as SVG Text',
         copySvgButton: 'Copy SVG',
         copy,
+        kept: 'Before the error',
       },
       escape
     );
@@ -649,7 +652,9 @@ describe('viewerBody', () => {
         ' data-copying="Copying…" data-copied="Copied." data-failed="Could not copy: {0}" data-unmade="No PNG." data-unwritten="Not taken.">Copy</button>' +
         '<button id="copy-svg" type="button" aria-label="Copy Diagram as SVG Text" title="Copy Diagram as SVG Text">Copy SVG</button></div></div></header>'
     );
-    expect(body).toContain('<main id="stage" tabindex="0" aria-describedby="status">');
+    // Over the drawing area, the words that mark a diagram kept from before
+    // an error: hidden, and no part of what describes the area, until then.
+    expect(body).toContain('</header><div id="kept" hidden>Before the error</div><main id="stage" tabindex="0" aria-describedby="status">');
     // With the outline of an area being marked, over the diagram and hidden until then.
     expect(body).toContain(
       '<div id="canvas"><img id="diagram" alt="" hidden draggable="false"><div id="marquee" hidden></div></div></main>'
@@ -672,6 +677,7 @@ describe('viewerBody', () => {
         copySvgText: 'Copy Diagram as SVG Text',
         copySvgButton: 'Copy SVG',
         copy,
+        kept: 'Before the error',
       },
       escape
     );
@@ -700,11 +706,12 @@ describe('viewerBody', () => {
         copySvgText: '<svg>',
         copySvgButton: '<del>',
         copy: { text: '<u>', label: '"><s>', copying: '<em>', copied: '"x"', failed: '<q>{0}', unmade: '<p>', unwritten: '<ol>' },
+        kept: '<mark>',
       },
       escape
     );
 
-    for (const tag of ['<script>', '<b>', '<i>', '<u>', '<s>', '<em>', '<q>', '<p>', '<ol>', '<kbd>', '<dfn>', '<del>']) {
+    for (const tag of ['<script>', '<b>', '<i>', '<u>', '<s>', '<em>', '<q>', '<p>', '<ol>', '<kbd>', '<dfn>', '<del>', '<mark>']) {
       expect(body).not.toContain(tag);
     }
     expect(body).toContain('title="&lt;svg&gt;">&lt;del&gt;</button>');
@@ -713,6 +720,7 @@ describe('viewerBody', () => {
     expect(body).toContain('aria-label="&quot;&gt;&lt;script&gt;"');
     expect(body).toContain('aria-label="a&amp;b"');
     expect(body).toContain('<select id="diagrams" aria-label="a&quot;&amp;b"');
+    expect(body).toContain('<div id="kept" hidden>&lt;mark&gt;</div>');
   });
 });
 
@@ -799,5 +807,230 @@ describe('DiagramViewer and screen readers', () => {
       { type: 'status', text: 'rendering', error: false, clear: false, spoken: null },
       { type: 'status', text: '', error: false, clear: false, spoken: 'rendered Order flow' },
     ]);
+  });
+});
+
+describe('DiagramViewer while the source of its diagram has an error', () => {
+  const fixture = (name: string): string => readFileSync(join(__dirname, `fixtures/engine-output/${name}.svg`), 'utf8');
+  // Named, so that the viewer follows it through a text handed over whole.
+  const GOOD = '@startuml(id=flow)\nAlice -> Bob\n@enduml';
+  const BAD = '@startuml(id=flow)\nAlice -> Bob\nthis is not valid ;;; [[[\n@enduml';
+  const SYNTAX_ERROR = 'engine: Syntax Error? (Assumed diagram type: sequence) @ 3';
+
+  interface Drawn {
+    svg: string;
+    kept: boolean;
+    label: string;
+    backdrop: string;
+    key: string;
+  }
+
+  /** A viewer of one.puml whose engine draws `drawn.svg`, whatever the source. */
+  function make(overrides?: Parameters<typeof makeDeps>[0]) {
+    const panel = makePanel();
+    const drawn: { svg: string | DiagramRender } = { svg: '<svg>first</svg>' };
+    const deps = makeDeps({ render: () => Promise.resolve(drawn.svg), ...overrides });
+    const viewer = new DiagramViewer(panel, deps, 'one', 'file:///one.puml');
+    const renders = (): Drawn[] => of(panel.sent, 'render') as Drawn[];
+    return { panel, drawn, deps, viewer, renders };
+  }
+
+  it('keeps the diagram as it was last drawn without one, says so and says the error, until it is drawn without one again', async () => {
+    const { panel, drawn, viewer, renders } = make();
+    await viewer.show(GOOD, 0);
+    const first = renders().at(-1);
+    expect(first).toMatchObject({ svg: '<svg>first</svg>', kept: false, label: 'flow' });
+
+    drawn.svg = fixture('syntax-error');
+    await viewer.update(BAD);
+
+    // The drawing, its backdrop and its name are those of the diagram kept,
+    // and the page keeps its zoom, as it is the same diagram.
+    expect(renders()).toHaveLength(2);
+    expect(renders().at(-1)).toMatchObject({ svg: '<svg>first</svg>', kept: true, label: first?.label, backdrop: first?.backdrop, key: first?.key });
+    // The error is said as it is for a diagram not kept, and a screen reader
+    // is told as well that the diagram is the one from before it.
+    expect(panel.sent.at(-1)).toMatchObject({ type: 'status', text: SYNTAX_ERROR, error: true, clear: false, spoken: `${SYNTAX_ERROR} kept` });
+
+    drawn.svg = '<svg>second</svg>';
+    await viewer.update(GOOD);
+
+    expect(renders().at(-1)).toMatchObject({ svg: '<svg>second</svg>', kept: false });
+    expect(panel.sent.at(-1)).toMatchObject({ type: 'status', text: '', error: false, spoken: 'rendered flow' });
+
+    // From then on, that is the one kept.
+    drawn.svg = fixture('syntax-error');
+    await viewer.update(BAD);
+
+    expect(renders().at(-1)).toMatchObject({ svg: '<svg>second</svg>', kept: true });
+  });
+
+  it('keeps it for what the engine blames on the source itself: a line of it, or data it cannot read', async () => {
+    for (const name of ['syntax-error', 'empty-diagram', 'json-error', 'ebnf-error']) {
+      const { panel, drawn, viewer, renders } = make();
+      await viewer.show(GOOD, 0);
+
+      drawn.svg = fixture(name);
+      await viewer.update(BAD);
+
+      expect(renders().at(-1), name).toMatchObject({ svg: '<svg>first</svg>', kept: true });
+      expect(panel.sent.at(-1), name).toMatchObject({ type: 'status', error: true, clear: false, spoken: expect.stringMatching(/ kept$/) });
+    }
+  });
+
+  it('shows what the engine drew for anything else, keeping the diagram for the next error of the source', async () => {
+    // How the engine words the place of an error in a library included.
+    const inLibrary = fixture('syntax-error').replace('[From textarea (line 3) ]', '[From &lt;mylib/broken&gt; (line 1) ]');
+    const others: [string, string | DiagramRender][] = [
+      ['an include that failed', { svg: fixture('include-failure'), failedIncludes: new Map([['shared.puml', 'not found']]), dependencies: [] }],
+      ['an error in a file included', inLibrary],
+      ['a diagram type that is not drawn', fixture('not-supported')],
+      ['a crash of the layout', fixture('graphviz-crash')],
+    ];
+    for (const [what, other] of others) {
+      const { panel, drawn, viewer, renders } = make();
+      await viewer.show(GOOD, 0);
+
+      drawn.svg = other;
+      await viewer.update(BAD);
+
+      expect(renders().at(-1), what).toMatchObject({ svg: typeof other === 'string' ? other : other.svg, kept: false });
+      expect(panel.sent.at(-1), what).toMatchObject({ type: 'status', error: true, clear: false, spoken: expect.not.stringMatching(/ kept$/) });
+
+      drawn.svg = fixture('syntax-error');
+      await viewer.update(BAD);
+
+      expect(renders().at(-1), what).toMatchObject({ svg: '<svg>first</svg>', kept: true });
+    }
+  });
+
+  it('shows nothing in place of a drawing that failed, as before', async () => {
+    const { panel, viewer, renders } = make({
+      render: vi.fn<() => Promise<string>>()
+        .mockResolvedValueOnce('<svg>first</svg>')
+        .mockRejectedValueOnce(new Error('Rendering timed out')),
+    });
+    await viewer.show(GOOD, 0);
+
+    await viewer.update(BAD);
+
+    expect(renders()).toHaveLength(1);
+    expect(panel.sent.at(-1)).toMatchObject({ type: 'status', text: 'Rendering timed out', error: true, clear: true });
+  });
+
+  it('shows the error the engine drew for a diagram not drawn before it, and when the setting says not to keep one', async () => {
+    const none = make();
+    none.drawn.svg = fixture('syntax-error');
+    await none.viewer.show(BAD, 0);
+
+    expect(none.renders().at(-1)).toMatchObject({ svg: fixture('syntax-error'), kept: false });
+    expect(none.panel.sent.at(-1)).toMatchObject({ type: 'status', text: SYNTAX_ERROR, error: true, clear: false, spoken: SYNTAX_ERROR });
+
+    let keeps = false;
+    const keepsDiagram = vi.fn(() => keeps);
+    const off = make({ keepsDiagram });
+    await off.viewer.show(GOOD, 0);
+    off.drawn.svg = fixture('syntax-error');
+    await off.viewer.update(BAD);
+
+    expect(off.renders().at(-1)).toMatchObject({ svg: fixture('syntax-error'), kept: false });
+    // Asked for the file of the viewer: a folder can set it for its files.
+    expect(keepsDiagram).toHaveBeenLastCalledWith('file:///one.puml');
+
+    // Turned on, there is nothing to show from while it was off.
+    keeps = true;
+    await off.viewer.update(BAD);
+
+    expect(off.renders().at(-1)).toMatchObject({ svg: fixture('syntax-error'), kept: false });
+
+    // Turned off again, a diagram that was kept is not.
+    off.drawn.svg = '<svg>second</svg>';
+    await off.viewer.update(GOOD);
+    keeps = false;
+    off.drawn.svg = fixture('syntax-error');
+    await off.viewer.update(BAD);
+
+    expect(off.renders().at(-1)).toMatchObject({ svg: fixture('syntax-error'), kept: false });
+  });
+
+  it('keeps a diagram for itself alone: not for another chosen, nor for one that could not be told apart', async () => {
+    const { panel, drawn, viewer, renders } = make();
+    await viewer.show(FLOWS, 0);
+
+    // The second diagram of the file, never drawn without an error.
+    drawn.svg = fixture('syntax-error');
+    await viewer.show(FLOWS, 5);
+
+    expect(renders().at(-1)).toMatchObject({ svg: fixture('syntax-error'), kept: false });
+
+    // Back on the first, the drawing kept is its own.
+    await viewer.show(FLOWS, 0);
+
+    expect(renders().at(-1)).toMatchObject({ svg: '<svg>first</svg>', kept: true, label: 'orders' });
+
+    // Its id is given to the other diagram too: which one it was cannot be
+    // told, and choosing one again starts with nothing kept.
+    const twice = FLOWS.replace('@startuml\nC', '@startuml(id=orders)\nC');
+    await viewer.update(twice);
+    expect(panel.sent.at(-1)).toMatchObject({ type: 'status', text: 'gone', clear: true });
+    await viewer.receive({ type: 'select', index: 0, listRevision: last(panel, 'diagrams').listRevision }, twice);
+
+    expect(renders().at(-1)).toMatchObject({ svg: fixture('syntax-error'), kept: false });
+  });
+
+  it('takes the source as it is for the PNG and the copies, not the diagram kept', async () => {
+    const { panel, drawn, deps, viewer } = make();
+    await viewer.show(GOOD, 0);
+    drawn.svg = fixture('syntax-error');
+    await viewer.update(BAD);
+    const token = last(panel, 'render').targetToken;
+
+    expect(viewer.snapshot(token)).toMatchObject({ text: BAD, block: { source: expect.stringContaining('this is not valid') } });
+
+    await viewer.receive({ type: 'exportPng', targetToken: token }, BAD);
+    await viewer.receive({ type: 'copySvg', targetToken: token }, BAD);
+    await viewer.receive({ type: 'copyPng', id: 1, targetToken: token }, BAD);
+
+    expect(deps.exportPng).toHaveBeenCalledWith(expect.objectContaining({ text: BAD }));
+    expect(deps.copySvgText).toHaveBeenCalledWith(expect.objectContaining({ text: BAD }));
+    expect(deps.copyPng.mock.lastCall?.[1]).toMatchObject({ source: expect.stringContaining('this is not valid') });
+  });
+
+  it('sends the diagram kept again to a page created again, in the palette it was drawn in', async () => {
+    let dark = false;
+    const { drawn, viewer, renders } = make({ isDark: () => dark });
+    await viewer.show(GOOD, 0);
+    const first = renders().at(-1);
+    drawn.svg = fixture('syntax-error');
+    await viewer.update(BAD);
+
+    // The theme changes, and the panel comes back into view.
+    dark = true;
+    await viewer.receive({ type: 'ready' }, BAD);
+
+    expect(renders().at(-1)).toMatchObject({ svg: '<svg>first</svg>', kept: true, backdrop: first?.backdrop });
+  });
+
+  it('leaves a newer drawing as it is when an error asked for before it lands after it', async () => {
+    let land!: (svg: string) => void;
+    const late = new Promise<string>((resolve) => {
+      land = resolve;
+    });
+    const { viewer, renders } = make({
+      render: vi.fn<() => Promise<string>>()
+        .mockResolvedValueOnce('<svg>first</svg>')
+        .mockReturnValueOnce(late)
+        .mockResolvedValueOnce('<svg>third</svg>'),
+    });
+    await viewer.show(GOOD, 0);
+
+    const failing = viewer.update(BAD);
+    // Its drawing is under way before the newer one is asked for.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await viewer.update(GOOD);
+    land(fixture('syntax-error'));
+    await failing;
+
+    expect(renders().map(({ svg, kept }) => [svg, kept])).toEqual([['<svg>first</svg>', false], ['<svg>third</svg>', false]]);
   });
 });

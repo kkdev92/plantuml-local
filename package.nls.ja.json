@@ -39,6 +39,7 @@
   "config.exportPngScale.description": "書き出す PNG と、PNG としてコピーする図のサイズを、元の図の 1・2・4 倍から選びます。幅または高さが 8192 ピクセル、または総画素数が 1600 万ピクセルを超える場合は、書き出しとコピーを中止します。自動では縮小されません。",
   "config.hideExportedImages.description": "Markdown プレビューで図が二重に表示されないよう、#plantuml-local が付いた書き出し済みの画像を非表示にします。書き出した画像を確認するには、この設定をオフにしてください。",
   "config.preview.updateMode.description": "Markdown と PlantUML のプレビューを更新するタイミングを指定します。\"onChange\" は入力時、\"onSave\" は保存時、\"manual\" は「PlantUML Local: 描画キャッシュをクリアして再描画する」の実行時に更新します。更新までは前の図と、変更が反映されていないことを示す案内が表示されます。初めて表示する図は常に描画され、書き出しには常に最新のソースが使われます。",
+  "config.preview.keepDiagramOnError.description": "PlantUML ファイルのプレビューで、図のソースコードにエラーがある間、エラーになる前の図を表示し続けます。エラーになる前の図であることと、エラーの内容は、図の上に表示されます。PlantUML が描くエラーの図を表示するには、この設定をオフにしてください。",
   "config.diagnostics.enabled.description": "開いている Markdown ファイルと PlantUML ファイルの図のエラーや警告を「問題」パネルに表示します。プレビューを開いていなくても確認できます。未対応の構文や、図に反映されない内容も対象です。",
   "config.codeLens.enabled.description": "Markdown ファイルと PlantUML ファイルの各図の上に「プレビュー」「SVG に書き出す」「PNG に書き出す」を表示します。editor.codeLens の設定も有効である必要があります。",
   "config.styleHelp.enabled.description": "Markdown ファイルと PlantUML ファイルで、よく使う style の項目と一部の skinparam の名前・値を補完の候補に出し、Hover で説明を表示します。ほかの補完と Hover には影響しません。",
