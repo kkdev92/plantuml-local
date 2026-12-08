@@ -76,11 +76,17 @@ const KEYWORD = /[\p{L}\p{N}_]+\s+/uy;
  * with a quoted or bracketed name on the other, after the keywords that
  * start the line (`participant "Web" as W`, `[Web] as W`). `code` tells
  * the protected text of the lines apart; a line that is all protected text
- * declares nothing. An alias declared with two names shown is left out, as
- * is one that VS Code would cut into more than one word: the suggestion
- * replaces the word at the cursor.
+ * declares nothing. After them come those of `called`, what the calls of a
+ * bundled library declare with the label each gives
+ * (src/language/called-elements.ts). An alias declared with two names
+ * shown is left out, as is one that VS Code would cut into more than one
+ * word: the suggestion replaces the word at the cursor.
  */
-export function aliasesOf(lines: readonly string[], code: readonly CodeLine[]): { name: string; display: string }[] {
+export function aliasesOf(
+  lines: readonly string[],
+  code: readonly CodeLine[],
+  called: readonly { name: string; display: string }[] = []
+): { name: string; display: string }[] {
   const displays = new Map<string, Set<string>>();
   lines.forEach((line, index) => {
     if (code[index]?.whole !== false) {
@@ -101,6 +107,9 @@ export function aliasesOf(lines: readonly string[], code: readonly CodeLine[]): 
       }
     }
   });
+  for (const { name, display } of called) {
+    displays.set(name, (displays.get(name) ?? new Set()).add(display));
+  }
   return [...displays]
     .filter(([name, shown]) => shown.size === 1 && wordAt(name, 0).word === name)
     .map(([name, shown]) => ({ name, display: [...shown][0] ?? '' }));

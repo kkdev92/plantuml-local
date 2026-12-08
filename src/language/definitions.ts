@@ -1,4 +1,5 @@
 import { lineType } from '../core/engine-lines';
+import type { CalledElement } from './called-elements';
 import { callNamedAt, goesOnFrom, writtenArguments } from './calls';
 import { declarationsOf } from './declarations';
 import { diagramLinesAt, placeIn, readDiagram, type DiagramText } from './macro-help';
@@ -29,10 +30,12 @@ import { declarations, type Declaration } from './symbols';
  *
  * Any other name, on a line of the diagram itself, may be the name of what
  * a line declares with its keyword: a participant, a class, a component
- * (src/language/symbols.ts). It is looked for in the diagram the cursor is
- * in alone, before the label of the line (what follows its `:`), and not
- * in quoted text: the same word in a label names nothing. The hover
- * describes such an element where one line alone declares it.
+ * (src/language/symbols.ts); or of what a line declares by calling a
+ * bundled library, as `Person(customer, "Customer")` of C4 does
+ * (src/language/called-elements.ts). It is looked for in the diagram the
+ * cursor is in alone, before the label of the line (what follows its `:`),
+ * and not in quoted text: the same word in a label names nothing. The
+ * hover describes such an element where one line alone declares it.
  *
  * Like the folding, this has no dependency on the `vscode` module.
  */
@@ -271,8 +274,16 @@ export interface ElementDefinition {
   last: number;
 }
 
-/** What the lines of `diagram` declare with a keyword under `name`, in order. */
-export function elementsNamed(diagram: DiagramLines, name: string): ElementDefinition[] {
+/**
+ * What the lines of `diagram` declare under `name`, in order: with a
+ * keyword, and by a call among `called`, what the calls of the diagram
+ * declare (src/language/called-elements.ts).
+ */
+export function elementsNamed(
+  diagram: DiagramLines,
+  name: string,
+  called: readonly CalledElement[] = []
+): ElementDefinition[] {
   const found: ElementDefinition[] = [];
   const visit = (declared: Declaration): void => {
     if (declared.name === name && declared.at !== undefined) {
@@ -285,7 +296,10 @@ export function elementsNamed(diagram: DiagramLines, name: string): ElementDefin
     declared.children.forEach(visit);
   };
   declarations(diagram.lines.join('\n')).forEach(visit);
-  return found;
+  for (const { line, start, end } of called.filter((element) => element.name === name)) {
+    found.push({ line, start, end, last: line });
+  }
+  return found.sort((one, other) => one.line - other.line);
 }
 
 /**
@@ -340,9 +354,9 @@ export function showsText(text: string): boolean {
 
 /** An element a line of a diagram declares, as a hover describes it. */
 export interface ElementDescription {
-  /** The keyword that declares it, in lower case (`abstract` for `abstract class`). */
+  /** The keyword that declares it, in lower case (`abstract` for `abstract class`); or the procedure whose call does, as written. */
   keyword: string;
-  /** The name the diagram shows for it, when the name hovered is its alias; else ''. */
+  /** The name the diagram shows for it, when the name hovered is its alias, or the label its call gives; else ''. */
   display: string;
   /** The line of the document that declares it, and that line as written, without the space around it. */
   line: number;
@@ -350,11 +364,16 @@ export interface ElementDescription {
 }
 
 /**
- * The one element the lines of `diagram` declare with a keyword under
- * `name`: null when no line does, and when more than one does, as nothing
- * says which of them a reference means.
+ * The one element the lines of `diagram` declare under `name`, with a
+ * keyword or by a call among `called` (as for {@link elementsNamed}): null
+ * when no line does, and when more than one does, as nothing says which of
+ * them a reference means.
  */
-export function elementDescribed(diagram: DiagramLines, name: string): ElementDescription | null {
+export function elementDescribed(
+  diagram: DiagramLines,
+  name: string,
+  called: readonly CalledElement[] = []
+): ElementDescription | null {
   const found: Declaration[] = [];
   const visit = (declared: Declaration): void => {
     if (declared.name === name && declared.at !== undefined) {
@@ -363,14 +382,27 @@ export function elementDescribed(diagram: DiagramLines, name: string): ElementDe
     declared.children.forEach(visit);
   };
   declarations(diagram.lines.join('\n')).forEach(visit);
+  const calls = called.filter((element) => element.name === name);
   const [only] = found;
-  return only === undefined || found.length > 1
+  const [call] = calls;
+  if (found.length + calls.length !== 1) {
+    return null;
+  }
+  if (only !== undefined) {
+    return {
+      keyword: only.keyword,
+      display: only.detail,
+      line: diagram.numbers[only.start] ?? only.start,
+      declaration: (diagram.lines[only.start] ?? '').trim(),
+    };
+  }
+  return call === undefined
     ? null
     : {
-        keyword: only.keyword,
-        display: only.detail,
-        line: diagram.numbers[only.start] ?? only.start,
-        declaration: (diagram.lines[only.start] ?? '').trim(),
+        keyword: call.keyword,
+        display: call.display,
+        line: call.line,
+        declaration: (diagram.lines[diagram.numbers.indexOf(call.line)] ?? '').trim(),
       };
 }
 

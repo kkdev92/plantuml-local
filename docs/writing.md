@@ -89,7 +89,10 @@ from other diagrams or from documents it does not include:
 
 - the aliases it declares, each with the name it shows: `A` with `Order desk`
   for `participant "Order desk" as A`, `web` with `Web` for
-  `component [Web] as web`
+  `component [Web] as web`, and `customer` with `Customer` for
+  `Person(customer, "Customer")` in a C4 diagram (see
+  [Going to a definition](navigating.md#going-to-a-definition) for the calls
+  that declare one)
 - in a sequence or an activity diagram, on a line of its own, snippets of its
   blocks with their parts to tab through: `alt`, `opt`, `loop`, `par`, `ref`
   and `note`, or `if`, `while`, `repeat` and `fork`, each saying in the
@@ -259,10 +262,14 @@ hover says what the name stands for: the keyword, the name the diagram shows
 when the name hovered is an alias (`participant "Order service" as ORD`), and
 the declaring line as written, up to 200 characters, with its line. It is the
 same from the declaration and from a relation that uses the name. The name
-shown is the one the line writes, not what a drawing makes of it. A name that
-more than one line declares gets no hover, as nothing says which one is
-meant; nor does the name of something that only a procedure or an included
-file creates, such as a C4 element. A word that is only text gets none
+shown is the one the line writes, not what a drawing makes of it. An element
+a call of the bundled C4 or Azure library declares is described the same
+way: the procedure called in place of the keyword, and the label the call
+gives, so `customer` reads *Person · Customer* for
+`Person(customer, "Customer")`. A name that more than one line declares gets
+no hover, as nothing says which one is meant; nor does the name of something
+that only a procedure of the diagram or an included file creates. A word
+that is only text gets none
 either: in a label, a note or a comment, and on a line that shows its words
 as they are — a title, a header, a footer, a caption, a legend or a frame,
 and in a sequence diagram the label of a group, a `return`, a divider or a

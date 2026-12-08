@@ -554,13 +554,20 @@ export function diagramAt(
  * line. `bare` is a Markdown block, which is a diagram without a start
  * line. `words` says when the diagram's words are offered: `always`;
  * `beside` aliases or snippets only, so that there is nothing to offer
- * where the words are all there would be; or `never`.
+ * where the words are all there would be; or `never`. `called` is what the
+ * calls of a bundled library declare in the diagram, each with its label
+ * (src/language/called-elements.ts): aliases like those a line declares
+ * with `as`.
  */
 export function suggestNames(
   source: string,
   line: number,
   column: number,
-  options: { bare: boolean; words: 'always' | 'beside' | 'never' }
+  options: {
+    bare: boolean;
+    words: 'always' | 'beside' | 'never';
+    called?: readonly { name: string; display: string }[];
+  }
 ): NameSuggestions | null {
   const diagram = diagramAt(source, line, options.bare);
   if (diagram === null) {
@@ -577,7 +584,7 @@ export function suggestNames(
 
   // As VS Code lists words: without the one at the cursor.
   const typed = wordAt(text, column);
-  const declared = aliasesOf(lines, code);
+  const declared = aliasesOf(lines, code, options.called);
   const names = new Set(declared.map(({ name }) => name));
   const aliases = declared.filter(({ name }) => name !== typed.word);
   const words =

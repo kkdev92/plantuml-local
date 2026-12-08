@@ -323,6 +323,20 @@ describe('suggestNames', () => {
     expect(at(['@startmindmap', '* root', '** child', '@endmindmap'], 2)?.words).toEqual(['root']);
   });
 
+  it('offers what the calls of a bundled library declare as aliases, each once, and not on the alias as it is typed', () => {
+    const lines = ['@startuml', 'Person(customer, "Customer")', 'Rel(cu', '@enduml'];
+    const called = [{ name: 'customer', display: 'Customer' }];
+    const found = suggestNames(lines.join('\n'), 2, 6, { bare: true, words: 'always', called });
+
+    expect(found?.aliases).toEqual(called);
+    expect(found?.words).toEqual(['Person', 'Rel']);
+    expect(found).toMatchObject({ start: 4, end: 6 });
+    expect(suggestNames(lines.join('\n'), 1, 15, { bare: true, words: 'never', called })).toBeNull();
+    // Without what the calls declare, the alias is a word like any other.
+    expect(at(lines, 2, 6)?.aliases).toEqual([]);
+    expect(at(lines, 2, 6)?.words).toEqual(['Person', 'customer', 'Rel']);
+  });
+
   it('offers the activity snippets in an activity diagram, in a partition but not in a skinparam block', () => {
     expect(labels(at(['@startuml', 'start', ':a;', '', 'stop', '@enduml'], 3))).toEqual(['if', 'while', 'repeat', 'fork']);
     expect(labels(at(['@startuml', 'start', 'partition P {', '  ', '}', 'stop', '@enduml'], 3))).toHaveLength(4);

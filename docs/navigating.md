@@ -19,6 +19,10 @@ a name in a diagram lead to where it is defined:
   and the like), to each line that declares it — by its alias, or its name
   when it has none — in the diagram the cursor is in: never to the same name
   in another diagram of the file or the Markdown document
+- an element a call of the bundled C4 or Azure library declares — `customer`
+  in `Person(customer, "Customer")`, `fn` in
+  `AzureFunction(fn, "Orders", "Node")` — to that call: from
+  `Rel(customer, shop, "orders")` as from `customer --> shop`
 - the path of an include of a bundled library, such as `<C4/C4_Context>`, to
   the start of that file
 
@@ -32,6 +36,18 @@ element; in quoted text, a note or a title, and in the path of an include,
 only a name that starts with `$` leads anywhere. Included files of the
 workspace are read as for the completion, with their unsaved changes, and
 the Language Status and the output say which includes were not read.
+
+A call declares an element when it starts its line and stands for a
+procedure of the library whose first parameter is the alias — `Person`,
+`Container`, `System_Boundary` and the like in C4, each icon of the Azure
+library — whichever of them it is: none is known by its name, and nothing is
+run. The alias is the argument given for that parameter, by place or as
+`$alias = name`, written as a plain name. A call the diagram or an included
+file of the workspace defines again declares nothing here, as that text may
+make anything of the name; nor does a call in the body of a procedure, one
+after an include that is not read, or one whose alias is in quotes, a
+variable or a name `!define` gives a value. A call under `!if` counts, as a
+line with a keyword there does.
 
 A file of a bundled library opens read-only, named as an include names it —
 `C4/C4_Context.puml` — with the text the extension bundles: the lines the
@@ -50,8 +66,8 @@ would lead from to the same definition:
   definition, and for a variable, each use that reads it — from a call, a use
   or the name its definition declares; for a parameter, each use in the body
   of its procedure or function
-- for an element a line declares with its keyword, each line of the diagram
-  that names it before its label
+- for an element a line declares with its keyword, or by a call of a
+  bundled library, each line of the diagram that names it before its label
 
 The list starts with the definition, or each line that declares the element,
 unless the command leaves them out. It covers the diagram the cursor is in

@@ -208,6 +208,35 @@ describe('Go to Definition (dist)', () => {
     expect(c4Text('c4_dynamic').split('\n')[37]?.slice(20, 23)).toBe('Rel');
   });
 
+  it('goes to the call of a bundled library that declares an element, from a call and from a relation that name it', async () => {
+    const uri = 'file:///c/goto/c4-elements.puml';
+    const document = puml(uri, [
+      '@startuml',
+      '!include <C4/C4_Container>',
+      'Person(customer, "Customer")',
+      'System_Boundary(shop, "Web Shop") {',
+      '  Container(web, "Web", "TypeScript")',
+      '}',
+      'Rel(customer, web, "orders")',
+      'customer --> shop : visits',
+      'Rel(customer, nowhere, "none")',
+      '@enduml',
+    ]);
+
+    // From each end of Rel, and from a relation written without it.
+    expect(await definitions(document, 6, 5)).toEqual([{ from: '6:4-6:12', to: uri, range: '2:0-2:28', name: '2:7-2:15' }]);
+    expect(await definitions(document, 6, 15)).toEqual([{ from: '6:14-6:17', to: uri, range: '4:0-4:37', name: '4:12-4:15' }]);
+    expect(await definitions(document, 7, 14)).toEqual([{ from: '7:13-7:17', to: uri, range: '3:0-3:35', name: '3:16-3:20' }]);
+    // The procedure called leads to the library, as before; a word of a label and a name no call declares, nowhere.
+    expect((await definitions(document, 2, 3))?.map(({ to }) => to)).toEqual(['plantuml-local-library:/C4/C4_Context.puml']);
+    expect(await definitions(document, 6, 21)).toBeUndefined();
+    expect(await definitions(document, 8, 16)).toBeUndefined();
+
+    // The same calls with no include: nothing defines them, so they declare nothing.
+    const bare = puml('file:///c/goto/no-include.puml', ['@startuml', 'Person(customer, "Customer")', 'customer --> shop', '@enduml']);
+    expect(await definitions(bare, 2, 3)).toBeUndefined();
+  });
+
   it('goes from the path of an include of a bundled library to its file, named as upstream writes it', async () => {
     const includes = puml('file:///c/goto/includes.puml', [
       '@startuml',
@@ -415,6 +444,29 @@ describe('Find All References (dist)', () => {
       `${elements}#7:12-7:13`,
       `${elements}#8:0-8:1`,
       `${elements}#8:5-8:6`,
+    ]);
+  });
+
+  it('finds an element a call of a bundled library declares, where a call or a relation names it', async () => {
+    const elements = 'file:///c/refs/c4-elements.puml';
+    const document = puml(elements, [
+      '@startuml',
+      '!include <C4/C4_Context>',
+      'Person(customer, "Customer")',
+      'System(shop, "customer shop")',
+      'Rel(customer, shop, "customer orders")',
+      'customer --> shop : pays',
+      '@enduml',
+    ]);
+
+    const customer = [`${elements}#2:7-2:15`, `${elements}#4:4-4:12`, `${elements}#5:0-5:8`];
+    expect(await references(document, 2, 8)).toEqual(customer);
+    expect(await references(document, 4, 5)).toEqual(customer);
+    expect(await references(document, 5, 0, { includeDeclaration: false })).toEqual(customer.slice(1));
+    expect(await references(document, 5, 14)).toEqual([
+      `${elements}#3:7-3:11`,
+      `${elements}#4:14-4:18`,
+      `${elements}#5:13-5:17`,
     ]);
   });
 
@@ -901,6 +953,28 @@ describe('hovers (dist)', () => {
       expect(await hoverAt(changing, 6, 1)).toBeUndefined();
       expect(await hoverAt(document, 6, 1)).toBeDefined();
     });
+  });
+
+  it('says what a call of a bundled library declares under a name: the procedure called, the label given and the line', async () => {
+    const document = puml('file:///c/hover/c4-elements.puml', [
+      '@startuml',
+      '!include <C4/C4_Context>',
+      'Person(customer, "Customer")',
+      'System(shop, "Shop")',
+      'System(shop, "Again")',
+      'Rel(customer, shop, "orders")',
+      '@enduml',
+    ]);
+    const described = [
+      escapeMarkdown('Person · Customer'),
+      [codeBlock('Person(customer, "Customer")', 'plantuml'), escapeMarkdown('this diagram, line 3')].join('\n\n'),
+    ];
+
+    // From a call that names it, and from the call that declares it.
+    expect(await hoverAt(document, 5, 6)).toEqual({ sections: described, range: '5:4-5:12' });
+    expect(await hoverAt(document, 2, 9)).toEqual({ sections: described, range: '2:7-2:15' });
+    // Two calls declare it: nothing says which one is meant.
+    expect(await hoverAt(document, 5, 15)).toBeUndefined();
   });
 
   it('shows each definition a name may stand for, with how sure that is, and the comment above it as written', async () => {
