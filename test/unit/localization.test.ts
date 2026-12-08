@@ -125,6 +125,7 @@ describe('renderer error messages', () => {
     'Diagram not supported by this release of PlantUML: "@startdot" is not recognized',
     'java.lang.RuntimeException: Unsupported diagram type',
     'Infinite loop?',
+    'Function not found $send',
     'For some reason, dot/GraphViz has crashed.',
     'Rendering abandoned after 20 rounds of loading resources; still missing: s20.puml (from C:\\docs\\s19.puml)',
     'cannot include notes.puml',
@@ -144,6 +145,29 @@ describe('renderer error messages', () => {
       const en = errorMessage(stop, english);
       expect(en, stop).not.toBe(stop);
       expect(errorMessage(stop, ja), stop).not.toBe(en);
+    }
+  });
+
+  it('explains a call that matches no definition of its name, keeping the name and where the call is', () => {
+    // The engine says this of a name it knows, called with a number of
+    // arguments, or an argument by name, that no definition of it takes.
+    const explained = 'The call to $send does not match its definition. Check the number of arguments, and the names of any passed by name.';
+    expect(errorMessage('Function not found $send', english)).toBe(explained);
+    expect(errorMessage('Function not found $send', ja)).toBe(
+      '$send の呼び出しが定義と合いません。引数の数と、名前を付けて渡した引数の名前を確認してください。'
+    );
+    // A name with no dollar sign, and a function of the engine's own.
+    expect(errorMessage('Function not found send', english)).toBe(explained.replace('$send', 'send'));
+    expect(errorMessage('Function not found %strlen', english)).toBe(explained.replace('$send', '%strlen'));
+    // In an included file, the file and the line stay.
+    expect(errorMessage('Function not found $send (parts/calls.puml, line 2)', english)).toBe(`${explained} (parts/calls.puml, line 2)`);
+    expect(errorMessage('Function not found $send (parts/calls.puml, line 2)', ja)).toBe(
+      '$send の呼び出しが定義と合いません。引数の数と、名前を付けて渡した引数の名前を確認してください。（parts/calls.puml の 2 行目）'
+    );
+    // What else the engine says of a function is left in its words.
+    for (const other of ['Unknown built-in function $twice', 'Function not found', 'Function not found $a $b', 'function not found $send']) {
+      expect(errorMessage(other, english), other).toBe(other);
+      expect(errorMessage(other, ja), other).toBe(other);
     }
   });
 

@@ -69,6 +69,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   description. A description that is still the name the export wrote follows
   the new name, as before. *Check Export Freshness* no longer lists a link for
   showing the image under another name than the diagram's.
+- **A call that does not match its definition is explained.** For a
+  procedure or function called with a number of arguments, or an argument by
+  name, that its definition does not take, the engine's own words were shown:
+  *Function not found*, with the name, which read as if the definition were
+  missing. The problem, the preview and the export now say that the call does
+  not match the definition, and to check the number of arguments and the
+  names of any passed by name.
 
 ### Fixed
 
