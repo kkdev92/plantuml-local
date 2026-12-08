@@ -32,7 +32,10 @@ several may hold — one in each branch of an `!if`, say — each of them is
 listed. Nothing is found for a definition marked *unresolved* above, which
 an include that is not read here may replace, for a name nothing declares,
 or in a comment. A word of a label, after the `:` of a line, names no
-element; in quoted text, a note or a title, and in the path of an include,
+element, nor does a word of a line that shows its words as they are — a
+title, a header, a footer, a caption, a legend or a frame, and in a sequence
+diagram the label of a group, a `return`, a divider or a delay; in quoted
+text, a note or a title, and in the path of an include,
 only a name that starts with `$` leads anywhere. Included files of the
 workspace are read as for the completion, with their unsaved changes, and
 the Language Status and the output say which includes were not read.
@@ -78,7 +81,8 @@ the files of the bundled libraries, whose definitions are listed but not
 searched, or the files that include the one searched. A file with no start
 line is searched within itself and the files it includes.
 
-A name in a comment, an element's name in a label, a name not starting with
+A name in a comment, an element's name in a label or on a line that shows
+its words as they are, a name not starting with
 `$` in quoted text, a note, a title or the path of an include, and a use
 marked *unresolved* above — one an include that is not read here may define
 again — are not listed; the Language Status then says *(partial)* and the

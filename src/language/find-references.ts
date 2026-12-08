@@ -7,6 +7,7 @@ import {
   elementsNamed,
   nameIn,
   occurrencesIn,
+  showsText,
   type NameAt,
   type Occurrence,
 } from './definitions';
@@ -72,7 +73,9 @@ export function referenceSubject(read: DiagramText, here: number, column: number
  * name that is no call and that nothing defines, the element of that name
  * the diagram declares, with a keyword or by a call among `called`. Null
  * when it stands for nothing that was read, which text that was not read
- * may be why.
+ * may be why. On a line that shows its words as text ({@link showsText}) a
+ * word is not the name of an element; a name the preprocessor defines is
+ * read there as anywhere.
  */
 export function goalOfName(
   macros: Macros,
@@ -85,7 +88,7 @@ export function goalOfName(
   if (entry !== null) {
     return entry.certainty === 'unresolved' ? null : { macros: entry.candidates.map(({ macro }) => macro) };
   }
-  return !at.call && at.element !== null && elementsNamed(diagram, at.element.name, called).length > 0
+  return !at.call && at.element !== null && !showsText(text) && elementsNamed(diagram, at.element.name, called).length > 0
     ? { element: at.element.name }
     : null;
 }
@@ -126,7 +129,7 @@ export async function referencesTo(
   const goesToGoal = (macros: Macros, at: Occurrence, written: string): boolean => {
     const entry = definitionsOfName(macros, at, written);
     if ('element' in goal) {
-      return entry === null && !at.call && at.element?.name === goal.element;
+      return entry === null && !at.call && at.element?.name === goal.element && !showsText(written);
     }
     return (
       entry !== null &&

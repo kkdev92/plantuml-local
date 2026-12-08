@@ -1042,8 +1042,9 @@ export function registerCompletion(module: ModuleBuilder): void {
         const indentOf = (at: number): number => quoteWidth(document, found.diagram, at);
         const entry = definitionsOfName(read.macros, found, line);
         if (entry === null) {
-          // No procedure, function, macro or variable has the name: an element the diagram declares may.
-          const element = found.call ? null : found.element;
+          // No procedure, function, macro or variable has the name: an element the diagram declares may,
+          // unless the line shows its words as text.
+          const element = found.call || showsText(line) ? null : found.element;
           const called = element === null ? undefined : await calledIn(document, found.diagram, stale);
           if (element === null || called === undefined) {
             return undefined;

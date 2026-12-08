@@ -162,6 +162,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the right line.** When two files a diagram includes each included a file
   of the same name, an error in the second one's was listed on the line that
   includes the first. It is now on the line the error came through.
+- **A word of a title is no longer taken for the element of that name.** On
+  a line that shows its words as they are — a title, a header, a footer, a
+  caption, a legend or a frame, and in a sequence diagram the label of a
+  group, a `return`, a divider or a delay — Go to Definition led from a word
+  to the element of the same name, and Find All References listed the word
+  among the places that name the element. Such a word now names no element.
+  A variable or a macro written on such a line is followed as before.
 
 ## [1.0.2] - 2026-12-05
 
