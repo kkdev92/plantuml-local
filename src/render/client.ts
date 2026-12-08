@@ -62,21 +62,29 @@ export interface RendererOptions {
   maxSvgSize?: () => number;
 }
 
+/** A render asked for and not yet ended. */
+interface Pending {
+  resolve: (drawing: Drawing) => void;
+  reject: (error: Error) => void;
+  request: RenderRequestMessage;
+  load: IncludeLoader | undefined;
+  /** When it was asked for, on the clock of `performance.now()`. */
+  asked: number;
+  /**
+   * When its turn came, on the same clock: when it became the oldest
+   * pending render, which is when its time limit starts, or when it was
+   * sent to a new worker as the oldest.
+   */
+  turn: number | undefined;
+}
+
 export class RendererClient {
   private worker: Worker | null = null;
   private nextId = 1;
   private idleTimer: NodeJS.Timeout | null = null;
   private idleWaiters: (() => void)[] = [];
   private idleCheck: NodeJS.Immediate | null = null;
-  private readonly pending = new Map<
-    number,
-    {
-      resolve: (drawing: Drawing) => void;
-      reject: (error: Error) => void;
-      request: RenderRequestMessage;
-      load: IncludeLoader | undefined;
-    }
-  >();
+  private readonly pending = new Map<number, Pending>();
   /** The time limit that is running: that of the oldest pending render. */
   private limit: { id: number; timer: NodeJS.Timeout } | null = null;
   /**
@@ -117,7 +125,7 @@ export class RendererClient {
         maxSvgSize: this.maxSvgSize(),
         includes: load !== undefined,
       };
-      this.pending.set(id, { resolve, reject, request, load });
+      this.pending.set(id, { resolve, reject, request, load, asked: performance.now(), turn: undefined });
       this.timeOldest();
       this.stopIdleTimer();
       this.getWorker().postMessage(request);
@@ -199,6 +207,10 @@ export class RendererClient {
     // Do not let a pending render keep the extension host alive.
     timer.unref();
     this.limit = { id: oldest, timer };
+    const entry = this.pending.get(oldest);
+    if (entry !== undefined) {
+      entry.turn = performance.now();
+    }
   }
 
   private stopTimer(): void {
@@ -236,7 +248,7 @@ export class RendererClient {
     this.idleTimer.unref();
   }
 
-  private settle(id: number): { resolve: (drawing: Drawing) => void; reject: (error: Error) => void } | undefined {
+  private settle(id: number): Pending | undefined {
     const entry = this.pending.get(id);
     if (entry === undefined) {
       return undefined;
@@ -246,6 +258,30 @@ export class RendererClient {
     this.restartIdleTimer();
     this.checkIdle();
     return entry;
+  }
+
+  /**
+   * Writes, at the debug level, how long a render the worker answered took:
+   * in all, of that behind the renders asked for before it, and of that on
+   * its own turn. The turn holds whatever the worker did for it: starting
+   * and loading the engine for the first one, the files it included, the
+   * drawing. All of it is read on this side's clock. A render that ends
+   * without an answer, by its time limit or with the worker, has a warning
+   * of its own.
+   */
+  private logTime(id: number, entry: Pending): void {
+    const now = performance.now();
+    const turn = entry.turn ?? entry.asked;
+    const ms = (duration: number): string => String(Math.round(duration));
+    this.log.debug(
+      this.l10n.t(
+        'Render {0} was answered after {1} ms: {2} ms waiting behind other renders, {3} ms on its turn.',
+        String(id),
+        ms(now - entry.asked),
+        ms(turn - entry.asked),
+        ms(now - turn)
+      )
+    );
   }
 
   private failAll(reason: string): void {
@@ -334,6 +370,7 @@ export class RendererClient {
       if (entry === undefined) {
         return;
       }
+      this.logTime(message.id, entry);
       const libraries = message.libraries ?? [];
       if (message.error !== undefined) {
         entry.reject(new RenderFailure(message.error, libraries));

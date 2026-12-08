@@ -57,6 +57,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   panel rather than over it. It opens the file again when its editor was
   closed, and does not wait for the diagram to be drawn, so it works on a
   diagram with an error too.
+- **The log tells where the time of a render went.** With the log at Debug,
+  the *PlantUML Local* output channel has a line for each render the
+  renderer answered: how long it took in all, how much of that it waited
+  behind renders asked for before it, and how much its own turn took, which
+  holds starting the renderer for the first one and reading the files a
+  diagram includes. The line holds numbers only, nothing of the diagram.
 
 ### Changed
 
