@@ -4,6 +4,7 @@ import {
   asWritten,
   definedWords,
   includeDirectives,
+  includedFileOf,
   includeLineOf,
   includePathOf,
   themeFolderOf,
@@ -194,6 +195,53 @@ describe('includeDirectives', () => {
       { literal: false, inBody: true },
       { literal: false, inBody: true },
     ]);
+  });
+});
+
+describe('includedFileOf', () => {
+  // Ids are real paths; `file` is the path as the editor knows it.
+  const asked = [
+    { path: 'a/common.iuml', from: null, id: '/real/a/common.iuml', file: '/ws/a/common.iuml' },
+    { path: 'util.iuml', from: '/real/a/common.iuml', id: '/real/a/util.iuml', file: '/ws/a/util.iuml' },
+    { path: 'b/common.iuml', from: null, id: '/real/b/common.iuml', file: '/ws/b/common.iuml' },
+    { path: 'util.iuml', from: '/real/b/common.iuml', id: '/real/b/util.iuml', file: '/ws/b/util.iuml' },
+    { path: 'parts.puml', from: null, id: '/real/parts.puml', file: '/ws/parts.puml' },
+    { path: 'parts.puml', from: null, id: '/real/parts.puml', file: '/ws/parts.puml' },
+    { path: 'absent.puml', from: null },
+  ];
+
+  it('gives the file read for the one the diagram includes, and the line counting from 0', () => {
+    expect(includedFileOf([{ origin: 'a/common.iuml', line: 2 }], asked)).toEqual({ file: '/ws/a/common.iuml', line: 1 });
+    // Asked for twice, read as the same file.
+    expect(includedFileOf([{ origin: 'parts.puml', line: 1 }], asked)).toEqual({ file: '/ws/parts.puml', line: 0 });
+  });
+
+  it('follows the files the error came through, so that a name two files include is the one of the file that asked', () => {
+    const inUtil = { origin: 'util.iuml', line: 2 };
+    expect(includedFileOf([{ origin: 'b/common.iuml', line: 2 }, inUtil], asked)).toEqual({ file: '/ws/b/util.iuml', line: 1 });
+    expect(includedFileOf([{ origin: 'a/common.iuml', line: 1 }, inUtil], asked)).toEqual({ file: '/ws/a/util.iuml', line: 1 });
+  });
+
+  it('takes a section of a file for the file, as the engine counts the lines of the file', () => {
+    expect(includedFileOf([{ origin: 'parts.puml!SECTION', line: 4 }], asked)).toEqual({ file: '/ws/parts.puml', line: 3 });
+  });
+
+  it('gives none unless the requests of the drawing tell which file it is', () => {
+    // Not asked for from where the engine says, never read, no file at all, or no line.
+    expect(includedFileOf([{ origin: 'util.iuml', line: 2 }], asked)).toBeNull();
+    expect(includedFileOf([{ origin: 'absent.puml', line: 1 }], asked)).toBeNull();
+    expect(includedFileOf([{ origin: 'desc2', line: 6 }], asked)).toBeNull();
+    expect(includedFileOf([], asked)).toBeNull();
+    expect(includedFileOf([{ origin: 'a/common.iuml', line: 2 }], [])).toBeNull();
+    expect(includedFileOf([{ origin: 'a/common.iuml', line: 0 }], asked)).toBeNull();
+    // Read without a path the editor knows.
+    expect(includedFileOf([{ origin: 'x.puml', line: 1 }], [{ path: 'x.puml', from: null, id: '/real/x.puml' }])).toBeNull();
+    // Two files answered the same request.
+    const twice = [
+      { path: 'x.puml', from: null, id: '/real/one/x.puml', file: '/ws/one/x.puml' },
+      { path: 'x.puml', from: null, id: '/real/two/x.puml', file: '/ws/two/x.puml' },
+    ];
+    expect(includedFileOf([{ origin: 'x.puml', line: 1 }], twice)).toBeNull();
   });
 });
 

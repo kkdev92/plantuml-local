@@ -67,6 +67,49 @@ describe('recognizeEngineError', () => {
       });
       expect(recognizeEngineError(fixture('syntax-error'))).not.toHaveProperty('origin');
     });
+
+    describe('an error the engine traces back to the source', () => {
+      // What the bundled engine draws for an error in an included file: the
+      // file it is in, then each file that included it, then the source,
+      // one line of text each (observed with @plantuml/core 1.2026.9).
+      const SOURCE = '[From textarea (line 3) ]';
+      const element = /<text[^>]*>\[From textarea \(line 3\) \]<\/text>/.exec(fixture('syntax-error'))?.[0] ?? '';
+      const traced = (...places: string[]): string =>
+        fixture('syntax-error').replace(element, places.map((place) => element.replace(SOURCE, place)).join(''));
+
+      it('gives the file the source includes, with the line the engine names in it', () => {
+        expect(element).not.toBe('');
+        expect(recognizeEngineError(traced('[From parts/broken.puml (line 4) ]', SOURCE))).toEqual({
+          message: 'Syntax Error? (Assumed diagram type: sequence) (parts/broken.puml, line 4)',
+          line: null,
+          origin: 'parts/broken.puml',
+          trail: [{ origin: 'parts/broken.puml', line: 4 }],
+        });
+      });
+
+      it('gives the files it went through, from the one the source includes to the one with the error', () => {
+        const through = traced('[From deep/inner.iuml (line 3) ]', '[From inc/outer.iuml (line 2) ]', '[From textarea (line 4) ]');
+        expect(recognizeEngineError(through)).toEqual({
+          message: 'Syntax Error? (Assumed diagram type: sequence) (deep/inner.iuml, line 3)',
+          line: null,
+          origin: 'deep/inner.iuml',
+          trail: [
+            { origin: 'inc/outer.iuml', line: 2 },
+            { origin: 'deep/inner.iuml', line: 3 },
+          ],
+        });
+      });
+
+      it('gives none for a file the engine does not trace back to the source, as a whole diagram of a file', () => {
+        // `!include whole.puml`, `!include two.puml!1`: `[From desc2 (line 6) ]` and no line for the source.
+        expect(recognizeEngineError(traced('[From desc2 (line 6) ]'))).toEqual({
+          message: 'Syntax Error? (Assumed diagram type: sequence) (desc2, line 6)',
+          line: null,
+          origin: 'desc2',
+        });
+        expect(recognizeEngineError(fixture('syntax-error'))).not.toHaveProperty('trail');
+      });
+    });
   });
 
   describe('the "not supported" layout', () => {

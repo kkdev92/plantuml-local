@@ -162,11 +162,52 @@ function writtenAfterDirective(line: string): string | null {
   return found === null ? null : (found[2] ?? '').replace(TRAILING, '');
 }
 
-/** A request for a local file: the path asked for, the id of the file it was asked from (null for the diagram) and of the file read. */
+/**
+ * A request for a local file: the path asked for, the id of the file it
+ * was asked from (null for the diagram) and of the file read, and the path
+ * of that file as the editor knows it.
+ */
 export interface IncludeAsk {
   path: string;
   from: string | null;
   id?: string;
+  file?: string;
+}
+
+/**
+ * The file the engine blames for an error, and the line it names there
+ * counting from 0; null unless the requests of the drawing tell which file
+ * that is.
+ *
+ * `trail` is how the engine came to the error (src/render/engine-error.ts):
+ * the files from the one the diagram includes to the one blamed, each named
+ * as the line that includes it wrote it. The name is never made a path
+ * here. Each is looked up in `asked`, among what the file before it asked
+ * for, and the file must be the only one read for it; so a name two files
+ * include is the one of the file that asked. A section of a file
+ * (`parts.puml!SECTION`) is the file: the engine counts the lines of the
+ * file.
+ */
+export function includedFileOf(
+  trail: readonly { origin: string; line: number }[],
+  asked: readonly IncludeAsk[]
+): { file: string; line: number } | null {
+  let from: string | null = null;
+  let file: string | undefined;
+  for (const { origin } of trail) {
+    const within: string | null = from;
+    const read: IncludeAsk[] = asked.filter(
+      (ask) => ask.from === within && ask.id !== undefined && (ask.path === origin || origin.startsWith(`${ask.path}!`))
+    );
+    const first: IncludeAsk | undefined = read[0];
+    if (first?.id === undefined || read.some((ask) => ask.id !== first.id)) {
+      return null;
+    }
+    from = first.id;
+    file = first.file;
+  }
+  const line = trail.at(-1)?.line ?? 0;
+  return file === undefined || line < 1 ? null : { file, line: line - 1 };
 }
 
 /**

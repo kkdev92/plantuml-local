@@ -34,6 +34,14 @@ function toDiagnostic(problem: BlockProblem, lines: readonly string[], container
   );
   diagnostic.code = problem.code;
   diagnostic.source = EXTENSION_NAME;
+  if (problem.related !== undefined) {
+    // The line of the included file the error is in, to open from the
+    // problem. The engine names no column there either.
+    const { file, line, message } = problem.related;
+    diagnostic.relatedInformation = [
+      new vscode.DiagnosticRelatedInformation(new vscode.Location(vscode.Uri.file(file), new vscode.Range(line, 0, line, 0)), message),
+    ];
+  }
   return diagnostic;
 }
 

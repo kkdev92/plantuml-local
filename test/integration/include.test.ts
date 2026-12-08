@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RendererClient } from '../../src/render/client';
 import { recognizeEngineError } from '../../src/render/engine-error';
 import { drawReadable, ThemePalettes } from '../../src/render/palette';
-import { includeDirectives, includeLineOf, includePathOf } from '../../src/includes/directives';
+import { includeDirectives, includedFileOf, includeLineOf, includePathOf } from '../../src/includes/directives';
 import { IncludeSession, type IncludeAccess } from '../../src/includes/session';
 import { withIncludeReason } from '../../src/includes/describe';
 
@@ -101,6 +101,54 @@ describe('local includes through the built worker', () => {
       await writeFile(join(docs, 'parts', 'through.puml'), 'Eve -> Frank\n!include ./faulty.puml\n');
       await writeFile(join(docs, 'sections.puml'), `@startuml\n!startsub PART\nA -> B\n${WRONG}\n!endsub\n@enduml\n`);
       await writeFile(join(docs, 'themes', 'puml-theme-faulty.puml'), `skinparam backgroundColor #EEE\n${WRONG}\n`);
+      await mkdir(join(docs, 'one'), { recursive: true });
+      await mkdir(join(docs, 'two'), { recursive: true });
+      await writeFile(join(docs, 'one', 'common.puml'), '!include util.puml\n');
+      await writeFile(join(docs, 'one', 'util.puml'), 'Ida -> Jon\n');
+      await writeFile(join(docs, 'two', 'common.puml'), 'Kim -> Lou\n!include util.puml\n');
+      await writeFile(join(docs, 'two', 'util.puml'), `Mia -> Ned\n${WRONG}\n`);
+      // A byte order mark, CRLF, a comment over two lines and an empty line above the wrong one.
+      const marked = ["/' shared", "lines '/", '', 'Oda -> Pat', WRONG, ''].join('\r\n');
+      await writeFile(join(docs, 'marked.puml'), `${String.fromCharCode(0xfeff)}${marked}`);
+      await writeFile(join(docs, 'macro.puml'), `!procedure $wrong()\n${WRONG}\n!endprocedure\n`);
+      await writeFile(join(docs, 'faulty-whole.puml'), `@startuml\nQuin -> Rae\n${WRONG}\n@enduml\n`);
+      await writeFile(join(docs, 'faulty-two.puml'), `@startuml\nA -> B\n@enduml\n@startuml(id=SECOND)\n${WRONG}\n@enduml\n`);
+    });
+
+    // The line the engine names is the line of the file as it is written,
+    // and the requests of the drawing tell which file it read for the name.
+    it.each([
+      ['a file', ['Zed -> Yan', '!include faulty.puml'], ['faulty.puml'], 1],
+      ['a file below an empty line', ['!include parts/faulty.puml'], ['parts', 'faulty.puml'], 2],
+      ['a file included by an included file', ['Zed -> Yan', '!include parts/through.puml'], ['parts', 'faulty.puml'], 2],
+      ['a file two files include by one name', ['!include one/common.puml', '!include two/common.puml'], ['two', 'util.puml'], 1],
+      ['a file with a byte order mark and CRLF', ['!include marked.puml'], ['marked.puml'], 4],
+      ['a section of a file', ['!includesub sections.puml!PART'], ['sections.puml'], 3],
+      ['a file named through a variable', ['!$file = "faulty.puml"', '!include $file'], ['faulty.puml'], 1],
+      ['a file included twice', ['!include_many faulty.puml', '!include_many faulty.puml'], ['faulty.puml'], 1],
+      ['the procedure of a file, called from the diagram', ['!include macro.puml', '$wrong()'], ['macro.puml'], 1],
+    ])('is traced to its line in %s, read as the file the drawing asked for', async (_what, lines, file, line) => {
+      const { svg, session } = await draw(...lines);
+      const asked = session.requests.map(({ path, from, answer }) => ({
+        path,
+        from,
+        ...('delivered' in answer ? { id: answer.delivered, file: answer.delivered } : {}),
+      }));
+      const trail = recognizeEngineError(svg)?.trail;
+      expect(trail).toBeDefined();
+      expect(includedFileOf(trail ?? [], asked)).toEqual({ file: join(root, 'docs', ...file), line });
+    });
+
+    it.each([
+      ['a whole diagram of a file', ['!include faulty-whole.puml'], 'desc2'],
+      ['a diagram of a file by its number', ['!include faulty-two.puml!1'], 'desc2'],
+      ['a diagram of a file by its id', ['!include faulty-two.puml!SECOND'], 'desc2'],
+      ['a theme of a folder', ['!theme faulty from themes'], 'faulty from themes'],
+    ])('is not traced back to the diagram in %s, so to no file', async (_what, lines, origin) => {
+      const { svg } = await draw(...lines);
+      const failure = recognizeEngineError(svg);
+      expect(failure).toMatchObject({ line: null, origin });
+      expect(failure).not.toHaveProperty('trail');
     });
 
     // The engine names the file as the line that includes it wrote it; a

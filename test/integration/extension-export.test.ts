@@ -580,6 +580,64 @@ describe('export (dist)', () => {
         await rm(root, { recursive: true, force: true });
       }
     });
+
+    it('names the line of the included file an error is in as a related place of the problem, where the engine tells the file', async () => {
+      const root = await realpath(await mkdtemp(join(tmpdir(), 'plantuml-local-related-')));
+      const folderOf = vscodeStub.workspace.getWorkspaceFolder;
+      const folder = { uri: { ...vscodeStub.Uri.file(root), fsPath: root }, name: 'ws', index: 0 };
+      const under = `${vscodeStub.Uri.file(root).toString()}/`;
+      vscodeStub.workspace.getWorkspaceFolder = (uri) => (uri.toString().startsWith(under) ? folder : folderOf(uri));
+      await mkdir(join(root, 'parts'));
+      await writeFile(join(root, 'parts', 'faulty.puml'), "' shared\n\nCarol -> Dave\nthis is ~~ not valid\n");
+      await writeFile(join(root, 'parts', 'through.puml'), 'Eve -> Frank\n!include ./faulty.puml\n');
+      await writeFile(join(root, 'whole.puml'), '@startuml\nGina -> Hal\nthis is ~~ not valid\n@enduml\n');
+      const block = (...lines: string[]): string[] => ['```plantuml', '@startuml', ...lines, '@enduml', '```', ''];
+      const text = [
+        ...block('Alice -> Bob', '!include parts/faulty.puml'),
+        ...block('!include parts/through.puml'),
+        // A whole diagram of a file, which the engine does not name by its file.
+        ...block('!include whole.puml'),
+        // In the diagram itself.
+        ...block('this is ~~ not valid'),
+      ].join('\n');
+      const uri = vscodeStub.Uri.file(join(root, 'doc.md')).toString();
+      const made = makeEditor(uri, text, 0).document;
+      const document = { ...made, uri: { ...made.uri, fsPath: join(root, 'doc.md') } };
+      vscodeStub._test.openDocument(document);
+      try {
+        const found = await problemsOf(uri, (items) => items.length >= 4);
+        expect(found.map((p) => [p.line, p.code])).toEqual([
+          // On the lines that include, on the start line, and on the wrong line itself.
+          [3, 'PLLOCAL-SYN001'],
+          [9, 'PLLOCAL-SYN001'],
+          [14, 'PLLOCAL-SYN001'],
+          [21, 'PLLOCAL-SYN001'],
+        ]);
+        const related = (vscodeStub._test.diagnostics.get(uri) ?? []).map((diagnostic) =>
+          (diagnostic.relatedInformation ?? []).map(({ location, message }) => ({
+            file: location.uri.toString(),
+            range: [location.range.start.line, location.range.start.character, location.range.end.line, location.range.end.character],
+            message,
+          }))
+        );
+        // The fourth line of the file, with the words of the problem and not the place again.
+        const words = 'Syntax error. Detected diagram type: Sequence diagram. Check the syntax for that type.';
+        const inFile = {
+          file: vscodeStub.Uri.file(join(root, 'parts', 'faulty.puml')).toString(),
+          range: [3, 0, 3, 0],
+          message: words,
+        };
+        expect(related).toEqual([[inFile], [inFile], [], []]);
+        expect(found.slice(0, 2).map((p) => p.message)).toEqual([
+          `${words} (parts/faulty.puml, line 4)`,
+          `${words} (./faulty.puml, line 4)`,
+        ]);
+      } finally {
+        vscodeStub._test.closeDocument(document);
+        vscodeStub.workspace.getWorkspaceFolder = folderOf;
+        await rm(root, { recursive: true, force: true });
+      }
+    });
   });
 
   describe('when no Markdown editor has focus', () => {

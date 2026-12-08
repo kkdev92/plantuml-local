@@ -24,7 +24,7 @@ import { notationLabel, unsupportedNotations } from '../core/notation';
 import { diagramShape } from '../core/shape';
 import type { PlantUmlBlock } from '../document/blocks';
 import { withIncludeReason } from '../includes/describe';
-import { includeLineOf, type IncludeAsk } from '../includes/directives';
+import { includedFileOf, includeLineOf, type IncludeAsk } from '../includes/directives';
 import { GRAPHVIZ_CRASHED, recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';
 
 /**
@@ -60,6 +60,13 @@ export interface BlockProblem {
   severity: 'error' | 'warning';
   code: string;
   message: string;
+  /**
+   * For an error in a file the diagram includes: that file, as the editor
+   * knows it, the line the engine names there (counting from 0), and the
+   * message without the place. Only when the requests of the drawing tell
+   * which file the engine means.
+   */
+  related?: { file: string; line: number; message: string };
 }
 
 /** User-visible explanations, localised by the caller (vscode.l10n). */
@@ -181,8 +188,11 @@ export function renderProblems(
   const lines = splitLines(block.source);
   const located = failure.line !== null && failure.line <= lines.length ? failure.line : null;
   // An error in a file the diagram includes is shown where the diagram
-  // includes it, like an include that could not be read.
-  const including = failure.origin === undefined ? null : includeLineOf(block.source, failure.origin, outcome.requests);
+  // includes it, like an include that could not be read. Where the engine
+  // says how it came to the file, that is the line that includes the first
+  // file on the way; else the line is worked out from the file it blames.
+  const brought = failure.trail?.[0]?.origin ?? failure.origin;
+  const including = brought === undefined ? null : includeLineOf(block.source, brought, outcome.requests);
   let line = check.startLine;
   if (located !== null) {
     line = block.sourceLine + located - 1;
@@ -190,7 +200,24 @@ export function renderProblems(
     line = block.sourceLine + including;
   }
   const { code, message } = classify(failure.message, labels, outcome.failedIncludes);
-  return [{ line, severity: 'error', code, message: labels.errorMessage(message) }];
+  // Where in that file: the file the drawing read for it, not the name the engine gives.
+  const blamed = failure.trail?.at(-1);
+  const place = failure.trail === undefined ? null : includedFileOf(failure.trail, outcome.requests ?? []);
+  if (blamed === undefined || place === null) {
+    return [{ line, severity: 'error', code, message: labels.errorMessage(message) }];
+  }
+  // The engine's message ends with the place (src/render/engine-error.ts), which the related place says itself.
+  const named = ` (${blamed.origin}, line ${String(blamed.line)})`;
+  const alone = message.endsWith(named) ? message.slice(0, -named.length) : message;
+  return [
+    {
+      line,
+      severity: 'error',
+      code,
+      message: labels.errorMessage(message),
+      related: { ...place, message: labels.errorMessage(alone) },
+    },
+  ];
 }
 
 /** Tells an unsupported feature from a syntax error, by the engine's message. */

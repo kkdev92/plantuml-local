@@ -30,3 +30,15 @@ again half a second after it last changed, and its problems disappear as soon as
 it changes. A PlantUML file with no `@start…` line holds lines to include rather
 than a diagram, so it is not checked — unless its preview is open, which draws
 it as one diagram. `plantumlLocal.diagnostics.enabled` turns the checks off.
+
+An error in a file the diagram includes is listed on the line of the diagram
+that includes it, and its message ends with the file and the line as the
+engine names them: `(parts/common.puml, line 4)`. The problem also carries
+that line of the file as a related place: expand the problem in the Problems
+panel and select the entry under it to open the file there. This works
+through a file that includes another, for a section taken with `!includesub`,
+and for a path that comes from a variable; the file opened is the one the
+drawing read. For a whole diagram of a file (`!include file.puml` for a file
+with `@startuml`, or `file.puml!1`) and for a theme, the engine does not say
+how it came to the file, and a bundled library is not a file of the
+workspace, so those problems have the message alone.
