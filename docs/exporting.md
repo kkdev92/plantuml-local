@@ -29,16 +29,17 @@ reference whose target is `images/orders-api.svg#plantuml-local`.
 | `PlantUML Local: Export All Diagrams as SVG and Update Image Links` | The above, then inserts or updates the image line after each block |
 | `PlantUML Local: Export Diagram as PNG` | Writes the block under the cursor, or the only block in the file, as a PNG (below) |
 | `PlantUML Local: Copy Diagram as SVG Text` | Puts the SVG of the block under the cursor, or the only block in the file, on the clipboard as text — what the SVG export would write — without writing a file |
+| `PlantUML Local: Copy Diagram as PNG` | Shows the block under the cursor, or the only block in the file, as the PNG export would draw it, in a panel whose button puts it on the clipboard as an image, without writing a file (below) |
 | `PlantUML Local: Export All Diagrams in Folder as SVG` | Writes every **named** block of the Markdown and PlantUML files in a folder (below) |
 | `PlantUML Local: Export All Diagrams in Folder as PNG` | The same, as PNGs |
 | `PlantUML Local: Check Export Freshness` | Lists the images exported from the file, and whether each is still what an export would write, without writing anything (below) |
 | `PlantUML Local: Enable SVG Auto Export for Diagram` | Allows the SVG file of the diagram under the cursor to be exported again each time its files are saved ([below](#exporting-a-diagram-again-on-save)) |
 | `PlantUML Local: Disable SVG Auto Export for Diagram` | Takes that back, for the diagram under the cursor or for those picked from a list |
 
-The first five are also in the editor's right-click menu: the single exports
-and the copy appear with the cursor inside a block, the other two whenever the
+The first six are also in the editor's right-click menu: the single exports
+and the copies appear with the cursor inside a block, the other two whenever the
 file contains a diagram — so the menu of an ordinary Markdown file stays
-untouched. The copy needs no name for the block, and no saved file or trusted
+untouched. A copy needs no name for the block, and no saved file or trusted
 workspace either, as far as the diagram renders without them. Run from
 the command palette while the preview has focus, they use the only open
 Markdown document, or ask which one when several are open. The message each
@@ -173,6 +174,19 @@ than shrunk, and the message names the largest scale it would fit at. Its text
 is drawn with the fonts of the machine that exports it, where an SVG's is drawn
 with those of whoever views it. The PNG export covers one diagram at a time and
 inserts no reference.
+
+*Copy Diagram as PNG* puts that PNG on the clipboard instead of in a file, to
+paste into a slide or a chat. An image reaches the clipboard only from a
+button pressed in a page, so the command opens a panel beside the editor that
+shows the picture, its size in pixels and anything the diagram was drawn
+without, with the focus on its *Copy* button: Enter copies, and so does Ctrl+C
+(Cmd+C on macOS) there. Once the image is on the clipboard the panel closes
+and a message says so. If the clipboard does not take it, the panel says why
+and stays for another try; no file is written in its place. The picture is
+the diagram as it was when the command ran: after the diagram is edited the
+button is disabled until the edit is undone or the command is run again, which
+shows the new picture in the same panel. The `.puml` preview has the same copy
+on its own *Copy* button.
 
 *Export All Diagrams in Folder as SVG*, also on a folder's right-click menu in
 the Explorer, does what *Export All Diagrams in File as SVG* does for every Markdown and

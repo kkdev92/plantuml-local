@@ -370,7 +370,7 @@ function messageOf(error: unknown): string {
 }
 
 /** The notes an export's report carries for `source`: what the engine drew it without. */
-function notationNotes(deps: DrawingDeps, source: string): string[] {
+export function notationNotes(deps: DrawingDeps, source: string): string[] {
   const labels = { formula: deps.formulaMessage, embeddedDiagram: deps.embeddedDiagramMessage, image: deps.imageMessage };
   return unsupportedKinds(source).map((kind) => notationLabel(kind, labels));
 }

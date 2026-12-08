@@ -9,6 +9,7 @@ import { registerDependencies } from './features/dependencies';
 import { registerDiagnostics } from './features/diagnostics';
 import { registerDiagramCommands, registerDiagramLenses, registerEditing } from './features/editing';
 import { registerExportCommands, registerExportMenu } from './features/export';
+import { registerPngCopy } from './features/png-copy';
 import { registerFreshness } from './features/freshness';
 import { Plugin, registerPreviewPlugin, registerPreviewRefresh, registerRedraws } from './features/preview';
 import { registerServices, registerStores } from './features/services';
@@ -37,6 +38,7 @@ export const plantuml = defineModule('plantuml', (module): undefined => {
   registerRedraws(module);
   registerViewerCommands(module);
   registerExportCommands(module);
+  registerPngCopy(module);
   registerDiagramLenses(module);
   registerExportAll(module);
   registerFreshness(module);

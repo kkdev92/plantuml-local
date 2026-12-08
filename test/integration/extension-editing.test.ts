@@ -7,6 +7,7 @@ import type {
   CompletionItemStub,
   DiagnosticStub,
   TextEditorStub,
+  WebviewPanelStub,
 } from './helpers/vscode-stub';
 
 describe('Insert Diagram Template (dist)', () => {
@@ -680,5 +681,195 @@ describe('diagram lenses (dist)', () => {
     expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual(['The file has changed. Check the diagram again.']);
     expect(commandsSince(calls)).toEqual([]);
     expect(vscodeStub._test.webviewPanels).toHaveLength(panels);
+  });
+});
+
+describe('copying a diagram as PNG (dist)', () => {
+  const run = async (...args: unknown[]): Promise<void> => {
+    await vscodeStub._test.registeredCommands.get('plantumlLocal.copyPng')?.(...args);
+  };
+  const panelsOpen = (): WebviewPanelStub[] =>
+    vscodeStub._test.webviewPanels.filter((panel) => panel.viewType === 'plantumlLocal.pngCopy' && !panel.disposed);
+  interface Shown { type: string; token: number; name: string; size: string; notes: string; svg: string; width: number; height: number; background: string }
+  const posted = (panel: WebviewPanelStub, type: string): Record<string, unknown>[] =>
+    (panel.webview.posted as Record<string, unknown>[]).filter((message) => message['type'] === type);
+  /** Runs the command on `editor` and answers as the page does once it is loaded: the panel, and the picture it was sent. */
+  const open = async (editor: TextEditorStub, ...args: unknown[]): Promise<{ panel: WebviewPanelStub; shown: Shown }> => {
+    vscodeStub._test.setActiveEditor(editor);
+    await run(...args);
+    const panel = panelsOpen().at(-1);
+    if (panel === undefined) {
+      throw new Error('no panel was opened');
+    }
+    if (posted(panel, 'show').length === 0) {
+      panel.receive({ type: 'ready' });
+    }
+    return { panel, shown: posted(panel, 'show').at(-1) as unknown as Shown };
+  };
+  const closeAll = (): void => {
+    for (const panel of panelsOpen()) {
+      panel.dispose();
+    }
+    vscodeStub._test.setActiveEditor(undefined);
+  };
+
+  it('shows the picture in a panel, and copies it at a press of its button, without writing a file', async () => {
+    const written = vscodeStub._test.writtenFiles.size;
+    const infos = vscodeStub._test.notifications.info.length;
+    const texts = vscodeStub._test.clipboardWrites.length;
+    try {
+      const { panel, shown } = await open(makeEditor('file:///c/pngcopy/design.md', `intro\n\n${NAMED_BLOCK}`, 3));
+      expect(panel.title).toBe('Copy Diagram as PNG');
+      expect(panel.webview.html).toContain('/media/png/copy.js');
+      expect(panel.webview.html).toContain('id="copy"');
+      // The page is given the picture as Export Diagram as PNG draws it: the
+      // export palette, the size at plantumlLocal.exportPngScale.
+      expect(shown).toMatchObject({ type: 'show', name: 'orders', notes: '', background: '#FFFFFF' });
+      expect(shown.svg).toMatch(/^<svg/);
+      expect(shown.svg).toContain('hi');
+      expect(shown.svg).not.toMatch(/<script/i);
+      expect(shown.width).toBeGreaterThan(0);
+      expect(shown.size).toBe(`${String(shown.width)} × ${String(shown.height)} pixels`);
+
+      // The press: the page asks, and is told to go on; then says it is done.
+      panel.receive({ type: 'copy', token: shown.token, id: 1 });
+      expect(posted(panel, 'go')).toEqual([{ type: 'go', token: shown.token, id: 1 }]);
+      expect(panel.disposed).toBe(false);
+      panel.receive({ type: 'copied', token: shown.token, id: 1 });
+      await waitFor(() => vscodeStub._test.notifications.info.length > infos);
+      expect(panel.disposed).toBe(true);
+      expect(vscodeStub._test.notifications.info.slice(infos)).toEqual(['Copied the diagram to the clipboard.']);
+      // No file, and no text put on the clipboard in the image's place.
+      expect(vscodeStub._test.writtenFiles.size).toBe(written);
+      expect(vscodeStub._test.clipboardWrites).toHaveLength(texts);
+    } finally {
+      closeAll();
+    }
+  });
+
+  it('refuses a press once the diagram has changed, and takes it again when the change is undone', async () => {
+    const path = 'file:///c/pngcopy/changing.md';
+    const editor = makeEditor(path, NAMED_BLOCK, 1);
+    try {
+      const { panel, shown } = await open(editor);
+      // An edit elsewhere in the file leaves the picture what the diagram draws.
+      vscodeStub._test.changeDocument(makeEditor(path, `A new paragraph.\n\n${NAMED_BLOCK}`, 1).document);
+      expect(posted(panel, 'stale')).toEqual([]);
+
+      vscodeStub._test.changeDocument(makeEditor(path, NAMED_BLOCK.replace('hi', 'hello'), 1).document);
+      expect(posted(panel, 'stale')).toEqual([{ type: 'stale', token: shown.token }]);
+      panel.receive({ type: 'copy', token: shown.token, id: 1 });
+      expect(posted(panel, 'go')).toEqual([]);
+      expect(posted(panel, 'refuse')).toEqual([
+        { type: 'refuse', token: shown.token, id: 1, message: 'The diagram has changed since this picture was made. Run Copy Diagram as PNG again.' },
+      ]);
+      // A copy that was refused is not taken for done.
+      panel.receive({ type: 'copied', token: shown.token, id: 1 });
+      expect(panel.disposed).toBe(false);
+
+      vscodeStub._test.changeDocument(editor.document);
+      expect(posted(panel, 'fresh')).toEqual([{ type: 'fresh', token: shown.token }]);
+      panel.receive({ type: 'copy', token: shown.token, id: 2 });
+      expect(posted(panel, 'go')).toEqual([{ type: 'go', token: shown.token, id: 2 }]);
+
+      // Closing the file leaves nothing to compare the picture with.
+      vscodeStub._test.openDocument(editor.document);
+      vscodeStub._test.closeDocument(editor.document);
+      expect(posted(panel, 'stale')).toHaveLength(2);
+    } finally {
+      closeAll();
+    }
+  });
+
+  it('shows the next diagram in the same panel, and takes nothing more for the one before', async () => {
+    const infos = vscodeStub._test.notifications.info.length;
+    try {
+      const first = await open(makeEditor('file:///c/pngcopy/first.md', NAMED_BLOCK, 1));
+      const second = await open(
+        makeEditor('file:///c/pngcopy/flows.puml', '@startuml\nC -> D : second\n@enduml\n\n@startuml\nE -> F : third\n@enduml', 5, { languageId: 'plantuml' })
+      );
+      expect(second.panel).toBe(first.panel);
+      expect(panelsOpen()).toHaveLength(1);
+      expect(first.panel.revealed).toBe(1);
+      expect(second.shown.token).not.toBe(first.shown.token);
+      // The diagram under the cursor, named by its place in the file.
+      expect(second.shown.name).toBe('Diagram 2 of flows.puml');
+      expect(second.shown.svg).toContain('third');
+      expect(second.shown.svg).not.toContain('second');
+
+      first.panel.receive({ type: 'copy', token: first.shown.token, id: 1 });
+      expect(posted(first.panel, 'go')).toEqual([]);
+      // The page loaded again, as after its tab was hidden, is shown the same picture.
+      first.panel.receive({ type: 'ready' });
+      expect(posted(first.panel, 'show').at(-1)).toEqual(second.shown);
+    } finally {
+      closeAll();
+    }
+    expect(vscodeStub._test.notifications.info.slice(infos)).toEqual([]);
+  });
+
+  it('acts on nothing else the page sends, and on nothing after the panel is closed', async () => {
+    const infos = vscodeStub._test.notifications.info.length;
+    try {
+      const { panel, shown } = await open(makeEditor('file:///c/pngcopy/guarded.md', NAMED_BLOCK, 1));
+      const before = panel.webview.posted.length;
+      for (const message of [
+        null,
+        'copy',
+        { type: 'copy' },
+        { type: 'copy', token: shown.token },
+        { type: 'copy', token: shown.token, id: 0 },
+        { type: 'copy', token: shown.token, id: 1.5 },
+        { type: 'copy', token: String(shown.token), id: 1 },
+        { type: 'copy', token: shown.token + 1, id: 1 },
+        // Done, of a copy that was never asked for.
+        { type: 'copied', token: shown.token, id: 7 },
+        { type: 'export', token: shown.token, id: 1 },
+      ]) {
+        panel.receive(message);
+      }
+      expect(panel.webview.posted).toHaveLength(before);
+      expect(panel.disposed).toBe(false);
+
+      panel.receive({ type: 'copy', token: shown.token, id: 3 });
+      panel.dispose();
+      panel.receive({ type: 'copied', token: shown.token, id: 3 });
+    } finally {
+      closeAll();
+    }
+    expect(vscodeStub._test.notifications.info.slice(infos)).toEqual([]);
+  });
+
+  it('opens no panel for a diagram the engine rejects, and points to the Problems panel', async () => {
+    const errors = vscodeStub._test.notifications.error.length;
+    const panels = vscodeStub._test.webviewPanels.length;
+    vscodeStub._test.setActiveEditor(
+      makeEditor('file:///c/pngcopy/bad.md', ['```plantuml', '@startuml', 'Alice -> Bob', 'this is not valid ;;; [[[', '@enduml', '```'].join('\n'), 2)
+    );
+    try {
+      await run();
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+    expect(vscodeStub._test.webviewPanels).toHaveLength(panels);
+    expect(vscodeStub._test.notifications.error.slice(errors)).toHaveLength(1);
+    expect(vscodeStub._test.notifications.error.at(-1)).toMatch(/^Could not copy the diagram: /);
+  });
+
+  it('copies from an untitled document and in a restricted workspace, where nothing is written', async () => {
+    const warnings = vscodeStub._test.notifications.warn.length;
+    try {
+      const untitled = await open(makeEditor('untitled:Untitled-1', NAMED_BLOCK, 1, { isUntitled: true }));
+      expect(untitled.shown.svg).toContain('hi');
+      untitled.panel.dispose();
+
+      vscodeStub.workspace.isTrusted = false;
+      const restricted = await open(makeEditor('file:///c/pngcopy/restricted.md', NAMED_BLOCK, 1));
+      expect(restricted.shown.svg).toContain('hi');
+    } finally {
+      vscodeStub.workspace.isTrusted = true;
+      closeAll();
+    }
+    expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual([]);
   });
 });

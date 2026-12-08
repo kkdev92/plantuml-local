@@ -89,6 +89,15 @@ export const CopySvgText = defineCommandContract<readonly unknown[], void>({
   id: COMMANDS.COPY_SVG_TEXT,
 });
 
+/**
+ * Shows the diagram under the cursor, drawn as Export Diagram as PNG draws
+ * it, in a panel whose button puts it on the clipboard as a PNG, without
+ * writing a file.
+ */
+export const CopyPng = defineCommandContract<readonly unknown[], void>({
+  id: `${EXTENSION_ID}.copyPng`,
+});
+
 /** Writes every named diagram in the active document to SVG files. */
 export const ExportAllSvg = defineCommandContract<readonly [], void>({
   id: COMMANDS.EXPORT_ALL_SVG,

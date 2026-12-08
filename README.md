@@ -58,7 +58,7 @@ Before reporting a problem or working on this project, read the [project guide](
 - **Go to Diagram**: *Go to Diagram in Document…* lists the diagram blocks of a Markdown file and moves the cursor to the one picked
 - **Diagram Dependencies**: *Show Diagram Dependencies* lists in the Explorer what each diagram of the editor asked for when last drawn: the files read, not found or refused
 - **Colours**: A swatch beside each colour a diagram sets opens VS Code's colour picker, which writes the pick back as `#RRGGBB`
-- **Export**: Diagrams can be written to SVG or PNG files and referenced from the Markdown, for hosts such as GitHub that do not draw PlantUML; *Check Export Freshness* lists which images are still what an export would write, and exporting on save, once turned on, writes the SVG of a diagram you allow again when its files are saved
+- **Export**: Diagrams can be written to SVG or PNG files and referenced from the Markdown, for hosts such as GitHub that do not draw PlantUML; *Copy Diagram as PNG* puts one on the clipboard as an image instead, to paste into a slide or a chat; *Check Export Freshness* lists which images are still what an export would write, and exporting on save, once turned on, writes the SVG of a diagram you allow again when its files are saved
 - **Multi-Diagram Pages**: Any number of diagrams per page; renders are serialised so results never mix
 - **Dark-Mode Aware**: Diagrams re-render to match your colour theme, or pin the palette via settings
 - **Full-Width Text Support**: Japanese and other full-width characters are measured and laid out correctly
@@ -183,7 +183,7 @@ The guides say how each part works, with examples:
   ![Three diagrams with problems: the lines marked in the editor, the engine's messages in the preview, and the list in the Problems panel](images/problems-panel.png)
 
 - **[Includes and libraries](docs/includes.md)**: `!include`, `!includesub` and `!theme … from` with the files of your workspace folder; the *Diagram Dependencies* view; icons and sprites; and C4 diagrams.
-- **[Exporting](docs/exporting.md)**: writing diagrams as SVG and PNG files for GitHub and other hosts, with the image links in the Markdown; *Check Export Freshness*; and exporting a diagram again on save.
+- **[Exporting](docs/exporting.md)**: writing diagrams as SVG and PNG files for GitHub and other hosts, with the image links in the Markdown; copying a diagram as a PNG; *Check Export Freshness*; and exporting a diagram again on save.
 
   ![Export All Diagrams as SVG and Update Image Links writes images/checkout-flow.svg and inserts a reference to it below the block](images/export-references.gif)
 
@@ -273,8 +273,8 @@ The guides say how each part works, with examples:
 | `plantumlLocal.logLevel` | `info` | Floor for the rendering entries in the *PlantUML Local* output channel: the render worker and the diagrams of the Markdown preview. Commands such as export log regardless. VS Code's own channel level applies first — see [Troubleshooting](#troubleshooting) |
 | `plantumlLocal.maxSvgSize` | `8192` | Maximum width or height of a rendered diagram, in pixels. Defaults to the PlantUML engine's limit; set a larger value to allow larger diagrams. A workspace's own value is not used until the workspace is trusted |
 | `plantumlLocal.exportDirectory` | `images` | Where exported SVGs and PNGs are written, relative to the Markdown file. `.` for the same folder; absolute paths and `..` are rejected. Can be set per folder |
-| `plantumlLocal.exportTheme` | `light` | Palette for exported SVGs and PNGs, and for diagrams copied from the `.puml` preview. `preview` follows the palette the preview currently uses. Can be set per folder |
-| `plantumlLocal.exportPngScale` | `2` | Scale of an exported PNG, and of a diagram copied from the `.puml` preview: 1, 2 or 4 times the diagram's own size. Can be set per folder |
+| `plantumlLocal.exportTheme` | `light` | Palette for exported SVGs and PNGs, and for diagrams copied to the clipboard. `preview` follows the palette the preview currently uses. Can be set per folder |
+| `plantumlLocal.exportPngScale` | `2` | Scale of an exported PNG, and of a diagram copied as a PNG: 1, 2 or 4 times the diagram's own size. Can be set per folder |
 | `plantumlLocal.hideExportedImages` | `true` | Hide images marked `#plantuml-local` in the preview, so an exported diagram is not shown next to its block's render |
 | `plantumlLocal.autoExport.enabled` | `false` | Export the SVG file of each diagram allowed with *Enable SVG Auto Export for Diagram* again when its files are saved; see [Exporting a diagram again on save](docs/exporting.md#exporting-a-diagram-again-on-save). Read from User settings only (Remote settings in a remote window), not from a workspace's or folder's, and not synced |
 | `plantumlLocal.preview.updateMode` | `onChange` | When a changed diagram is drawn again in the previews: `onChange`, `onSave`, or `manual` (with *Clear Render Cache and Re-render*). Can be set per folder |
