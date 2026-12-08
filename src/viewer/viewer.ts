@@ -317,6 +317,18 @@ export class DiagramViewer {
     return note === null;
   }
 
+  /**
+   * The line the diagram the panel has chosen starts on, in the text read
+   * last: the first line for a file that is one diagram with no start line.
+   * It does not wait for the diagram to be drawn. Null while the panel has
+   * no diagram chosen, as in a file with none, or once the one chosen can no
+   * longer be told from another.
+   */
+  sourceLine(): number | null {
+    const current = this.selection.current;
+    return current === undefined ? null : (this.selection.diagrams[current.index]?.openLine ?? null);
+  }
+
   snapshot(token: number): ViewerSnapshot | null {
     const current = this.selection.current;
     if (token !== this.targetToken || token !== this.renderedToken || !current) {

@@ -230,6 +230,16 @@ export const FitToWidth = defineCommandContract<readonly unknown[], void>({
   id: `${EXTENSION_ID}.fitToWidth`,
 });
 
+/*
+ * Shows the file of a viewer in an editor, at the line the diagram it has
+ * chosen starts on. From the viewer's context menu it is given what the
+ * others are; from the Command Palette, nothing, and is for the active
+ * viewer. Its id is written here for the reason FitToWidth's is.
+ */
+export const GoToDiagramSource = defineCommandContract<readonly unknown[], void>({
+  id: `${EXTENSION_ID}.goToDiagramSource`,
+});
+
 export const ScrollToTop = defineCommandContract<readonly unknown[], void>({
   id: COMMANDS.SCROLL_TO_TOP,
 });

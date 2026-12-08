@@ -517,6 +517,53 @@ describe('DiagramViewer and its context menu', () => {
   });
 });
 
+describe('DiagramViewer and the source of its diagram', () => {
+  const TWO = ['@startuml(id=overview)', 'A -> B : overview', '@enduml', '', '@startuml(id=detail)', 'A -> B : detail', '@enduml'].join('\n');
+  const PLAIN = ['@startuml', 'A -> B', '@enduml', '', '@startuml', 'C -> D', '@enduml'].join('\n');
+  const viewerOf = (deps = makeDeps()): DiagramViewer => new DiagramViewer(makePanel(), deps, 'flows', 'file:///flows.puml');
+
+  it('names the line the diagram chosen starts on, before it is drawn and while it is', () => {
+    // A render that never ends.
+    const viewer = viewerOf(makeDeps({ render: () => new Promise(() => undefined) }));
+
+    viewer.select(TWO, 5);
+    expect(viewer.sourceLine()).toBe(4);
+
+    void viewer.update(TWO);
+    expect(viewer.sourceLine()).toBe(4);
+  });
+
+  it('follows the diagram, by its id or by its start line, as lines are typed above it', () => {
+    const above = "' one\n' two\n";
+    for (const text of [TWO, PLAIN]) {
+      const viewer = viewerOf();
+      viewer.select(text, 5);
+
+      viewer.changed(above + text, [{ rangeOffset: 0, rangeLength: 0, text: above }], false, null);
+
+      expect(viewer.sourceLine()).toBe(6);
+    }
+  });
+
+  it('names the first line for a file that is one diagram with no start line', () => {
+    const viewer = viewerOf();
+    viewer.select('A -> B\nB -> C', 1);
+    expect(viewer.sourceLine()).toBe(0);
+  });
+
+  it('names no line once the diagram chosen cannot be told from another, nor for a file with no diagram', () => {
+    const viewer = viewerOf();
+    viewer.select(TWO, 5);
+    // The file read again with the id of the diagram chosen on both.
+    viewer.reconcile(TWO.replace('id=overview', 'id=detail'));
+    expect(viewer.sourceLine()).toBeNull();
+
+    const empty = viewerOf();
+    empty.select('', 0);
+    expect(empty.sourceLine()).toBeNull();
+  });
+});
+
 describe('DiagramViewer not updated', () => {
   it('keeps the diagram, saying it is not updated, also when a drawing lands afterwards', async () => {
     let finish: (svg: string) => void = () => undefined;

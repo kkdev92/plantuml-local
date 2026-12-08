@@ -247,6 +247,11 @@
         "icon": "$(open-preview)"
       },
       {
+        "command": "plantumlLocal.goToDiagramSource",
+        "title": "%command.goToDiagramSource.title%",
+        "category": "PlantUML Local"
+      },
+      {
         "command": "plantumlLocal.zoomToArea",
         "title": "%command.zoomToArea.title%",
         "category": "PlantUML Local"
@@ -332,6 +337,11 @@
       ],
       "webview/context": [
         {
+          "command": "plantumlLocal.goToDiagramSource",
+          "when": "webviewId == 'plantumlLocal.viewer'",
+          "group": "0_source@1"
+        },
+        {
           "command": "plantumlLocal.zoomToArea",
           "when": "webviewId == 'plantumlLocal.viewer' && plantumlLocal.viewerUri",
           "group": "1_zoom@1"
@@ -415,6 +425,10 @@
         {
           "command": "plantumlLocal.goToIncludeLine",
           "when": "false"
+        },
+        {
+          "command": "plantumlLocal.goToDiagramSource",
+          "when": "activeWebviewPanelId == 'plantumlLocal.viewer'"
         },
         {
           "command": "plantumlLocal.zoomToArea",

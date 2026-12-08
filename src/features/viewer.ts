@@ -26,6 +26,7 @@ import {
 } from '../viewer/viewer';
 import {
   FitToWidth,
+  GoToDiagramSource,
   OpenPreview,
   OpenPreviewToSide,
   ScrollToBottom,
@@ -85,7 +86,16 @@ export function registerViewers(module: ModuleBuilder): void {
               : l10n.t('Using a light background to keep this diagram readable.'),
         },
       };
-      const open = new Map<string, { viewer: DiagramViewer; document: vscode.TextDocument; version: number; reveal(): void }>();
+      const open = new Map<string, {
+        viewer: DiagramViewer;
+        document: vscode.TextDocument;
+        version: number;
+        reveal(): void;
+        /** Whether its panel is the active one. */
+        active(): boolean;
+        /** Shows the file in an editor, at the line the diagram chosen starts on. */
+        source(context: OperationContext): Promise<void>;
+      }>();
       // Which files have a viewer changes what the diagnostics check.
       const shown = new vscode.EventEmitter<vscode.Uri>();
       const media = vscode.Uri.joinPath(vscode.Uri.file(__dirname), '..', 'media', 'viewer');
@@ -183,6 +193,33 @@ export function registerViewers(module: ModuleBuilder): void {
           version: document.version,
           reveal: (): void => {
             panel.reveal();
+          },
+          active: (): boolean => panel.active,
+          source: async (context: OperationContext): Promise<void> => {
+            const live = await currentDocument();
+            if (open.get(key) !== entry) {
+              return;
+            }
+            if (!live || live !== available()) {
+              await context.notify.warn(l10n.t('{0} was not opened: it is no longer there.', name));
+              return;
+            }
+            // Read now, so that the line is where the diagram starts in the
+            // text as it is; a diagram that is not drawn has its line too.
+            synchronize(live);
+            const line = viewer.sourceLine();
+            // In the group that has the file in a tab; else in the group
+            // before the panel's, where a preview opened to the side came
+            // from; else beside it. Not over the panel, which stays in sight.
+            const shownIn = vscode.window.tabGroups.all.find((group) =>
+              group.tabs.some((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === key)
+            )?.viewColumn;
+            const beside = panel.viewColumn !== undefined && panel.viewColumn > vscode.ViewColumn.One ? panel.viewColumn - 1 : vscode.ViewColumn.Beside;
+            await vscode.window.showTextDocument(live, {
+              viewColumn: shownIn ?? beside,
+              // With no diagram chosen, the file is shown where its cursor is.
+              ...(line === null ? {} : { selection: new vscode.Range(line, 0, line, 0) }),
+            });
           },
         };
         open.set(key, entry);
@@ -332,6 +369,15 @@ export function registerViewers(module: ModuleBuilder): void {
             void entry.viewer.act(action);
           }
         },
+        source: async (operation, context): Promise<void> => {
+          // What the page set, which is no more trusted than the page: it
+          // names the viewer and nothing else. Run with none, as from the
+          // Command Palette or on a panel that shows no diagram, the
+          // command is for the active panel.
+          const uri = typeof context === 'object' && context !== null ? (context as Record<string, unknown>)[VIEWER_URI_CONTEXT] : undefined;
+          const entry = uri === undefined ? [...open.values()].find((each) => each.active()) : typeof uri === 'string' ? open.get(uri) : undefined;
+          await entry?.source(operation);
+        },
         shows: (uri): boolean => open.has(uri.toString()),
         onDidChangeShown: shown.event,
         dispose: (): void => {
@@ -381,6 +427,11 @@ export function registerViewerCommands(module: ModuleBuilder): void {
       },
     });
   }
+
+  module.commands.handle(GoToDiagramSource, {
+    inject: { viewers: Viewers },
+    execute: (context: OperationContext, args, { viewers }): Promise<void> => viewers.source(context, args[0]),
+  });
 
   module.raw.register({
     id: 'plantuml.viewerUpdates',

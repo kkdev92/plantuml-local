@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { makeEditor, vscodeStub } from './helpers/extension-harness';
 import type { WebviewPanelStub } from './helpers/vscode-stub';
@@ -336,6 +336,153 @@ describe('viewer (dist)', () => {
     }
     expect(posted(two!, 'act')).toHaveLength(items.length);
     expect(posted(one!, 'act')).toEqual([]);
+  });
+
+  describe('the source of the diagram shown', () => {
+    const goToSource = (...args: unknown[]): unknown => vscodeStub._test.registeredCommands.get('plantumlLocal.goToDiagramSource')!(...args);
+    const shownSince = (count: number): { uri: string; line: number | undefined; column?: number }[] => vscodeStub._test.shownDocuments.slice(count);
+    const kept: unknown[] = [];
+    /** Takes a document out of those kept open, as when its file is gone and its editor closed. */
+    const close = (document: unknown): void => {
+      const documents: unknown[] = vscodeStub._test.openDocuments;
+      if (documents.includes(document)) {
+        documents.splice(documents.indexOf(document), 1);
+      }
+    };
+    afterEach(() => {
+      kept.splice(0).forEach(close);
+    });
+    /**
+     * Opens the viewer of a new file with the cursor in its second diagram, and
+     * has its page run. The document stays open when another editor is shown.
+     */
+    const openSecond = async (path: string, isUntitled = false): Promise<{ panel: WebviewPanelStub; editor: ReturnType<typeof makeEditor> }> => {
+      const before = vscodeStub._test.webviewPanels.length;
+      const editor = makeEditor(path, FLOWS, 5, { languageId: 'plantuml', isUntitled });
+      vscodeStub._test.setActiveEditor(editor);
+      vscodeStub._test.openDocuments.push(editor.document);
+      kept.push(editor.document);
+      await run('plantumlLocal.openPreviewToSide');
+      const panel = vscodeStub._test.webviewPanels[before]!;
+      panel.receive({ type: 'ready' });
+      await waitFor(() => posted(panel, 'render').length > 0);
+      return { panel, editor };
+    };
+    const tabsOf = (column: number, ...uris: string[]): { viewColumn: number; tabs: { input: unknown }[] } => ({
+      viewColumn: column,
+      tabs: uris.map((uri) => ({ input: new vscodeStub.TabInputText(vscodeStub.Uri.parse(uri)) })),
+    });
+
+    it('goes to the line the diagram starts on, in the group that has the file open', async () => {
+      const { panel } = await openSecond('file:///c/source/tabbed.puml');
+      const shown = vscodeStub._test.shownDocuments.length;
+      vscodeStub._test.tabGroups.splice(0, Infinity, tabsOf(1, 'file:///c/source/other.puml'), tabsOf(3, 'file:///c/source/tabbed.puml'));
+      try {
+        // As the panel's context menu runs it: with what the page set there.
+        await goToSource({ 'plantumlLocal.viewerUri': 'file:///c/source/tabbed.puml', webview: 'plantumlLocal.viewer' });
+        // The second diagram starts on the fifth line.
+        expect(shownSince(shown)).toEqual([{ uri: 'file:///c/source/tabbed.puml', line: 4, column: 3 }]);
+
+        // The page picks the first diagram: its line, without waiting for it to be drawn.
+        panel.receive({ type: 'select', listRevision: posted(panel, 'diagrams').at(-1)?.listRevision, index: 0 });
+        await goToSource({ 'plantumlLocal.viewerUri': 'file:///c/source/tabbed.puml' });
+        expect(shownSince(shown).at(-1)).toEqual({ uri: 'file:///c/source/tabbed.puml', line: 0, column: 3 });
+      } finally {
+        vscodeStub._test.tabGroups.length = 0;
+      }
+    });
+
+    it('opens the file in the group before the panel, or beside a panel in the first group, when no group has it', async () => {
+      const { panel } = await openSecond('file:///c/source/closed.puml');
+      const shown = vscodeStub._test.shownDocuments.length;
+
+      // The panel is in the second group, as one opened to the side is.
+      expect(panel.viewColumn).toBe(2);
+      await goToSource({ 'plantumlLocal.viewerUri': 'file:///c/source/closed.puml' });
+      panel.viewColumn = 1;
+      await goToSource({ 'plantumlLocal.viewerUri': 'file:///c/source/closed.puml' });
+
+      expect(shownSince(shown)).toEqual([
+        { uri: 'file:///c/source/closed.puml', line: 4, column: 1 },
+        { uri: 'file:///c/source/closed.puml', line: 4, column: vscodeStub.ViewColumn.Beside },
+      ]);
+    });
+
+    it('acts on the active panel when it is run with no panel named, and on none for a name no panel has', async () => {
+      const { panel: first } = await openSecond('file:///c/source/first.puml');
+      const { panel: second } = await openSecond('file:///c/source/second.puml');
+      const shown = vscodeStub._test.shownDocuments.length;
+      expect([first.active, second.active]).toEqual([false, true]);
+
+      // As the Command Palette runs it.
+      await goToSource();
+      expect(shownSince(shown)).toEqual([{ uri: 'file:///c/source/second.puml', line: 4, column: 1 }]);
+      first.active = true;
+      second.active = false;
+      await goToSource();
+      expect(shownSince(shown).at(-1)).toMatchObject({ uri: 'file:///c/source/first.puml', line: 4 });
+
+      // What the page set is no more trusted than the page: a file with no panel, or a line, moves nothing.
+      const moved = vscodeStub._test.shownDocuments.length;
+      for (const arg of [
+        { 'plantumlLocal.viewerUri': 'file:///c/source/none.puml' },
+        { 'plantumlLocal.viewerUri': 42 },
+        { 'plantumlLocal.viewerUri': 'file:///c/source/none.puml', line: 1, uri: 'file:///c/source/second.puml' },
+      ]) {
+        await goToSource(arg);
+      }
+      expect(vscodeStub._test.shownDocuments).toHaveLength(moved);
+      // With no panel active, there is none to act on.
+      first.active = false;
+      await goToSource();
+      expect(vscodeStub._test.shownDocuments).toHaveLength(moved);
+    });
+
+    it('follows the diagram as the file changes, and shows the file without a line once the diagram cannot be told', async () => {
+      const { editor } = await openSecond('file:///c/source/edited.puml');
+      const shown = vscodeStub._test.shownDocuments.length;
+      const context = { 'plantumlLocal.viewerUri': 'file:///c/source/edited.puml' };
+
+      // Two lines typed above: the diagram, which has no id, is followed to where it starts now.
+      const above = "' one\n' two\n";
+      editor.document.setText(above + FLOWS);
+      editor.document.version++;
+      vscodeStub._test.changeDocument(editor.document, [{ rangeOffset: 0, rangeLength: 0, text: above }]);
+      await goToSource(context);
+      expect(shownSince(shown).at(-1)).toMatchObject({ line: 6 });
+
+      // Changed with no event delivered, to a file that holds no diagram: read
+      // again, it is shown where its cursor is.
+      editor.document.setText('');
+      editor.document.version++;
+      await goToSource(context);
+      expect(shownSince(shown).at(-1)).toEqual({ uri: 'file:///c/source/edited.puml', line: undefined, column: 1 });
+    });
+
+    it('goes to the line in a buffer that was never saved, as the buffer is now', async () => {
+      const { editor } = await openSecond('untitled:Untitled-1', true);
+      const shown = vscodeStub._test.shownDocuments.length;
+      const above = "' typed and not saved\n";
+      editor.document.setText(above + FLOWS);
+      editor.document.version++;
+      vscodeStub._test.changeDocument(editor.document, [{ rangeOffset: 0, rangeLength: 0, text: above }]);
+
+      await goToSource({ 'plantumlLocal.viewerUri': 'untitled:Untitled-1' });
+
+      expect(shownSince(shown)).toEqual([{ uri: 'untitled:Untitled-1', line: 5, column: 1 }]);
+    });
+
+    it('says so when the file is no longer there', async () => {
+      const { editor } = await openSecond('file:///c/source/gone.puml');
+      const shown = vscodeStub._test.shownDocuments.length;
+      vscodeStub._test.setActiveEditor(undefined);
+      close(editor.document);
+
+      await goToSource({ 'plantumlLocal.viewerUri': 'file:///c/source/gone.puml' });
+
+      expect(vscodeStub._test.shownDocuments).toHaveLength(shown);
+      expect(vscodeStub._test.notifications.warn.at(-1)).toBe('gone.puml was not opened: it is no longer there.');
+    });
   });
 
   it('draws the file again once it stops changing', async () => {
