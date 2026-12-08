@@ -174,6 +174,41 @@ describe('references', () => {
     expect(await references(lines, 3, 0)).toEqual(['3:0-1']);
   });
 
+  it('takes no word of a line that shows its words as text for an element: a title, a divider, a group, a return', async () => {
+    const lines = [
+      'participant ORD',
+      'participant B',
+      'title ORD and B',
+      '== ORD ==',
+      'alt ORD pays',
+      'ORD -> B : pay',
+      'return ORD done',
+      'end',
+    ];
+    // From the declaration and from a message: the message alone.
+    expect(await references(lines, 1, 12)).toEqual(['6:0-3']);
+    expect(await references(lines, 6, 1)).toEqual(['6:0-3']);
+    // On such a line, the word stands for nothing.
+    for (const [line, column] of [
+      [3, 6],
+      [4, 3],
+      [5, 4],
+      [7, 7],
+    ] as const) {
+      expect(await references(lines, line, column), lines[line - 1]).toBe('nothing read');
+    }
+    // The first word of the line decides: a participant named as a group is not found from a line that starts with its name.
+    expect(await references(['participant alt', 'participant B', 'alt -> B : x', 'B -> alt'], 1, 12)).toEqual(['4:5-8']);
+  });
+
+  it('finds a name the preprocessor defines on such a line, where it is read as anywhere', async () => {
+    const lines = ['!$who = "Ann"', '!define WHO Ann', 'title $who and WHO', '== $who ==', 'A -> B : $who'];
+    const uses = ['3:6-10', '4:3-7', '5:9-13'];
+    expect(await references(lines, 3, 7)).toEqual(uses);
+    expect(await references(lines, 1, 2)).toEqual(uses);
+    expect(await references(lines, 3, 16)).toEqual(['3:15-18']);
+  });
+
   it('finds an element a call of a bundled library declares, from the call and from each line that names it', async () => {
     const lines = [
       '!include <c4/c4_context>',

@@ -74,6 +74,31 @@ describe('Go to Definition (dist)', () => {
     expect(await definitions(two, 3, 10)).toBeUndefined();
   });
 
+  it('goes nowhere from a word of a line that shows its words as text, and to a variable written there', async () => {
+    const uri = 'file:///c/goto/text-lines.puml';
+    const lines = [
+      '@startuml',
+      'participant "Orders" as ORD',
+      '!$who = "Ann"',
+      'title ORD and $who',
+      '== ORD ==',
+      'alt ORD pays',
+      'ORD -> ORD : pay',
+      'return ORD done',
+      'end',
+      '@enduml',
+    ];
+    const document = puml(uri, lines);
+
+    // A title, a divider, the label of a group and of a return: the word is text, not the participant.
+    for (const line of [3, 4, 5, 7]) {
+      expect(await definitions(document, line, (lines[line] ?? '').indexOf('ORD')), lines[line]).toBeUndefined();
+    }
+    // A message names it; and the preprocessor reads a variable in a title as anywhere.
+    expect(await definitions(document, 6, 0)).toEqual([{ from: '6:0-6:3', to: uri, range: '1:0-1:27', name: '1:24-1:27' }]);
+    expect(await definitions(document, 3, 15)).toMatchObject([{ from: '3:14-3:18', to: uri, name: '2:1-2:5' }]);
+  });
+
   it('goes to each line that declares an element, a body to its end, in a Markdown block from its quote markers on', async () => {
     const markdown = makeEditor(
       'file:///c/goto/doc.md',
@@ -468,6 +493,29 @@ describe('Find All References (dist)', () => {
       `${elements}#4:14-4:18`,
       `${elements}#5:13-5:17`,
     ]);
+  });
+
+  it('lists no word of a line that shows its words as text for an element, and finds nothing from one', async () => {
+    const uri = 'file:///c/refs/text-lines.puml';
+    const lines = [
+      '@startuml',
+      'participant "Orders" as ORD',
+      'title ORD and the rest',
+      '== ORD ==',
+      'alt ORD pays',
+      'ORD -> ORD : pay',
+      'return ORD done',
+      'end',
+      '@enduml',
+    ];
+    const document = puml(uri, lines);
+
+    const named = [`${uri}#1:24-1:27`, `${uri}#5:0-5:3`, `${uri}#5:7-5:10`];
+    expect(await references(document, 1, 25)).toEqual(named);
+    expect(await references(document, 5, 1)).toEqual(named);
+    for (const line of [2, 3, 4, 6]) {
+      expect(await references(document, line, (lines[line] ?? '').indexOf('ORD')), lines[line]).toBeUndefined();
+    }
   });
 
   it('finds nothing on a comment, a word of a label or a name no line declares', async () => {

@@ -343,8 +343,8 @@ const DIVIDER_OR_DELAY = /^(?:==.*==$|\.{3}|\u2026)/u;
  * element: a title, a frame, a caption, a legend, a footer or a header; in
  * a sequence diagram, a group with its label, a `return`, a divider and a
  * delay. A word there that is also the name of an element is not a
- * reference to it. The hover goes by this; Go to Definition takes any word
- * before a label for a name.
+ * reference to it: Go to Definition, Find All References and the hover go
+ * by this.
  */
 export function showsText(text: string): boolean {
   const line = text.trim();
