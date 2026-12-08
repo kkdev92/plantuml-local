@@ -25,9 +25,10 @@ import { declarations, outlineOf, type Declaration } from '../language/symbols';
 import { WorkspaceSymbolSearch } from '../language/workspace-symbol-provider';
 import { AliasRename } from '../language/alias-rename-provider';
 import { PROBLEM_CODES } from '../diagnostics/problems';
-import { includeCompletions, includeDefinitions } from '../includes/editor';
+import { includeCompletions, includeDefinitions, libraryPathCompletions } from '../includes/editor';
 import { AddMissingEnd, AssignDiagramName, GoToDiagram, InsertTemplate, Settings } from './contracts';
 import { diagramsOf, fileNameOf, isDiagramFile, withoutExtension } from './documents';
+import { Declarations } from './services';
 import { includePathsOf, workspaceSymbolsExcludeOf } from './settings';
 
 /** What each kind of template is shown as, in the display language. */
@@ -152,8 +153,8 @@ export function registerDiagramLenses(module: ModuleBuilder): void {
 export function registerEditing(module: ModuleBuilder): void {
   module.raw.register({
     id: 'plantuml.includePaths',
-    inject: { settings: Settings.token },
-    bind: ({ registrations }, { settings }): undefined => {
+    inject: { settings: Settings.token, libraries: Declarations },
+    bind: ({ registrations }, { settings, libraries }): undefined => {
       // Going to the file a local include reads, and the names its path can
       // go on with (src/includes/editor.ts), for files on disk.
       const host = { includePaths: (document: vscode.Uri): unknown => includePathsOf(settings, document) };
@@ -164,6 +165,17 @@ export function registerEditing(module: ModuleBuilder): void {
       registrations.own(vscode.languages.registerDefinitionProvider(selector, includeDefinitions(host)));
       registrations.own(
         vscode.languages.registerCompletionItemProvider(selector, includeCompletions(host), ' ', '/', '\\')
+      );
+      // The names the path of a bundled library can go on with, after the `<`
+      // of an include: wherever a diagram is written, as the libraries come
+      // with the extension.
+      registrations.own(
+        vscode.languages.registerCompletionItemProvider(
+          [{ language: 'markdown' }, { language: 'plantuml' }],
+          libraryPathCompletions(libraries),
+          '<',
+          '/'
+        )
       );
       return undefined;
     },

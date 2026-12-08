@@ -25,7 +25,7 @@ describe('completion (dist)', () => {
   };
 
   it('is registered for Markdown and PlantUML files, opening on the characters suggestions follow', () => {
-    expect(vscodeStub._test.completionProviders).toHaveLength(2);
+    expect(vscodeStub._test.completionProviders).toHaveLength(3);
     expect(vscodeStub._test.completionProviders[0]?.selector).toEqual([
       { language: 'markdown' },
       { language: 'plantuml' },
@@ -52,6 +52,74 @@ describe('completion (dist)', () => {
     ).resolves.toBeUndefined();
     await expect(
       vscodeStub._test.completionProviders[1]?.provider.provideCompletionItems(document, new vscodeStub.Position(0, 9))
+    ).resolves.toBeUndefined();
+  });
+
+  it('completes the path of a bundled library after the < of an include, wherever the diagram is written', async () => {
+    const registration = vscodeStub._test.completionProviders[2];
+    expect(registration?.selector).toEqual([{ language: 'markdown' }, { language: 'plantuml' }]);
+    expect(registration?.triggers).toEqual(['<', '/']);
+    const offered = async (
+      document: TextEditorStub['document'],
+      line: number,
+      character: number
+    ): Promise<{ label: unknown; insert: unknown; kind: unknown; from: number; again: boolean }[]> =>
+      ((await registration?.provider.provideCompletionItems(document, new vscodeStub.Position(line, character))) ?? []).map(
+        (item) => ({
+          label: item.label,
+          insert: item.insertText,
+          kind: item.kind,
+          from: item.range?.replacing.start.character ?? -1,
+          again: item.command?.command === 'editor.action.triggerSuggest',
+        })
+      );
+
+    // A document on no disk: the libraries come with the extension.
+    const untitled = makeEditor(
+      'untitled:Untitled-1',
+      ['@startuml', '!include <', '!include <azure/', '!include <azure/Compute/Azu', '!include <C4/C4_Con>', '@enduml'].join('\n'),
+      0,
+      { languageId: 'plantuml' }
+    ).document;
+    const folder = vscodeStub.CompletionItemKind.Folder;
+    const file = vscodeStub.CompletionItemKind.File;
+    expect(await offered(untitled, 1, 10)).toEqual([
+      { label: 'azure', insert: 'azure/', kind: folder, from: 10, again: true },
+      { label: 'C4', insert: 'C4/', kind: folder, from: 10, again: true },
+    ]);
+    const azure = await offered(untitled, 2, 16);
+    expect(azure).toHaveLength(27);
+    expect(azure).toContainEqual({ label: 'Compute', insert: 'Compute/', kind: folder, from: 16, again: true });
+    expect(azure).toContainEqual({ label: 'AzureCommon', insert: 'AzureCommon>', kind: file, from: 16, again: false });
+    expect(await offered(untitled, 3, 27)).toContainEqual({
+      label: 'AzureFunction',
+      insert: 'AzureFunction>',
+      kind: file,
+      from: 24,
+      again: false,
+    });
+    // A path that is closed keeps its >.
+    expect(await offered(untitled, 4, 16)).toContainEqual({
+      label: 'C4_Context',
+      insert: undefined,
+      kind: file,
+      from: 13,
+      again: false,
+    });
+
+    // In a block of a Markdown document, past its quote markers; not outside one.
+    const markdown = makeEditor(
+      'file:///c/complete/library.md',
+      ['!include <C4/', '> ```plantuml', '> !include <C4/', '> ```'].join('\n'),
+      0
+    ).document;
+    expect(await offered(markdown, 0, 13)).toEqual([]);
+    expect((await offered(markdown, 2, 15)).map((item) => item.label).sort()).toEqual(
+      ['C4', 'C4_Component', 'C4_Container', 'C4_Context', 'C4_Deployment', 'C4_Dynamic', 'C4_Sequence']
+    );
+    // The provider of local paths stays out of a library's path.
+    await expect(
+      vscodeStub._test.completionProviders[1]?.provider.provideCompletionItems(markdown, new vscodeStub.Position(2, 15))
     ).resolves.toBeUndefined();
   });
 

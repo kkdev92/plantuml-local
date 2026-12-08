@@ -4,7 +4,8 @@ import { join, sep } from 'node:path';
 import type * as vscode from 'vscode';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { includeCompletions, includeDefinitions } from '../../src/includes/editor';
+import { includeCompletions, includeDefinitions, libraryPathCompletions } from '../../src/includes/editor';
+import { LibraryDeclarations } from '../../src/language/macro-sources';
 
 /** As much of the `vscode` module as src/includes/editor.ts and host.ts use. */
 const fake = vi.hoisted(() => {
@@ -299,5 +300,126 @@ describe('includeCompletions', () => {
   it('offers nothing in Restricted Mode, where the render reads no file', async () => {
     fake.state.trusted = false;
     await expect(complete(documentOf('diagram.puml', '!include '), 0, 9)).resolves.toBeUndefined();
+  });
+});
+
+describe('libraryPathCompletions', () => {
+  const completions = libraryPathCompletions(new LibraryDeclarations(join(__dirname, '../../assets/declarations')));
+  type Offered = { label: string; kind?: number; insert?: string; again: boolean; range: number[] };
+  const complete = async (
+    document: vscode.TextDocument,
+    line: number,
+    character: number,
+    provider = completions
+  ): Promise<Offered[] | undefined> => {
+    const items = (await provider.provideCompletionItems(document, at(line, character), token, context)) as
+      | vscode.CompletionItem[]
+      | undefined;
+    return items?.map((item) => {
+      const range = item.range as { inserting: vscode.Range; replacing: vscode.Range };
+      return {
+        label: item.label as string,
+        kind: item.kind,
+        ...(item.insertText === undefined ? {} : { insert: item.insertText as string }),
+        again: item.command?.command === 'editor.action.triggerSuggest',
+        range: [range.inserting.start.character, range.inserting.end.character, range.replacing.end.character],
+      };
+    });
+  };
+  const named = (offered: Offered[] | undefined, label: string): Offered | undefined =>
+    offered?.find((item) => item.label === label);
+
+  it('offers the bundled libraries after the < of an include, each going on with its slash', async () => {
+    const offered = await complete(documentOf('diagram.puml', '@startuml\n!include <\n@enduml'), 1, 10);
+    expect(offered).toEqual([
+      { label: 'azure', kind: 18, insert: 'azure/', again: true, range: [10, 10, 10] },
+      { label: 'C4', kind: 18, insert: 'C4/', again: true, range: [10, 10, 10] },
+    ]);
+    // What is typed of the name is replaced.
+    expect((await complete(documentOf('diagram.puml', '!include_once <az'), 0, 17))?.[0]?.range).toEqual([15, 17, 17]);
+  });
+
+  it('offers the folders and the files of a library, a file with the > that closes the path', async () => {
+    const offered = await complete(documentOf('diagram.puml', '!include <azure/'), 0, 16);
+    expect(offered).toHaveLength(27);
+    expect(named(offered, 'Compute')).toEqual({ label: 'Compute', kind: 18, insert: 'Compute/', again: true, range: [16, 16, 16] });
+    expect(named(offered, 'AzureCommon')).toEqual({
+      label: 'AzureCommon',
+      kind: 16,
+      insert: 'AzureCommon>',
+      again: false,
+      range: [16, 16, 16],
+    });
+    const c4 = await complete(documentOf('diagram.puml', '!include <C4/'), 0, 13);
+    expect(c4?.map((item) => item.label).sort()).toEqual(
+      ['C4', 'C4_Component', 'C4_Container', 'C4_Context', 'C4_Deployment', 'C4_Dynamic', 'C4_Sequence']
+    );
+    expect(named(c4, 'C4_Context')?.insert).toBe('C4_Context>');
+  });
+
+  it('offers the files of a folder, in whatever case the path is written, and replaces the name being typed', async () => {
+    const offered = await complete(documentOf('diagram.puml', '!include <AZURE/compute/Azu'), 0, 27);
+    expect(named(offered, 'AzureFunction')).toEqual({
+      label: 'AzureFunction',
+      kind: 16,
+      insert: 'AzureFunction>',
+      again: false,
+      range: [24, 27, 27],
+    });
+    expect(named(offered, 'all')?.kind).toBe(16);
+    expect(offered?.every((item) => item.kind === 16)).toBe(true);
+  });
+
+  it('leaves the > of a closed path and the rest of a longer one as they are', async () => {
+    // Closed: the name alone, up to the >.
+    const closed = await complete(documentOf('diagram.puml', '!include <C4/C4_Con>'), 0, 16);
+    expect(named(closed, 'C4_Context')).toEqual({ label: 'C4_Context', kind: 16, again: false, range: [13, 16, 19] });
+    // Before a separator: a folder is its name alone, and the name up to the separator is replaced.
+    const before = await complete(documentOf('diagram.puml', '!include <az/Compute/AzureFunction>'), 0, 12);
+    expect(named(before, 'azure')).toEqual({ label: 'azure', kind: 18, again: false, range: [10, 12, 12] });
+    const folder = await complete(documentOf('diagram.puml', '!include <azure/Comp/AzureFunction>'), 0, 20);
+    expect(named(folder, 'Compute')).toEqual({ label: 'Compute', kind: 18, again: false, range: [16, 20, 20] });
+  });
+
+  it('offers them in the diagram blocks of a Markdown document, past their quote markers', async () => {
+    const document = documentOf('design.md', ['> ```plantuml', '> !include <C4/', '> ```'].join('\n'), 'markdown');
+    const offered = await complete(document, 1, 15);
+    expect(named(offered, 'C4_Context')).toEqual({
+      label: 'C4_Context',
+      kind: 16,
+      insert: 'C4_Context>',
+      again: false,
+      range: [15, 15, 15],
+    });
+  });
+
+  it('offers them in Restricted Mode too, where the bundled libraries are read as elsewhere', async () => {
+    fake.state.trusted = false;
+    expect(await complete(documentOf('diagram.puml', '!include <C4/'), 0, 13)).toHaveLength(7);
+  });
+
+  it.each([
+    ['a comment line', "' !include <C4/", 0, 15],
+    ['a block comment', "/'\n!include <C4/\n'/", 1, 13],
+    ['a local path', '!include common', 0, 15],
+    ['!includesub, which reads no library', '!includesub <C4/', 0, 16],
+    ['a theme from a library', '!theme plain from <', 0, 19],
+    ['a library that is not bundled', '!include <awslib/', 0, 17],
+    ['a folder the library does not have', '!include <azure/Nothing/', 0, 24],
+    ['after the path', '!include <C4/C4_Context>', 0, 24],
+    ['a path the engine works out', '!include <$lib/', 0, 15],
+  ])('offers nothing in %s', async (_where, text, line, character) => {
+    await expect(complete(documentOf('diagram.puml', text), line, character)).resolves.toBeUndefined();
+  });
+
+  it('offers nothing outside the diagram blocks of a Markdown document', async () => {
+    await expect(complete(documentOf('design.md', '!include <C4/', 'markdown'), 0, 13)).resolves.toBeUndefined();
+  });
+
+  it('offers nothing when the files of the library cannot be read', async () => {
+    const unread = libraryPathCompletions(new LibraryDeclarations(join(temp, 'no-such-folder')));
+    await expect(complete(documentOf('diagram.puml', '!include <C4/'), 0, 13, unread)).resolves.toBeUndefined();
+    // The libraries themselves are known without their files.
+    expect(await complete(documentOf('diagram.puml', '!include <'), 0, 10, unread)).toHaveLength(2);
   });
 });
