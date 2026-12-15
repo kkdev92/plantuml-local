@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the bundled PlantUML engine from 1.2026.9 to 1.2026.10. It
+  renders Chen entity-relationship diagrams and supports digital signals,
+  breaks and time units in timing diagrams. It shows formulas as plain
+  text. The preview, Problems and export explain this limitation.
+- Updated the bundled C4 files to use the `$` prefix for variables so
+  including them does not trigger deprecation warnings.
+
 ### Fixed
 
 - **The previews and export could silently drop messages after a page

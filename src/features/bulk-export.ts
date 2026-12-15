@@ -118,8 +118,8 @@ async function reportOutcome(
   if (exported.length > 0) {
     messages.push(context.l10n.t('Diagrams exported: {0}', String(exported.length)));
   }
-  // Diagrams written without a formula, an embedded diagram or an image the
-  // engine does not draw: counted here, named in the output.
+  // Count diagrams with formulas shown as text or missing images or diagrams.
+  // The output gives the name of each one.
   const leftOut = [...exported, ...outcome.unchanged].filter((result) => (result.notes?.length ?? 0) > 0);
   if (leftOut.length > 0) {
     messages.push(

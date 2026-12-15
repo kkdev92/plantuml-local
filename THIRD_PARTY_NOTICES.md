@@ -11,7 +11,7 @@ are reproduced below; the full licence texts are in
 
 | Component | Version | Licence | Full text |
 | --- | --- | --- | --- |
-| [`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core) | 1.2026.9 | MIT | [plantuml-core-LICENSE.txt](third-party/plantuml-core-LICENSE.txt) |
+| [`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core) | 1.2026.10 | MIT | [plantuml-core-LICENSE.txt](third-party/plantuml-core-LICENSE.txt) |
 | [Viz.js](https://github.com/mdaines/viz-js) | 3.24.0 | MIT | [viz-js-LICENSE.txt](third-party/viz-js-LICENSE.txt) |
 | [Graphviz](https://graphviz.org/) | 14.1.1 | EPL-1.0 | [graphviz-LICENSE.txt](third-party/graphviz-LICENSE.txt) |
 | [Expat](https://libexpat.github.io/) | 2.7.3 | MIT | [expat-LICENSE.txt](third-party/expat-LICENSE.txt) |
@@ -80,7 +80,7 @@ WebAssembly object code form:
 `dist/stdlib/` holds two libraries of the PlantUML standard library, generated
 by `npm run generate:stdlib` from
 [plantuml/plantuml-stdlib](https://github.com/plantuml/plantuml-stdlib) at
-commit `a31ac1a87cbdaa3339d1a551dc971c85f8359d5d`. The engine reads them in
+commit `d815e97de48b953b04d9419da344b3e0a5abf2df`. The engine reads them in
 place of the network, so `!include <azure/…>` and `!include <C4/…>` resolve
 offline. The generator records the hash of every file it reads in
 `assets/stdlib-sources.json` in the repository.

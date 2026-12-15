@@ -36,6 +36,9 @@ export const SUPPORTED_DIAGRAMS: readonly DiagramKind[] = [
   { names: ['ebnf'], body: 'ebnf-body' },
   { names: ['regex'], body: 'regex-body' },
   { names: ['salt'], body: 'salt-body' },
+  { names: ['chen'], body: 'chen-body' },
+  { names: ['math'], body: 'formula-body' },
+  { names: ['latex'], body: 'formula-body' },
 ];
 
 const diagramEnd = {
@@ -95,6 +98,7 @@ export function plantumlGrammar(repository: Record<string, Rule>): Grammar {
     repository: merge(
       preprocessorRepository,
       {
+        'formula-body': { patterns: [include('comment'), include('preprocessor'), include('inline-preprocessor')] },
         /** Text-level rules shared by every label, name and free-text line. */
         inline: {
           patterns: [include('comment-inline'), include('inline-preprocessor'), include('creole-inline')],

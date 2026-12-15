@@ -17,7 +17,7 @@
  *   if (!TeaVM.isTeaVM()) { ... }        dropped
  *
  * Usage:
- *   git clone --depth 1 --branch v1.2026.9 https://github.com/plantuml/plantuml.git
+ *   git clone --depth 1 --branch v1.2026.10 https://github.com/plantuml/plantuml.git
  *   node scripts/extract-grammar-checklist.mjs --source ../plantuml
  */
 
@@ -121,7 +121,8 @@ function matchBracket(text, open) {
 
 /** Drops `if (!TeaVM.isTeaVM()) ...` and keeps only the TeaVM side of `if (TeaVM.isTeaVM())`. */
 function resolveTeaVM(code) {
-  const pattern = /if\s*\(\s*(!?)\s*TeaVM\.isTeaVM\(\)\s*\)\s*/g;
+  // The browser build uses TeaVM's JavaScript target, so isC() is false.
+  const pattern = /if\s*\(\s*(!?)\s*TeaVM\.isTeaVM\(\)\s*(?:\|\|\s*TeaVM\.isC\(\)\s*)?\)\s*/g;
   let match;
   while ((match = pattern.exec(code)) !== null) {
     const negated = match[1] === '!';

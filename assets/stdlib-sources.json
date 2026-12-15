@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/plantuml/plantuml-stdlib.git",
-  "commit": "a31ac1a87cbdaa3339d1a551dc971c85f8359d5d",
+  "commit": "d815e97de48b953b04d9419da344b3e0a5abf2df",
   "libraries": {
     "azure": {
       "upstream": "plantuml-stdlib/Azure-PlantUML",
@@ -313,20 +313,20 @@
       "license": "MIT",
       "asset": {
         "path": "assets/stdlib/c4.json",
-        "sha256": "ae791a65514c8ac1ffd3b1996ea6009446d3d1f56971f4190799ede5d0459203"
+        "sha256": "53be4ba40c1db16144f2b3213043acdfcdd488aa069a91b6097a8d14eeb58286"
       },
       "declarations": {
         "path": "assets/declarations/c4.json",
-        "sha256": "05f4bdc80d8fd128d15be82bf2d5fe8a05ed31a4b57090b3dda15c48f09c7181"
+        "sha256": "4768cc62f6fbd3fcc9e2922ef6a8477b11154fed24834ac441d7ac192b34df0f"
       },
       "files": {
-        "stdlib/C4/C4.puml": "7051481d92b53c0fa5cf9fedb629f9663741482130dea496fba0e2c8623d08ff",
-        "stdlib/C4/C4_Component.puml": "acb56e72e9d1bc4d0e33baeb0e93f167391c33ed7fbeb1fcda89a48c3f9c277e",
+        "stdlib/C4/C4.puml": "1bf26aa82d178d530bf08878ac822add555b99296b7998919001ef9fde589041",
+        "stdlib/C4/C4_Component.puml": "ba41906536a52febbb8fc0012b1d302696f51d7ca44e2f4c27d68ff94d6e47a1",
         "stdlib/C4/C4_Container.puml": "9b4772fdbe065bb400152182c817ee3c92478e153390ab52e2815a8e290ca223",
         "stdlib/C4/C4_Context.puml": "506a5dc876f0e1d207d24655f0901ec7cdfed05ab84ca58268103e229ff7c174",
-        "stdlib/C4/C4_Deployment.puml": "36be9c6bba99c2f6b6152474d22bee5cc1aff43e13e120253fe698472bdc000a",
+        "stdlib/C4/C4_Deployment.puml": "718d71ffc69a9aa3a147045710b2ec5cfe762000b6d19261b3c3650ba5940768",
         "stdlib/C4/C4_Dynamic.puml": "dc896c14b19509d6d5a32c7468924a490ec9da90253e6055a0703c9e4bb76da2",
-        "stdlib/C4/C4_Sequence.puml": "3cc2d7c1934c890980718da06b015dc2a0ccd44d189615e9f6b28362e93bd37a"
+        "stdlib/C4/C4_Sequence.puml": "568c5732c1134eda27d535a614e0131b8e8c416e5731de8afce4e0b4ffd7ab73"
       }
     }
   }

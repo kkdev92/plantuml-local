@@ -68,7 +68,7 @@ export interface ViewerLabels {
   remoteReference: string;
   emojiUnavailable: string;
   pages: string;
-  /** A formula in `tag` (`<math>` or `<latex>`), which the engine draws blank. */
+  /** A formula in `tag` (`<math>` or `<latex>`), which the engine shows as text. */
   formula(tag: string): string;
   /** A diagram embedded with `{{ … }}`, which the engine leaves out. */
   embeddedDiagram: string;

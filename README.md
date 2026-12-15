@@ -141,7 +141,8 @@ WebAssembly.
 
 PlantUML Local renders most diagram types available in the bundled PlantUML
 browser engine, including sequence, use-case, class, state, activity and
-component diagrams.
+component diagrams. It also draws Chen entity-relationship diagrams
+(`@startchen`) and timing diagrams with digital signals and time breaks.
 
 The first render after startup is the slow one — around half a second on a
 typical development machine while the WebAssembly engine initialises. Later
@@ -230,15 +231,15 @@ The guides say how each part works, with examples:
   `@StartUml`, `@EndUml` and `\startuml` fail, while the name after it may
   take capitals, as in `@startUML`
 - Four `!theme` themes are not bundled: `mars`, `sunlust`, `toy` and `vibrant`
-- Features excluded from the bundled PlantUML browser build are unavailable.
-  Among them: embedded diagrams (`{{ … }}` inside a note, a legend or a class
-  body) and formulas (`<math>`, `<latex>`) are accepted but not drawn; the
-  Problems panel, the previews and the export say when a diagram uses them
+- The bundled engine leaves out embedded diagrams (`{{ … }}` inside a
+  note, a legend or a class body). It shows formulas (`<math>`, `<latex>`,
+  `@startmath` and `@startlatex`) as plain text. The Problems panel, the
+  previews and export say when a diagram uses these features
 - Text is measured with approximate metrics (Node has no Canvas), so element
   widths, line wrapping and placement can differ slightly from plantuml.com
 - A render that exceeds 30 seconds is terminated. The time a diagram waits
   behind the others of a long document is not counted
-- With the bundled PlantUML 1.2026.9, a diagram that includes more than 20
+- With the bundled PlantUML 1.2026.10, a diagram that includes more than 20
   files, nested includes counted, shows an error instead: the engine draws
   the diagram once more for each included file it has not loaded yet and
   stops after 20 rounds

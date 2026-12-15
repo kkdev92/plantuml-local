@@ -1,12 +1,10 @@
 /**
- * Notation the bundled engine accepts but does not draw, found in a source
- * before it is rendered, so that the drawing can say what it leaves out.
+ * Notation the bundled engine accepts but draws only in part.
  *
- * Measured with the bundled engine: a formula in `<math>` or `<latex>` tags
- * is drawn blank wherever it stands — a label, a note, a JSON value, a
- * mindmap node — and a diagram embedded in a note, a legend or a class body
- * with `{{ … }}` is left out of a UML diagram, both without an error. Salt
- * draws its braces, and `{{x}}` inside a label is drawn as text, so only a
+ * The bundled engine shows formula source as text. A diagram embedded in
+ * a note, a legend or a class body with `{{ … }}` is left out of a UML
+ * diagram without an error. Salt draws its braces, and `{{x}}` inside a
+ * label is drawn as text, so only a
  * line that starts with `{{` in a UML diagram counts as an embedded diagram.
  *
  * The only image the engine draws is a PNG written inline (see
@@ -71,6 +69,9 @@ export function unsupportedNotations(source: string): NotationUse[] {
     const start = START.exec(line);
     if (start !== null) {
       kind = (start[2] ?? 'uml').toLowerCase();
+      if (kind === 'math' || kind === 'latex') {
+        uses.push({ kind, line: index });
+      }
       return;
     }
     const trimmed = line.trim();

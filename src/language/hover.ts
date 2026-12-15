@@ -31,7 +31,7 @@ import type { MacroDefinition } from './macro-help';
  */
 
 /** The version of the bundled engine the help is written for, to be read again when it changes. */
-export const HELP_ENGINE = '1.2026.9';
+export const HELP_ENGINE = '1.2026.10';
 
 /** How many definitions of a name a hover shows. */
 export const HOVER_DEFINITIONS = 10;
@@ -470,6 +470,9 @@ const DIAGRAM_BODIES: Readonly<Record<string, readonly string[]>> = {
   nwdiag: ['nwdiag {', '  network office {', '    address = "192.168.0.x/24"', '    web01 [address = "192.168.0.10"];', '    db01;', '  }', '}'],
   creole: ['= Heading', 'Text in **bold** and //italic//.', '* An item'],
   chart: ['h-axis [Q1, Q2, Q3]', 'v-axis 0 --> 10', 'bar "Sales" [3, 5, 8]'],
+  chen: ['entity Reader {', '  Id <<key>>', '}', 'relationship Borrows {', '}', 'Borrows -N- Reader'],
+  math: ['x^2 + y^2'],
+  latex: ['\\frac{1}{2}'],
   packetdiag: ['packetdiag {', '  colwidth = 32', '  0-15: Source Port', '  16-31: Destination Port', '}'],
   json: ['{', '  "name": "Alice",', '  "roles": ["admin", "user"]', '}'],
   yaml: ['name: Alice', 'roles:', '  - admin', '  - user'],
@@ -499,6 +502,11 @@ function diagramText(kind: string, l10n: MessageLocalizer): string | null {
       return l10n.t('Text in Creole markup, such as headings, lists, tables, bold and italic, drawn as it is formatted.');
     case 'chart':
       return l10n.t('A chart of values along two axes, drawn as bars, lines, areas or points.');
+    case 'chen':
+      return l10n.t('An entity-relationship diagram in Chen notation.');
+    case 'math':
+    case 'latex':
+      return l10n.t('The bundled engine shows the formula as plain text.');
     case 'packetdiag':
       return l10n.t('A packet diagram: the fields of a packet header and the bits each takes.');
     case 'json':

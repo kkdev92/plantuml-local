@@ -5,6 +5,7 @@
 
 import { activityRepository } from './activity';
 import { chartRepository } from './chart';
+import { chenRepository } from './chen';
 import { classRepository } from './classes';
 import { commonRepository } from './common';
 import { creoleRepository } from './creole';
@@ -87,6 +88,7 @@ const OTHER_KINDS = [
   'nwdiag',
   'creole',
   'chart',
+  'chen',
   'packetdiag',
   'json',
   'yaml',
@@ -111,6 +113,7 @@ export const grammars: readonly { file: string; grammar: Grammar }[] = [
         timingRepository,
         ganttRepository,
         chartRepository,
+        chenRepository,
         mindmapRepository,
         networkRepository,
         syntaxDiagramRepository,

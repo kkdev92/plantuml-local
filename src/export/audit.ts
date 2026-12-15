@@ -47,7 +47,7 @@ export const AUDITED_LIBRARIES: Readonly<Record<string, { sha256: string; functi
     functions: ['load_json'],
   },
   c4: {
-    sha256: 'ae791a65514c8ac1ffd3b1996ea6009446d3d1f56971f4190799ede5d0459203',
+    sha256: '53be4ba40c1db16144f2b3213043acdfcdd488aa069a91b6097a8d14eeb58286',
     functions: [
       'breakline',
       'chr',
@@ -81,7 +81,7 @@ export const AUDITED_THEMES: {
   readonly functions: readonly string[];
   readonly volatile: Readonly<Record<string, readonly string[]>>;
 } = {
-  sha256: 'dffb09882b7a139652cd8b3e7900ef7ff3af5fd865ed863cc401be7ba24019b3',
+  sha256: '3da3777078883981d5da53ba9b1831669abb802b2f18fdf509b497a53beadee5',
   functions: ['darken', 'getenv', 'lighten', 'not', 'variable_exists'],
   volatile: {
     'carbon-gray': ['getenv'],

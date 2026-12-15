@@ -56,6 +56,9 @@ const ORDER: Record<string, readonly string[]> = {
   ebnf: ['PSystemEbnfFactory'],
   regex: ['PSystemRegexFactory'],
   salt: ['PSystemSaltFactory'],
+  chen: ['ChenEerDiagramFactory'],
+  math: ['PSystemMathFactory'],
+  latex: ['PSystemLatexFactory'],
 };
 
 /**
