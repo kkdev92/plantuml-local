@@ -66,7 +66,7 @@ export interface PluginLabels {
   missingEnd(end: string): string;
   /** Note above a diagram drawn without the lines of its block above `start`. */
   beforeStart(start: string): string;
-  /** Note above a diagram drawn with a formula in `tag` (`<math>` or `<latex>`) left blank. */
+  /** Note above a diagram with a formula in `tag` (`<math>` or `<latex>`) shown as text. */
   formula(tag: string): string;
   /** Note above a diagram drawn without the diagram embedded in it with `{{ … }}`. */
   embeddedDiagram: string;

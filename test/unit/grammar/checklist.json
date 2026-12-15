@@ -1,8 +1,8 @@
 {
   "upstream": {
     "repository": "plantuml/plantuml",
-    "tag": "v1.2026.9",
-    "commit": "18d0aae311a4f1eb3723bb4b0ad939185e22f166",
+    "tag": "v1.2026.10",
+    "commit": "a00eddaf700c0681a642ddd11c4f95e0ade8cdc9",
     "build": "TeaVM (browser), MIT flavour"
   },
   "directives": [
@@ -46,7 +46,7 @@
       "types": [
         "CHEN_EER"
       ],
-      "supported": false
+      "supported": true
     },
     {
       "name": "crash",
@@ -123,14 +123,14 @@
       "types": [
         "LATEX"
       ],
-      "supported": false
+      "supported": true
     },
     {
       "name": "math",
       "types": [
         "MATH"
       ],
-      "supported": false
+      "supported": true
     },
     {
       "name": "mindmap",
@@ -687,7 +687,7 @@
         "CommandStart3",
         "CommandStop3",
         "CommandCircleSpot3",
-        "CommandBreak",
+        "activitydiagram3.CommandBreak",
         "CommandEnd3",
         "CommandKill3",
         "CommandLink3",
@@ -985,6 +985,16 @@
       ]
     },
     {
+      "name": "PSystemMathFactory",
+      "type": "MATH",
+      "commands": []
+    },
+    {
+      "name": "PSystemLatexFactory",
+      "type": "LATEX",
+      "commands": []
+    },
+    {
       "name": "PSystemCreoleFactory",
       "type": "CREOLE",
       "commands": []
@@ -1035,9 +1045,12 @@
         "CommandHideShowByVisibility",
         "CommandHideShowByGender",
         "CommandFootboxIgnored",
-        "CommandRobustConcise",
+        "CommandRobust",
+        "CommandConcise",
+        "CommandRectangle",
         "CommandClock",
         "CommandAnalog",
+        "CommandDigital",
         "CommandBinary",
         "CommandDefineStateShort",
         "CommandDefineStateLong",
@@ -1051,7 +1064,9 @@
         "CommandConstraint",
         "CommandScalePixel",
         "CommandHideTimeAxis",
+        "CommandTimeAxisUnit",
         "CommandHighlight",
+        "timingdiagram.CommandBreak",
         "CommandModeCompact",
         "CommandTicks",
         "CommandPixelHeight",
@@ -1279,6 +1294,60 @@
         "CommandHideShowByGender",
         "CommandRegexfSingleLine"
       ]
+    },
+    {
+      "name": "ChenEerDiagramFactory",
+      "type": "CHEN_EER",
+      "commands": [
+        "CommandTitle",
+        "CommandMainframe",
+        "CommandCaption",
+        "CommandMultilinesCaption",
+        "CommandMultilinesTitle",
+        "CommandMultilinesLegend",
+        "CommandLegend",
+        "CommandFooter",
+        "CommandMultilinesFooter",
+        "CommandHeader",
+        "CommandMultilinesHeader",
+        "CommandNamespaceSeparator",
+        "CommandNope",
+        "CommandPragma",
+        "CommandAssumeTransparent",
+        "CommandSkinParam",
+        "CommandSkinParamJaws",
+        "CommandSkinParamMultilines",
+        "CommandSkin",
+        "CommandMinwidth",
+        "CommandPage",
+        "CommandRotate",
+        "CommandFactorySprite.createMultiLine(false)",
+        "CommandFactorySprite.createSingleLine",
+        "CommandSpriteBase64",
+        "CommandSpriteMd5",
+        "CommandSpriteSvg",
+        "CommandSpriteSvgMultiline",
+        "CommandSpriteFile",
+        "CommandStyleSingleLineCSS",
+        "CommandStyleMultilinesCSS",
+        "CommandStyleImport",
+        "CommandScale",
+        "CommandScaleWidthAndHeight",
+        "CommandScaleWidthOrHeight",
+        "CommandScaleMaxWidth",
+        "CommandScaleMaxHeight",
+        "CommandScaleMaxWidthAndHeight",
+        "CommandHideEmptyDescription",
+        "CommandHideShowByVisibility",
+        "CommandHideShowByGender",
+        "CommandRankDir",
+        "CommandCreateEntity",
+        "CommandCreateAttribute",
+        "CommandAssociate",
+        "CommandEndGroup",
+        "CommandSimpleSubclass",
+        "CommandMultiSubclass"
+      ]
     }
   ],
   "ganttPhrases": [
@@ -1472,11 +1541,14 @@
     "CommandCreoleQrcode.create",
     "CommandCreoleOpenIcon.create",
     "CommandCreoleEmoji.create",
+    "CommandCreoleMath.create",
+    "CommandCreoleLatex.create",
     "CommandCreoleSprite.create",
     "CommandCreoleSpace.create",
     "CommandCreoleFontFamilyChange.create",
     "CommandCreoleFontFamilyChange.createEol",
     "CommandCreoleMonospaced.create",
-    "CommandCreoleUrl.create"
+    "CommandCreoleUrl.create",
+    "CommandCreoleSvgAttributeChange.create"
   ]
 }

@@ -1,6 +1,6 @@
 /**
  * Timing diagrams (TimingDiagramFactory, inside @startuml): players
- * (robust, concise, rectangle, clock, analog, binary), their states, time
+ * (robust, concise, rectangle, clock, analog, digital, binary), their states, time
  * marks (`@100`, `@:start`, `@WU`), state changes, messages between
  * players, constraints, highlights and the time-axis settings. Notes on
  * players (`note top of WU : …`) are the shared note rules.
@@ -61,7 +61,7 @@ function message(timeBefore: boolean, timeAfter: boolean): Rule {
 
 export const timingRepository: Record<string, Rule> = {
   /**
-   * A robust, concise, clock, analog or binary player makes the diagram a
+   * A robust, concise, clock, analog, digital or binary player makes the diagram a
    * timing diagram: the engine picks the diagram type from the whole text,
    * and a timing diagram only accepts timing commands. From the first such
    * declaration to the end of the diagram the other UML rules stop applying,
@@ -70,7 +70,7 @@ export const timingRepository: Record<string, Rule> = {
    * are left out of this: rectangles are common in description diagrams.)
    */
   'timing-context': {
-    begin: re`(?i)(?=${BOL}\s*(?:compact${SP}+)?(?:robust|concise|clock|analog|binary)${SP}+(?:${DQ}|${CODE}))`,
+    begin: re`(?i)(?=${BOL}\s*(?:compact${SP}+)?(?:robust|concise|clock|analog|digital|binary)${SP}+(?:${DQ}|${CODE}))`,
     end: DIAGRAM_END_AHEAD,
     patterns: [
       include('comment'),
@@ -158,9 +158,9 @@ export const timingRepository: Record<string, Rule> = {
           13: nested('#stereotype'),
         },
       },
-      // [compact] analog "Full" [<<s>>] [between|from N and|to N] as CODE [<<s>>]
+      // [compact] analog|digital "Full" [<<s>>] [between|from N and|to N] as CODE [<<s>>]
       {
-        match: re`(?i)${BOL}\s*(?:(compact)${SP}+)?(analog)${SP}+(${QUOTED})(${STEREO})(?:(between|from)${SP}+(${NUMBER})${SP}+(and|to)${SP}+(${NUMBER})${SP}+)?(as)${SP}+(${CODE})(${STEREO})$`,
+        match: re`(?i)${BOL}\s*(?:(compact)${SP}+)?(analog|digital)${SP}+(${QUOTED})(${STEREO})(?:(between|from)${SP}+(${NUMBER})${SP}+(and|to)${SP}+(${NUMBER})${SP}+)?(as)${SP}+(${CODE})(${STEREO})$`,
         captures: {
           1: kw,
           2: type,
@@ -175,9 +175,9 @@ export const timingRepository: Record<string, Rule> = {
           11: nested('#stereotype'),
         },
       },
-      // [compact] binary ["Full" [<<s>>] as] CODE [<<s>>]
+      // [compact] binary ["Full" [<<s>>] as] CODE [<<s>>], or a numeric player by code
       {
-        match: re`(?i)${BOL}\s*(?:(compact)${SP}+)?(binary)${SP}+(?:(${QUOTED})(${STEREO})(as)${SP}+)?(${CODE})(${STEREO})$`,
+        match: re`(?i)${BOL}\s*(?:(compact)${SP}+)?(binary|digital|analog)${SP}+(?:(${QUOTED})(${STEREO})(as)${SP}+)?(${CODE})(${STEREO})$`,
         captures: {
           1: kw,
           2: type,
@@ -214,6 +214,14 @@ export const timingRepository: Record<string, Rule> = {
 
   'timing-setting': {
     patterns: [
+      {
+        match: re`(?i)${BOL}\s*(time[-_ ]?axis)${SP}+(unit)${SP}+(${QUOTED})${EOL}`,
+        captures: { 1: kw, 2: kw, 3: nested('#string') },
+      },
+      {
+        match: re`(?i)${BOL}\s*(break)${SP}+(${TIME})${SP}+(to)${SP}+(${TIME})${EOL}`,
+        captures: { 1: kw, 2: timeCapture, 3: kw, 4: timeCapture },
+      },
       // scale 100 as 50 pixels, scale 5 s as 10 pixels
       {
         match: re`(?i)${BOL}\s*(scale)${SP}+(\d+)(?:${SP}?([smhdy]))?${SP}+(as)${SP}+(\d+)${SP}+(pixels?)${SP}*$`,

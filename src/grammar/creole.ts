@@ -2,7 +2,7 @@
  * Creole: the markup allowed in labels, notes, titles and legends.
  *
  * Inline markup follows the engine's creole commands (CommandCreoleBuilder
- * in the browser build: no <math>, <latex> or SVG attributes). Line markup
+ * in the browser build). Line markup
  * (headings, lists, tables, trees, separators, code blocks) only applies to
  * texts that span several lines.
  */
@@ -93,6 +93,9 @@ export const creoleRepository: Record<string, Rule> = {
       ),
       htmlStyle('sup', ''),
       htmlStyle('sub', ''),
+      htmlStyle('math', ''),
+      htmlStyle('latex', ''),
+      htmlStyle('text', re`[\s:]+[^>]+`),
       // <img:path{scale=…}>, <qrcode:data{scale=…}>
       {
         match: re`(?i)(<)(img|qrcode)([\s:]+)([^>{}]+)(\{scale=[0-9.]+\})?(>)`,

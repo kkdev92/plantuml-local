@@ -42,6 +42,7 @@ export const preprocessorCases: GrammarCase[] = [
   },
   {
     name: 'variables: assignment, local and global scope, conditional assignment',
+    warns: /variable 'answer' declared without '\$'/,
     covers: ['preprocessor:AFFECTATION'],
     source: uml`
       @startuml

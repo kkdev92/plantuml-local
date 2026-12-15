@@ -2,6 +2,61 @@ import { uml, type GrammarCase } from './types';
 
 export const documentCases: GrammarCase[] = [
   {
+    name: 'Chen entities, attributes, relationships and subclasses',
+    covers: [
+      'command:CommandCreateEntity', 'command:CommandCreateAttribute', 'command:CommandEndGroup',
+      'command:CommandAssociate', 'command:CommandSimpleSubclass', 'command:CommandMultiSubclass',
+    ],
+    source: uml`
+      @startchen
+      entity Person {
+        Id <<key>>
+      }
+      entity Reader {
+      }
+      entity Writer {
+      }
+      relationship Knows {
+      }
+      Knows -N- Person
+      Person ->- Reader
+      Person ->- d { Reader, Writer }
+      @endchen
+    `,
+    expect: [
+      ['chen', 'keyword.control.diagram'],
+      ['entity', 'storage.type'],
+      ['Person', 'entity.name.type'],
+      ['Id', 'variable.other'],
+      ['<<key>>', 'entity.name.tag.stereotype'],
+      ['relationship', 'storage.type'],
+      ['-N-', 'keyword.operator'],
+      ['->-', 'keyword.operator'],
+      ['Reader', 'entity.name.type'],
+      ['d', 'keyword.other'],
+    ],
+  },
+  {
+    name: 'an ASCII formula',
+    covers: ['factory:PSystemMathFactory'],
+    source: uml`
+      @startmath
+      x^2
+      @endmath
+    `,
+    expect: [['math', 'keyword.control.diagram']],
+  },
+  {
+    name: 'a LaTeX formula',
+    covers: ['factory:PSystemLatexFactory'],
+    source: uml`
+      @startlatex
+      \frac{1}{2}
+      @endlatex
+    `,
+    expect: [['latex', 'keyword.control.diagram']],
+  },
+  {
     name: 'creole documents: every line is creole text',
     covers: ['factory:PSystemCreoleFactory'],
     source: uml`

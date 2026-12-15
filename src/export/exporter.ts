@@ -120,7 +120,7 @@ export interface ExporterDeps extends SpoolDeps {
   severalDiagramsMessage: string;
   /** Localised reason given for a diagram split into pages with `newpage`. */
   pagesMessage: string;
-  /** Localised note for a formula in `tag` (`<math>` or `<latex>`), which the engine draws blank. */
+  /** Localised note for a formula in `tag` (`<math>` or `<latex>`), which the engine shows as text. */
   formulaMessage(tag: string): string;
   /** Localised note for a diagram embedded with `{{ … }}`, which the engine leaves out. */
   embeddedDiagramMessage: string;

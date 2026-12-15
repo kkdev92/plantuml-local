@@ -52,7 +52,7 @@ export function drawingDeps(
     pagesMessage: l10n.t(
       'Multi-page diagrams (newpage) are not supported. Split the pages into separate diagrams.'
     ),
-    formulaMessage: (tag) => l10n.t('The bundled engine does not draw {0} formulas; the formula is left out of the diagram.', tag),
+    formulaMessage: (tag) => l10n.t('The bundled engine shows {0} formulas as plain text.', tag),
     embeddedDiagramMessage: l10n.t('The bundled engine does not draw a diagram embedded with {{ … }}; it is left out of the diagram.'),
     imageMessage: l10n.t('The bundled engine draws only images written inline as PNG (data:image/png;base64,…); any other image is drawn as placeholder text.'),
     engineErrorMessage: (message, line) => engineErrorMessage(l10n, message, line),

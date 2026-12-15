@@ -13,8 +13,9 @@ the line it is on:
   [Including files](includes.md#including-files));
 - what the bundled engine cannot do: a library other than `azure` and `C4`, or
   a file of C4 that is not bundled, a URL, emoji, an image other than a PNG
-  written inline, a formula in `<math>` or `<latex>` tags, a diagram embedded
-  with `{{ … }}`;
+  written inline, or a diagram embedded with `{{ … }}`. Formulas in
+  `<math>` or `<latex>` tags and in `@startmath` and `@startlatex` blocks
+  appear as plain text.
 - content the bundled engine does not render: a second diagram in a block,
   the pages after `newpage` or `@newpage`, including forms such as `newpage: Next`;
 - a diagram with no `@enduml` line, which is drawn anyway — a quick fix on that

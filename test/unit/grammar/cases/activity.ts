@@ -388,7 +388,7 @@ export const activityCases: GrammarCase[] = [
   },
   {
     name: 'break out of a loop, end',
-    covers: ['command:CommandBreak', 'command:CommandEnd3'],
+    covers: ['command:activitydiagram3.CommandBreak', 'command:CommandEnd3'],
     source: uml`
       @startuml
       start

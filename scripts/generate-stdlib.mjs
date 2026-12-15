@@ -63,10 +63,10 @@ const SOURCE = 'https://github.com/plantuml/plantuml-stdlib.git';
 
 /**
  * The plantuml-stdlib commit every library is read from, in full: the one
- * that brought in C4-PlantUML v2.14.0. Changes upstream reach the package
+ * that prefixes C4 variables with $ for PlantUML 1.2026.10. Changes reach the package
  * only when this moves.
  */
-const COMMIT = 'a31ac1a87cbdaa3339d1a551dc971c85f8359d5d';
+const COMMIT = 'd815e97de48b953b04d9419da344b3e0a5abf2df';
 
 /**
  * Libraries to bundle, with the upstream each is generated from — that is

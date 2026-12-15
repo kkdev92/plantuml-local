@@ -2,13 +2,44 @@ import { uml, type GrammarCase } from './types';
 
 export const timingCases: GrammarCase[] = [
   {
+    name: 'a digital signal with a time unit and a break',
+    covers: ['command:CommandDigital', 'command:CommandTimeAxisUnit', 'command:timingdiagram.CommandBreak'],
+    source: uml`
+      @startuml
+      digital "Data" as D
+      digital Signal
+      time-axis unit "ns"
+      @0
+      D is 1
+      break 10 to 20
+      @30
+      D is 2
+      @enduml
+    `,
+    expect: [
+      ['digital', 'storage.type'],
+      ['"Data"', 'string.quoted.double'],
+      ['D', 'entity.name.type'],
+      ['Signal', 'entity.name.type'],
+      ['time-axis', 'keyword.other'],
+      ['unit', 'keyword.other'],
+      ['"ns"', 'string.quoted.double'],
+      ['break', 'keyword.other'],
+      ['to', 'keyword.other'],
+    ],
+  },
+  {
     name: 'timing players: robust, concise, rectangle, binary, clock and analog',
-    covers: ['command:CommandRobustConcise', 'command:CommandBinary', 'command:CommandClock', 'command:CommandAnalog'],
+    covers: [
+      'command:CommandRobust', 'command:CommandConcise', 'command:CommandRectangle',
+      'command:CommandBinary', 'command:CommandClock', 'command:CommandAnalog',
+    ],
     source: uml`
       @startuml
       robust "Web Browser" as WB
       concise "Web User" <<user>> as WU #lightblue
       compact concise Server
+      rectangle Cache
       binary "Enable" as EN
       binary Flag <<flag>>
       clock clk with period 50 pulse 15 offset 10
@@ -35,6 +66,8 @@ export const timingCases: GrammarCase[] = [
       ['compact', 'keyword.other'],
       ['concise', 'storage.type'],
       ['Server', 'entity.name.type'],
+      ['rectangle', 'storage.type'],
+      ['Cache', 'entity.name.type'],
       ['binary', 'storage.type'],
       ['EN', 'entity.name.type'],
       ['Flag', 'entity.name.type'],

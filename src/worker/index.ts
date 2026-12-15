@@ -32,6 +32,20 @@ import { watchLibraryReads } from './stdlib';
 // perform network I/O (see network-guard.ts).
 disableNetworkAccess();
 
+// The MIT engine writes the source of a formula to Java's standard error
+// when it cannot typeset it. Use TeaVM's output hook before the module
+// loads. Only !log asks to write diagram text to the host's log.
+let pending = '';
+(globalThis as Record<string, unknown>).$rt_putStderrCustom = (chunk: string): void => {
+  const lines = (pending + chunk).split('\n');
+  pending = lines.pop() ?? '';
+  for (const line of lines) {
+    if (line.startsWith('[Log] ')) {
+      process.stderr.write(line + '\n');
+    }
+  }
+};
+
 // dist/worker.js sits next to dist/engine/ and dist/stdlib/.
 const engineDir = join(__dirname, 'engine');
 const stdlibDir = join(__dirname, 'stdlib');

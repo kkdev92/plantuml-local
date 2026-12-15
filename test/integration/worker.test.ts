@@ -1628,7 +1628,13 @@ describe('the examples of the built-in help (dist, re-check on every engine upda
     expect(recognizeEngineError(svg)?.message).toContain('Assertion error');
   });
 
-  it('writes the text of !log, its variables replaced, and nothing for !dump_memory, as the help says', async () => {
+  it('renders formula source as plain text in the MIT build', async () => {
+    const svg = await render('@startuml\nAlice -> Bob : <math>x^2</math> <latex>y^3</latex>\n@enduml');
+    expect(svg).toContain('x^2');
+    expect(svg).toContain('y^3');
+  });
+
+  it('writes explicit !log output but keeps formulas and !dump_memory out of the log', async () => {
     // A worker of its own, whose standard error the test reads.
     const logging = new Worker(workerPath, { stderr: true });
     let written = '';
@@ -1647,13 +1653,16 @@ describe('the examples of the built-in help (dist, re-check on every engine upda
       });
     try {
       await draw(1, ['@startuml', '!$kept = "dumped-value"', '!dump_memory', 'Alice -> Bob : hello', '@enduml'].join('\n'));
-      await draw(2, ['@startuml', '!$who = "Alice"', '!log said by $who', 'Alice -> Bob : hello', '@enduml'].join('\n'));
+      await draw(2, '@startuml\nA -> B : <math>private123</math> <latex>private456</latex>\n@enduml');
+      await draw(3, ['@startuml', '!$who = "Alice"', '!log said by $who', 'Alice -> Bob : hello', '@enduml'].join('\n'));
       // The stream keeps its order: once the text of !log is there, anything !dump_memory wrote before it is too.
       await expect.poll(() => written, { timeout: 10_000 }).toContain('[Log] said by Alice');
     } finally {
       await logging.terminate();
     }
     expect(written).not.toContain('dumped-value');
+    expect(written).not.toContain('private');
+    expect(written).not.toContain('Latex=');
   });
 
   it.each(SUPPORTED_DIAGRAMS.flatMap(({ names }) => names))('draws the diagram the help of @start%s shows', async (name) => {

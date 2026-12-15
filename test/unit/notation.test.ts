@@ -5,6 +5,11 @@ import { notationLabel, unsupportedKinds, unsupportedNotations, type Unsupported
 const md = (...lines: string[]): string => lines.join(String.fromCharCode(10));
 
 describe('unsupportedNotations', () => {
+  it('flags standalone formulas on the start line', () => {
+    expect(unsupportedNotations(md('@startmath', 'x^2', '@endmath'))).toEqual([{ kind: 'math', line: 0 }]);
+    expect(unsupportedNotations(md('@startlatex', 'y^3', '@endlatex'))).toEqual([{ kind: 'latex', line: 0 }]);
+  });
+
   it('finds a formula wherever it stands, on its line', () => {
     expect(
       unsupportedNotations(md('@startuml', 'Alice -> Bob : x <math>a^2</math>', 'note left', '<latex>b</latex>', 'end note', '@enduml'))

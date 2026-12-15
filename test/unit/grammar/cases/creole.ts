@@ -2,6 +2,20 @@ import { uml, type GrammarCase } from './types';
 
 export const creoleCases: GrammarCase[] = [
   {
+    name: 'inline formulas and text attributes',
+    covers: ['creole:CommandCreoleMath.create', 'creole:CommandCreoleLatex.create', 'creole:CommandCreoleSvgAttributeChange.create'],
+    source: uml`
+      @startuml
+      A -> B : <math>x^2</math> <latex>x^3</latex> <text fill="red">label
+      @enduml
+    `,
+    expect: [
+      ['math', 'entity.name.tag.creole'],
+      ['latex', 'entity.name.tag.creole'],
+      ['text', 'entity.name.tag.creole'],
+    ],
+  },
+  {
     name: 'creole markers and their HTML-like equivalents, closed or running to the end of the line',
     covers: [
       'creole:CommandCreoleStyle.createCreole(BOLD)',
