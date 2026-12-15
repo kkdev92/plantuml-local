@@ -49,6 +49,59 @@ describe('diagramShape', () => {
     );
   });
 
+  it.each(['@newpage', 'newpage:Next', '  @NEWPAGE: 次', 'newpage : Second page'])(
+    'spots the page break %s with or without start and end lines',
+    (page) => {
+      const body = md('A -> B : first', page, 'B -> A : second');
+      expect(diagramShape(md('@startUML', body, '@endUML'))).toEqual({ kind: 'pages', line: 2 });
+      expect(diagramShape(body)).toEqual({ kind: 'pages', line: 1 });
+    }
+  );
+
+  it('lets a sequence diagram start by turning off page breaks', () => {
+    const body = md("' comment", '', 'ignore newpage', 'A -> B', 'newpage', 'B -> C', '@newpage: Last', 'C -> D');
+    for (const source of [body, md('@startuml', body, '@enduml')]) {
+      expect(diagramShape(source)).toMatchObject({ kind: 'drawable', source });
+    }
+    // A command in a conditional, a note or outside the diagram may have no effect.
+    for (const lines of [['!if 0', 'ignore newpage', '!endif'], ['note over A', 'ignore newpage', 'end note']]) {
+      expect(diagramShape(md('@startuml', ...lines, 'newpage', '@enduml'))).toEqual({ kind: 'pages', line: 4 });
+    }
+    expect(diagramShape(md('ignore newpage', '@startuml', 'newpage', '@enduml'))).toEqual({ kind: 'pages', line: 2 });
+    expect(diagramShape(md('@startuml', 'newpage', 'ignore newpage', '@enduml'))).toEqual({ kind: 'pages', line: 1 });
+  });
+
+  it('keeps page-like text in a diagram and disregards lines outside it', () => {
+    for (const source of [
+      md('@startyaml', 'newpage: Next', 'newpage : Title', '@endyaml'),
+      md('@startcreole', '@newpage', '@endcreole'),
+      md('newpage', '@startuml', 'A -> B', '@enduml', '@newpage'),
+      md('@startuml', 'A -> B', 'newpage:', 'newpage: !!!', 'newpage2 -> C', '@enduml'),
+      md('A -> B', 'note over A', '@newpage', 'end note', 'legend', 'newpage: Next', 'endlegend'),
+      md('@startuml', 'note over "A:B"', 'newpage', 'end note', 'A -> B', '@enduml'),
+      md('@startuml', 'title', 'newpage: Title', 'end title', 'A -> B', 'ref over A', '@newpage', 'end ref', '@enduml'),
+    ]) {
+      expect(diagramShape(source), source).toMatchObject({ kind: 'drawable', source });
+    }
+  });
+
+  it('sees a page break after a closed comment on the same line or the one before', () => {
+    const same = md('@startuml', 'A -> B', "/' a comment '/ @newpage", '@enduml');
+    const next = md('@startuml', "/' a comment '/ A -> B", 'newpage', '@enduml');
+    for (const source of [same, next]) {
+      expect(diagramShape(source)).toEqual({ kind: 'pages', line: 2 });
+    }
+  });
+
+  it('distinguishes a message from a page with an arrow in its title', () => {
+    for (const line of ['newpage -> Bob : label', 'newpage <-- Alice', 'newpage -->> Bob']) {
+      expect(diagramShape(md('@startuml', line, '@enduml')).kind).toBe('drawable');
+    }
+    for (const line of ['newpage -> next topic', 'newpage: -> Bob']) {
+      expect(diagramShape(md('@startuml', line, '@enduml'))).toEqual({ kind: 'pages', line: 1 });
+    }
+  });
+
   it('adds the end line a diagram lacks, matching its start', () => {
     expect(diagramShape(md("' a title comment", '@startuml', 'A -> B'))).toEqual({
       kind: 'drawable',
@@ -149,6 +202,15 @@ describe('diagramShape', () => {
 });
 
 describe('forEachCodeLine', () => {
+  it('keeps the column of the code following a leading comment', () => {
+    const line = " /' note '/ A -> B";
+    const seen: string[] = [];
+    forEachCodeLine(md(line, 'B -> C'), (code) => {
+      seen.push(code);
+    });
+    expect(seen).toEqual([' '.repeat(line.indexOf('A')) + 'A -> B', 'B -> C']);
+  });
+
   it('ends a line at CR LF, at LF and at a lone CR, numbering the lines as the editor does', () => {
     const seen: [string, number][] = [];
     forEachCodeLine(['a', 'b', 'c', 'd'].join(String.fromCharCode(13, 10)) + cr('', 'e') + '\nf', (line, index) => {

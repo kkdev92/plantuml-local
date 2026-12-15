@@ -346,6 +346,35 @@ describe('export (dist worker)', () => {
     expect(existsSync(join(workspace, 'docs/images/paged.svg'))).toBe(false);
   });
 
+  it('never writes just the first page, but exports both messages with ignore newpage', async () => {
+    const document = join(workspace, 'docs/pages.puml');
+    const blocks = findFileDiagrams([
+      '@startuml(id=at)',
+      'A -> B : first',
+      '@newpage',
+      'B -> C : second',
+      '@enduml',
+      '@startuml(id=colon)',
+      'A -> B : first',
+      'newpage:Next',
+      'B -> C : second',
+      '@enduml',
+      '@startuml(id=whole)',
+      'ignore newpage',
+      'A -> B : first',
+      'newpage',
+      'B -> C : second',
+      '@enduml',
+    ].join('\n'), 'pages');
+    const outcome = await exportAll(deps, document, 'images', blocks);
+    expect(outcome?.failed.map((failure) => failure.name)).toEqual(['at', 'colon']);
+    expect(existsSync(join(workspace, 'docs/images/at.svg'))).toBe(false);
+    expect(existsSync(join(workspace, 'docs/images/colon.svg'))).toBe(false);
+    const svg = readFileSync(join(workspace, 'docs/images/whole.svg'), 'utf8');
+    expect(svg).toContain('first');
+    expect(svg).toContain('second');
+  });
+
   it('writes each diagram of a PlantUML file to a file of its own', async () => {
     const document = join(workspace, 'docs/flows.puml');
     const text = [

@@ -5,8 +5,8 @@
  * A diagram runs from a line starting with `@start…` (or `\start…`) to one
  * starting with `@end…`; neither counts on a `'` comment line or inside a
  * `/' … '/` block comment, which the engine skips too, nor inside a
- * diagram's multi-line note or legend, whose lines the engine reads as the
- * note's text (see forEachShapeLine). The engine draws only
+ * multi-line text such as a note or legend (see forEachShapeLine).
+ * The engine draws only
  * the first diagram of an input and only the first page of a diagram that
  * uses `newpage`, and says nothing about the rest; nor about the lines it
  * leaves out above the start line. It adds the end line a diagram is
@@ -43,7 +43,13 @@ export type DiagramShape =
 export const START = /^\s*([@\\])start([A-Za-z0-9_]+)/;
 /** A diagram's last line. */
 export const END = /^\s*[@\\]end/;
-const NEWPAGE = /^\s*newpage(?:\s|$)/i;
+// A sequence page break may start with @. Its optional title must
+// contain a letter, a number, a dot or an underscore (CommandNewpage).
+const NEWPAGE = /^\s*@?newpage(?:\s*$|[\s:].*[\p{L}\p{N}_.])/iu;
+const IGNORE_NEWPAGE = /^\s*ignore\s*newpage\s*$/i;
+// The sequence reader tries a message before a page title. Match the
+// whole message: "newpage -> next topic" really does start a page.
+const NEWPAGE_MESSAGE = /^\s*newpage[ \t\xa0]+(?:<<?--?|--?>>?)[ \t\xa0]*[\p{L}0-9_.@]+[ \t\xa0]*(?::.*)?$/iu;
 /** Diagrams whose lines are data rather than PlantUML. */
 export const DATA = /^\s*[@\\]start(?:json|yaml)\b/;
 
@@ -67,17 +73,26 @@ export const PROCEDURE = {
   close: /^\s*!end\s*(?:function|procedure|definelong)\b/i,
 };
 
-/** The line that ends the multi-line note or legend `line` starts, or null. */
-export function noteEnd(line: string): RegExp | null {
+/** Other multi-line texts in which a page break is just text. */
+const TEXTS: readonly { open: RegExp; close: RegExp }[] = [
+  { open: LEGEND, close: LEGEND_END },
+  { open: /^\s*(?:(?:left|right|center)\s*)?(?:header|footer)\s*$/i, close: /^\s*end\s?(?:header|footer)\s*$/i },
+  { open: /^\s*title\s*$/i, close: /^\s*end\s?title\s*$/i },
+  // The one-line form has a colon and text after the participants.
+  { open: /^\s*ref(?:#\w+)?\s+over\s+[^:]*$/i, close: /^\s*end\s?(?:ref)?\s*$/i },
+];
+
+/** The line that ends the multi-line note or text `line` starts, or null. */
+export function textEnd(line: string): RegExp | null {
   const note = NOTE.exec(line);
   if (note !== null) {
     const rest = note[1] ?? '';
-    if (FLOATING_TEXT.test(rest) || LABEL_COLON.test(rest)) {
+    if (FLOATING_TEXT.test(rest) || LABEL_COLON.test(rest.replace(/"[^"]*"/g, ''))) {
       return null;
     }
     return /\{\s*$/.test(rest) ? BRACE_END : NOTE_END;
   }
-  return LEGEND.test(line) ? LEGEND_END : null;
+  return TEXTS.find((text) => text.open.test(line))?.close ?? null;
 }
 
 /**
@@ -99,7 +114,16 @@ export function hasStartLine(source: string): boolean {
 export function forEachCodeLine(source: string, visit: (line: string, index: number) => void): void {
   let inBlockComment = false;
   splitLines(source).forEach((line, index) => {
-    const trimmed = line.trim();
+    let trimmed = line.trim();
+    // A leading comment can end before a command on the same line.
+    // Keep the command's columns for readers that report positions.
+    if (!inBlockComment && trimmed.startsWith("/'") && !trimmed.endsWith("'/")) {
+      const close = line.indexOf("'/");
+      if (close !== -1) {
+        line = ' '.repeat(close + 2) + line.slice(close + 2);
+        trimmed = line.trim();
+      }
+    }
     if (inBlockComment || trimmed.startsWith("/'")) {
       inBlockComment = !trimmed.endsWith("'/");
       return;
@@ -136,10 +160,11 @@ export function lineContext(source: string, line: number): { open: string | null
 
 /**
  * Calls `visit` as forEachCodeLine does, but not with the lines inside a
- * diagram's multi-line note or legend: the engine reads those as the note's
- * text up to its end line, however they begin, so none of them starts, ends
- * or pages a diagram. The note's first line and end line are visited. The
- * lines of a JSON or YAML diagram are data, with no notes in them.
+ * diagram's multi-line note, legend, title, header, footer or reference.
+ * The engine reads their contents as text, however the lines begin, so
+ * none of them starts, ends or pages a diagram. The first and last lines
+ * of each such block are visited. The lines of a JSON or YAML diagram are
+ * data, with no notes in them.
  *
  * A note counts only when its end line comes before the source ends and
  * before a start line that follows an end line in it. The engine would read
@@ -156,7 +181,8 @@ export function forEachShapeLine(source: string, visit: (line: string, index: nu
   // How far a note left open runs, by the line that would end it: a note of
   // the same kind starting before then is left open too.
   const leftOpen = new Map<RegExp, number>();
-  let notes = false;
+  // Without a start line the engine supplies @startuml before the first line.
+  let notes = !lines.some(({ text }) => START.test(text));
   for (const [at, { text, index }] of lines.entries()) {
     if (at < noteLast) {
       continue;
@@ -170,7 +196,7 @@ export function forEachShapeLine(source: string, visit: (line: string, index: nu
       notes = false;
       continue;
     }
-    const close = notes ? noteEnd(text) : null;
+    const close = notes ? textEnd(text) : null;
     if (close === null || at < (leftOpen.get(close) ?? 0)) {
       continue;
     }
@@ -214,7 +240,9 @@ export function diagramShape(source: string): DiagramShape {
   let lineBefore: number | null = null;
   let secondStart: number | null = null;
   let newpage: number | null = null;
-  let open = false;
+  // Until an explicit start line, this may be an implicit UML diagram.
+  let checkPages = true;
+  let firstCommand = true;
   let addedEnd = '';
 
   forEachShapeLine(source, (line, index) => {
@@ -222,7 +250,9 @@ export function diagramShape(source: string): DiagramShape {
     if (start !== null) {
       if (startLine === null) {
         startLine = index;
-        open = true;
+        newpage = null;
+        checkPages = start[2]?.toLowerCase() === 'uml';
+        firstCommand = true;
         startDirective = `${start[1] ?? '@'}start${start[2] ?? 'uml'}`;
         addedEnd = `${start[1] ?? '@'}end${start[2] ?? 'uml'}`;
       } else {
@@ -230,17 +260,23 @@ export function diagramShape(source: string): DiagramShape {
       }
       return;
     }
-    if (startLine === null) {
-      if (line.trim() !== '') {
-        lineBefore ??= index;
-      }
+    if (line.trim() === '') {
       return;
+    }
+    if (startLine === null) {
+      lineBefore ??= index;
     }
     if (END.test(line)) {
-      open = false;
-      return;
+      addedEnd = '';
+      checkPages = false;
     }
-    if (open && newpage === null && NEWPAGE.test(line)) {
+    // Only trust an unconditional command. A later one could, for
+    // instance, be inside a procedure that the diagram never calls.
+    if (firstCommand && IGNORE_NEWPAGE.test(line)) {
+      checkPages = false;
+    }
+    firstCommand = false;
+    if (checkPages && newpage === null && NEWPAGE.test(line) && !NEWPAGE_MESSAGE.test(line)) {
       newpage = index;
     }
   });
@@ -257,7 +293,7 @@ export function diagramShape(source: string): DiagramShape {
     startLine !== null && lineBefore !== null && startDirective.startsWith('@')
       ? { line: lineBefore, start: startDirective }
       : null;
-  if (startLine !== null && open) {
+  if (addedEnd !== '') {
     return { kind: 'drawable', source: `${source}\n${addedEnd}`, addedEnd, startLine, before };
   }
   return { kind: 'drawable', source, addedEnd: null, startLine, before };

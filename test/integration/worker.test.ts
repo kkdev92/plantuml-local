@@ -192,10 +192,27 @@ describe('render worker (dist)', () => {
       expect(svg).not.toContain('second');
     });
 
-    it('draws only the first page of a diagram with newpage', async () => {
-      const svg = await render('@startuml\nAlice -> Bob : page1\nnewpage\nCarol -> Dave : page2\n@enduml');
-      expect(svg).toContain('page1');
-      expect(svg).not.toContain('page2');
+    it('draws only the first page unless the diagram starts with ignore newpage', async () => {
+      for (const page of ['newpage', '@newpage', 'newpage:Next', '@NEWPAGE: 次']) {
+        const body = `Alice -> Bob : page1\n${page}\nCarol -> Dave : page2`;
+        const svg = await render(`@startuml\n${body}\n@enduml`);
+        expect(svg).toContain('page1');
+        expect(svg).not.toContain('page2');
+        const single = await render(`@startuml\nignore newpage\n${body}\n@enduml`);
+        expect(single).toContain('page1');
+        expect(single).toContain('page2');
+      }
+    });
+
+    it('reads bare page breaks, commands after comments and messages from a participant named newpage', async () => {
+      for (const page of ['newpage', "/' comment '/ @newpage", 'newpage -> next topic']) {
+        const svg = await render(`A -> B : page1\n${page}\nB -> C : page2`);
+        expect(svg).toContain('page1');
+        expect(svg).not.toContain('page2');
+      }
+      const message = await render('newpage -->> Bob : first\nBob -> Alice : second');
+      expect(message).toContain('first');
+      expect(message).toContain('second');
     });
 
     it('does not end a diagram at an @enduml in a block comment or a string', async () => {
