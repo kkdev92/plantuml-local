@@ -209,12 +209,14 @@ The guides say how each part works, with examples:
   the diagram (`data:image/png;base64,…`) is drawn
 - Emoji (`<:smile:>`) are not supported: their images are not bundled, and a
   diagram using one shows an inline message instead
-- A block draws one diagram, on one page: a block holding a second
-  `@startuml` … `@enduml`, or a diagram using `newpage`, shows a message
-  instead, since the engine would draw only the first diagram or page. Those
-  lines in a multi-line note or legend are the note's text, as the engine
-  reads them, unless an `@enduml` line in the note is followed by a
-  `@startuml` line: that is read as a note left open, and the next diagram
+- A block draws one diagram on one page. A second `@startuml` … `@enduml`
+  or a page break (`newpage`, `@newpage` or either with a title) shows a
+  message because the engine would draw only the first diagram or page.
+  To draw a sequence diagram as one long page, put `ignore newpage` before
+  its first command. The [page check](docs/problems.md#problems) reads the
+  source before preprocessing. In a multi-line note or legend these lines
+  are text, unless an `@enduml` line is followed by a `@startuml` line,
+  which starts the next diagram
 - Functions that read the machine return nothing: `%getenv()`, `%filename()`
   and `%dirpath()` are empty and `%file_exists()` is `0`
 - `!dump_memory` writes nothing with the bundled engine, and the text `!log`

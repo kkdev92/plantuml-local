@@ -11,14 +11,15 @@
  * as the engine's preprocessor drops them before anything else is read. A
  * `/' … '/` or an apostrophe within a line is drawn as text by the bundled
  * engine, so it is code here. Notes and texts end where the folding ends
- * them (textEnd in src/language/folding.ts). The lines of a style sheet
+ * them (textEnd in src/core/shape.ts). The lines of a style sheet
  * stay protected from the names, and are marked for the completion and the
  * hovers of style items (src/language/style.ts), which read them alone.
  *
  * Like the folding, this has no dependency on the `vscode` module.
  */
 
-import { noteText, textEnd } from './folding';
+import { textEnd } from '../core/shape';
+import { noteText } from './folding';
 
 /** A line of a diagram, its protected text told apart. */
 export interface CodeLine {

@@ -16,10 +16,17 @@ the line it is on:
   written inline, a formula in `<math>` or `<latex>` tags, a diagram embedded
   with `{{ … }}`;
 - content the bundled engine does not render: a second diagram in a block,
-  the pages after `newpage`;
+  the pages after `newpage` or `@newpage`, including forms such as `newpage: Next`;
 - a diagram with no `@enduml` line, which is drawn anyway — a quick fix on that
   warning adds the line — and lines above `@startuml`, which the drawing leaves
   out.
+
+To keep a sequence diagram on one page, put `ignore newpage` first, just
+after `@startuml` if present. Blank lines and comments may precede it.
+The engine then draws the messages on both sides of each break together.
+The check runs before preprocessing, so it can miss a break introduced by
+an include or a macro, and it can flag one in an inactive branch. It only
+relies on `ignore newpage` as the first command.
 
 ![Three diagrams with problems: the lines marked in the editor, the engine's messages in the preview, and the list in the Problems panel](../images/problems-panel.png)
 

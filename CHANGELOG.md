@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The previews and export could silently drop messages after a page
+  break.** The check now catches `@newpage`, titles such as `newpage: Next`
+  and breaks in blocks without `@startuml`. The Problems panel marks the
+  break. A sequence diagram starting with `ignore newpage` draws in full
+  on one page. A YAML key named `newpage` no longer trips the check.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added

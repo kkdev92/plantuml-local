@@ -21,7 +21,7 @@
  */
 
 import { splitLines } from '../core/lines';
-import { DATA, END, FLOATING_TEXT, LABEL_COLON, NOTE, PROCEDURE, START, noteEnd } from '../core/shape';
+import { DATA, END, FLOATING_TEXT, LABEL_COLON, NOTE, PROCEDURE, START, textEnd } from '../core/shape';
 
 /** A range to fold: the lines after `start`, up to and including `end`. */
 export interface Fold {
@@ -53,19 +53,6 @@ const SECTIONS: readonly { open: RegExp; close: RegExp }[] = [
     close: /^\s*end(?:\s+(?!(?:note|hnote|rnote|ref|box|legend|title|header|footer|split|switch)\b)\S.*)?$/i,
   },
 ];
-
-/** Multi-line texts other than notes and legends, whose lines are not read for sections. */
-const TEXTS: readonly { open: RegExp; close: RegExp }[] = [
-  { open: /^\s*(?:(?:left|right|center)\s*)?(?:header|footer)\s*$/i, close: /^\s*end\s?(?:header|footer)\s*$/i },
-  { open: /^\s*title\s*$/i, close: /^\s*end\s?title\s*$/i },
-  // The one-line form has a colon and text after the participants.
-  { open: /^\s*ref(?:#\w+)?\s+over\s+[^:]*$/i, close: /^\s*end\s?(?:ref)?\s*$/i },
-];
-
-/** The line that ends the multi-line note or text `line` starts, or null. */
-export function textEnd(line: string): RegExp | null {
-  return noteEnd(line) ?? TEXTS.find((text) => text.open.test(line))?.close ?? null;
-}
 
 /** The column of the colon the text of the one-line note `line` follows, or null. */
 export function noteText(line: string): number | null {
