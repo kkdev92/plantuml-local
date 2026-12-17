@@ -275,7 +275,7 @@ of its own in a Markdown or PlantUML file saved in a workspace folder,
 exported in the light or dark palette rather than the preview's, and only when
 the diagram, drawn from its saved files alone, draws without errors and the
 same way each time: not while a file it includes has unsaved changes, nor with
-a formula or anything else the bundled engine leaves out, files it could not
+a formula (shown as plain text) or anything else the engine leaves out, files it could not
 read, or `%date()` and the like. Its SVG file has to be there already as its
 export, unchanged since; a file no record names that holds just what the
 diagram draws — exported elsewhere and committed, say — is taken as its export

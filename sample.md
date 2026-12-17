@@ -199,6 +199,33 @@ end note
 @endsalt
 ```
 
+## Entity-relationship diagram (Chen notation)
+
+```plantuml
+@startchen
+entity Reader {
+  Id <<key>>
+}
+relationship Borrows {
+}
+Borrows -N- Reader
+@endchen
+```
+
+## Timing diagram (digital signal, time unit and break)
+
+```plantuml
+@startuml
+digital "Signal" as D
+time-axis unit "ns"
+@0
+D is 1
+break 10 to 20
+@30
+D is 2
+@enduml
+```
+
 ## Themes and icons
 
 `!theme` picks one of PlantUML's themes, and `<&…>` draws an OpenIconic icon. A theme made for a white page, such as `cerulean`, gets the light palette in a dark editor, so that it stays readable.
@@ -390,7 +417,7 @@ Alice -> Bob
 @enduml
 ```
 
-### A formula in `<math>` (left blank, with a note)
+### A formula in `<math>` (shown as plain text, with a note)
 
 ```plantuml
 @startuml
