@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
 ### Changed
 
 - Updated the bundled PlantUML engine from 1.2026.9 to 1.2026.10. It
@@ -18,11 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **The previews and export could silently drop messages after a page
-  break.** The check now catches `@newpage`, titles such as `newpage: Next`
-  and breaks in blocks without `@startuml`. The Problems panel marks the
-  break. A sequence diagram starting with `ignore newpage` draws in full
-  on one page. A YAML key named `newpage` no longer trips the check.
+- **The previews and export kept only the first page when the check missed
+  a page break.** The check now catches `@newpage`, titles such as
+  `newpage: Next` and breaks in blocks without `@startuml`. The Problems
+  panel marks the break. A sequence diagram starting with `ignore newpage`
+  draws in full on one page. A YAML key named `newpage` no longer trips the
+  check.
 
 ## [1.1.0] - 2026-12-08
 
@@ -1689,7 +1692,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/kkdev92/plantuml-local/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/kkdev92/plantuml-local/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/kkdev92/plantuml-local/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/kkdev92/plantuml-local/compare/v1.0.0...v1.0.1
