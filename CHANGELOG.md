@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-18
+
 ### Fixed
 
 - **The PlantUML file preview lost the selected diagram when a line was
@@ -1700,7 +1702,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/kkdev92/plantuml-local/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/kkdev92/plantuml-local/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/kkdev92/plantuml-local/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/kkdev92/plantuml-local/compare/v1.0.1...v1.0.2
