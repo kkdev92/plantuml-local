@@ -662,23 +662,23 @@
     "@kkdev92/vscode-ext-kit": "^7.1.0",
     "@plantuml/core": "1.2026.10",
     "happy-dom": "^21.0.4",
-    "markdown-it": "^14.3.3"
+    "markdown-it": "^14.3.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
     "@types/markdown-it": "^14.2.0",
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "@types/vscode": "~1.144.0",
     "@vitest/coverage-v8": "^5.1.2",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.1",
-    "eslint": "^10.16.0",
-    "rimraf": "^6.1.4",
+    "eslint": "^10.17.0",
+    "rimraf": "^6.1.5",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.74.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^5.0.0",
     "vscode-oniguruma": "2.0.1",
-    "vscode-textmate": "^9.4.0"
+    "vscode-textmate": "^9.4.1"
   }
 }
