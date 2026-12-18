@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ViewerSelection } from '../../src/viewer/selection';
+import { ViewerSelection, type TextChange } from '../../src/viewer/selection';
 
 const block = (label: string, id = '') => ['@startuml' + (id && '(id=' + id + ')'), 'A -> B : ' + label, '@enduml'].join('\r\n');
 const before = block('前😀') + '\r\n';
@@ -42,6 +42,45 @@ describe('tracking a viewer selection', () => {
       s.choose(0);
       expect(s.current?.key).not.toBe(key);
     }
+  });
+
+  // Where the second diagram's opening line ends and its line break starts.
+  const end = before.length + '@startuml'.length;
+  const blank = before + second.replace('\r\n', '\r\n\r\n');
+
+  it.each<[string, string, string, TextChange]>([
+    ['Enter at its end', before + second, blank, { rangeOffset: end, rangeLength: 0, text: '\r\n' }],
+    ['Enter at its end with an indent', before + second, before + second.replace('\r\n', '\r\n  \r\n'), { rangeOffset: end, rangeLength: 0, text: '\r\n  ' }],
+    ['removing the empty line below it', blank, before + second, { rangeOffset: end, rangeLength: 2, text: '' }],
+  ])('keeps an opening line through %s', (_kind, from, to, change) => {
+    const s = new ViewerSelection(uriName);
+    s.read(from);
+    s.choose(1);
+    const key = s.current?.key;
+    s.read(to, [change]);
+    expect(s.current).toMatchObject({ key, index: 1 });
+  });
+
+  it('keeps an opening line while a line is added below it and written', () => {
+    const s = new ViewerSelection(uriName);
+    s.read(before + second);
+    s.choose(1);
+    const key = s.current?.key;
+    s.read(blank, [{ rangeOffset: end, rangeLength: 0, text: '\r\n' }]);
+    s.read(before + second.replace('\r\n', '\r\nignore newpage\r\n'), [{ rangeOffset: end + 2, rangeLength: 0, text: 'ignore newpage' }]);
+    expect(s.current).toMatchObject({ key, index: 1 });
+    expect(s.diagrams[1]?.openLine).toBe(3);
+  });
+
+  it.each<[string, string, TextChange]>([
+    ['text typed at its end', before + second.replace('@startuml', '@startuml x'), { rangeOffset: end, rangeLength: 0, text: ' x' }],
+    ['the next line joined to it', before + second.replace('\r\n', ''), { rangeOffset: end, rangeLength: 2, text: '' }],
+  ])('retires an opening line changed by %s', (_kind, to, change) => {
+    const s = new ViewerSelection(uriName);
+    s.read(before + second);
+    s.choose(1);
+    s.read(to, [change]);
+    expect(s.current).toBeUndefined();
   });
 
   it('tracks unique explicit IDs through reordering and retires them on duplication', () => {

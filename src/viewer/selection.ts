@@ -18,6 +18,11 @@ interface Visit {
   index: number;
 }
 
+/** The text of a line, without the line break that {@link splitLines} ends it at. */
+function withoutLineBreak(line: string): string {
+  return line.replace(/(?:\r\n|\r|\n)$/, '');
+}
+
 /** Each visited opening line belongs to this panel and this document lifetime. */
 export class ViewerSelection {
   text = '';
@@ -52,7 +57,11 @@ export class ViewerSelection {
           }
           if (end <= a.offset) {
             a.offset += inserted.length - length;
-          } else if (start < a.offset + a.raw.length) {
+          } else if (start < a.offset + withoutLineBreak(a.raw).length) {
+            // The edit reaches the line's own text. One that starts at its
+            // line break, as Enter at its end does, leaves the text alone;
+            // the check against the parser below still needs the same line,
+            // line break included, where it was.
             visit.index = -1;
           }
         }

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The PlantUML file preview lost the selected diagram when a line was
+  added or removed just below its start line.** Pressing Enter at the end of
+  `@startuml`, or deleting an empty line under it, made the preview ask to
+  select the diagram again from the list. The preview now keeps showing it.
+  Changing the text of the start line still asks.
+
 ## [1.2.0] - 2026-12-17
 
 ### Changed
