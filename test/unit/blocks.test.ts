@@ -167,6 +167,17 @@ describe('findPlantUmlBlocks', () => {
     expect(blocks.map((b) => b.name)).toEqual(['body']);
     expect(blocks[0]?.openLine).toBe(5);
   });
+
+  it('reads past an HTML tag with no-break spaces between its attributes without going back over it', () => {
+    // The tag is not one HTML accepts, and each of these attributes doubles
+    // the ways a pattern that takes the no-break space as whitespace can
+    // split it before giving up.
+    const tag = `<b${' a=x\u00a0y'.repeat(24)} zz=foo=bar>`;
+    const started = performance.now();
+    const blocks = findPlantUmlBlocks(md(`text ${tag}`, '', '```plantuml after', '@startuml', '@enduml', '```'));
+    expect(blocks.map((b) => b.name)).toEqual(['after']);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });
 
 describe('blockAtLine', () => {

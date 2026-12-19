@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-19
+
+### Security
+
+- **A crafted HTML tag in a Markdown document no longer stalls the extension
+  host.** The extension reads Markdown documents with markdown-it to find
+  their diagram blocks: for the Problems panel as soon as a document opens and
+  again after each edit, and for export, completion and the quick fixes. With
+  HTML enabled as in VS Code's preview, markdown-it 14.3.3 took time that
+  doubled with each attribute of an opening tag whose attributes are separated
+  by non-ASCII whitespace, such as a no-break space, so a tag of under 200
+  bytes held the extension host for about a minute
+  ([GHSA-j5w4-mvg7-mr9m](https://github.com/markdown-it/markdown-it/security/advisories/GHSA-j5w4-mvg7-mr9m)).
+  The bundled markdown-it moves to 14.3.4, which fixes it, and its linkify-it
+  from 5.0.2 to 5.0.4. markdown-it 14.3.4 also limits how much repeated link
+  references can add to the HTML it renders
+  ([GHSA-jhpg-x5vq-g93g](https://github.com/markdown-it/markdown-it/security/advisories/GHSA-jhpg-x5vq-g93g));
+  the extension does not render HTML with it, so that one did not reach it.
+
 ## [1.2.1] - 2026-12-18
 
 ### Fixed
@@ -1702,7 +1721,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/kkdev92/plantuml-local/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/kkdev92/plantuml-local/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/kkdev92/plantuml-local/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/kkdev92/plantuml-local/compare/v1.0.2...v1.1.0
