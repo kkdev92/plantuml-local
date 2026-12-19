@@ -21,8 +21,8 @@ are reproduced below; the full licence texts are in
 | [ws](https://github.com/websockets/ws) | 8.23.1 | MIT | [ws-LICENSE.txt](third-party/ws-LICENSE.txt) |
 | [buffer-image-size](https://github.com/netroy/buffer-image-size) | 0.6.4 | MIT | [buffer-image-size-LICENSE.txt](third-party/buffer-image-size-LICENSE.txt) |
 | [`@kkdev92/vscode-ext-kit`](https://github.com/kkdev92/vscode-ext-kit) | 7.1.0 | MIT | [vscode-ext-kit-LICENSE.txt](third-party/vscode-ext-kit-LICENSE.txt) |
-| [markdown-it](https://github.com/markdown-it/markdown-it) | 14.3.3 | MIT | [markdown-it-LICENSE.txt](third-party/markdown-it-LICENSE.txt) |
-| [linkify-it](https://github.com/markdown-it/linkify-it) | 5.0.2 | MIT | [linkify-it-LICENSE.txt](third-party/linkify-it-LICENSE.txt) |
+| [markdown-it](https://github.com/markdown-it/markdown-it) | 14.3.4 | MIT | [markdown-it-LICENSE.txt](third-party/markdown-it-LICENSE.txt) |
+| [linkify-it](https://github.com/markdown-it/linkify-it) | 5.0.4 | MIT | [linkify-it-LICENSE.txt](third-party/linkify-it-LICENSE.txt) |
 | [mdurl](https://github.com/markdown-it/mdurl) | 2.1.0 | MIT | [mdurl-LICENSE.txt](third-party/mdurl-LICENSE.txt) |
 | [punycode.js](https://github.com/mathiasbynens/punycode.js) | 2.3.1 | MIT | [punycode-LICENSE.txt](third-party/punycode-LICENSE.txt) |
 | [uc.micro](https://github.com/markdown-it/uc.micro) | 2.1.0 | MIT | [uc-micro-LICENSE.txt](third-party/uc-micro-LICENSE.txt) |
