@@ -160,7 +160,7 @@ function makeDeps(
     ...overrides,
   };
   // What a test's draw and write calls share, as one export's.
-  return Object.assign(deps, { buffer: new OutputBuffer(deps as ExporterDeps) }) as ExporterDeps & {
+  return Object.assign(deps, { buffer: new OutputBuffer(deps) }) as ExporterDeps & {
     writeFile: Mock<ExporterDeps['writeFile']>;
     render: Mock<ExporterDeps['render']>;
     confirmReplace: Mock<ExporterDeps['confirmReplace']>;
