@@ -265,6 +265,23 @@ export const GoToDiagramSource = defineCommandContract<readonly unknown[], void>
   id: `${EXTENSION_ID}.goToDiagramSource`,
 });
 
+/*
+ * Shows the file of a viewer in an editor, at the line that what its
+ * context menu was opened on is written on: an element of the drawing, a
+ * link, a title. It is in that menu only there, and is given the place by
+ * the page. Its id is written here for the reason FitToWidth's is.
+ */
+export const GoToElementSource = defineCommandContract<readonly unknown[], void>({
+  id: `${EXTENSION_ID}.goToElementSource`,
+});
+
+/**
+ * What the page of a viewer puts in the context of its menu where the menu
+ * is opened on something that leads to a line: which place of which drawing
+ * (src/viewer/viewer.ts).
+ */
+export const VIEWER_ELEMENT_CONTEXT = `${EXTENSION_ID}.viewerElement`;
+
 export const ScrollToTop = defineCommandContract<readonly unknown[], void>({
   id: COMMANDS.SCROLL_TO_TOP,
 });

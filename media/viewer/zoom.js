@@ -1,7 +1,8 @@
 // The zoom of the diagram viewer's page, viewer.js, which runs after this
 // and takes it from here: how far the diagram zooms, the zoom that fits it
-// in the stage or to its width, and the view that shows an area marked on
-// it. Apart from the page, so that it is tested on its own.
+// in the stage or to its width, the view that shows an area marked on it,
+// and which place of the drawing a point is in. Apart from the page, so that
+// it is tested on its own.
 //
 // Points and boxes are in CSS pixels of the area the stage scrolls. A view is
 // a zoom and the point of the diagram at the centre of the stage, at 100%.
@@ -86,5 +87,38 @@ const viewerZoom = (() => {
     return { boxWidth, boxHeight, iw, ih, x: x * iw, y: y * ih, width: (right - x) * iw, height: (bottom - y) * ih };
   }
 
-  return { clamp, toArea, toFit, toWidth, minimap };
+  /**
+   * Which of `boxes` the point (`x`, `y`) is in, counted from 0, or -1 for
+   * none: the smallest, as what is drawn inside something else is the
+   * smaller. `boxes` holds the left, the top, the width and the height of
+   * each, one after another, in the units of the point. A box less than
+   * twice `reach` across counts as that wide, around its middle: a line has
+   * no width to point at. With `unique`, reject overlapping targets.
+   */
+  function boxAt(boxes, x, y, reach, unique = false) {
+    let found = -1;
+    let smallest = Infinity;
+    if (!(Number.isFinite(x) && Number.isFinite(y) && reach >= 0)) {
+      return found;
+    }
+    for (let at = 0; at + 3 < boxes.length; at += 4) {
+      const width = boxes[at + 2];
+      const height = boxes[at + 3];
+      const aside = Math.max(0, reach - width / 2);
+      const above = Math.max(0, reach - height / 2);
+      if (x >= boxes[at] - aside && x <= boxes[at] + width + aside && y >= boxes[at + 1] - above && y <= boxes[at + 1] + height + above) {
+        if (unique && found !== -1) {
+          return -1;
+        }
+        const area = (width + 2 * aside) * (height + 2 * above);
+        if (area < smallest) {
+          smallest = area;
+          found = at / 4;
+        }
+      }
+    }
+    return found;
+  }
+
+  return { clamp, toArea, toFit, toWidth, minimap, boxAt };
 })();

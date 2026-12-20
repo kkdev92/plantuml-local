@@ -5,6 +5,7 @@ import { DEFAULT_MAX_SVG_SIZE, RENDER_TIMEOUT_MS, WORKER_IDLE_TIMEOUT_MS } from 
 import { englishMessages, RENDER_STOPS, type MessageLocalizer } from '../core/messages';
 import { recognizeGraphvizCrash } from './engine-error';
 import type {
+  DrawnElements,
   IncludeLoader,
   IncludeRequestMessage,
   IncludeResponseMessage,
@@ -39,6 +40,8 @@ import type {
 export interface Drawing {
   svg: string;
   libraries: readonly LibraryRead[];
+  /** Where the engine drew what it names a line for, when it names any. */
+  elements?: DrawnElements;
 }
 
 /** A render the engine failed, with the files of the bundled libraries it read first. */
@@ -377,7 +380,7 @@ export class RendererClient {
         return;
       }
       const svg = message.svg ?? '';
-      entry.resolve({ svg, libraries });
+      entry.resolve(message.elements === undefined ? { svg, libraries } : { svg, libraries, elements: message.elements });
       if (recognizeGraphvizCrash(svg)) {
         // The diagram keeps the engine's report; the renders queued behind
         // it would get the same one, so they go to a fresh Graphviz.

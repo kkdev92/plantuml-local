@@ -149,6 +149,12 @@ export interface ViewerSet {
    * the viewer's own; nothing of them is taken from `context`.
    */
   source(operation: OperationContext, context: unknown): Promise<void>;
+  /**
+   * Shows the file of the viewer that `context` names in an editor, at the
+   * line that what its context menu was opened on is written on. The page
+   * names a place of its drawing; the file and the line are the viewer's own.
+   */
+  element(operation: OperationContext, context: unknown): Promise<void>;
   /** Whether a viewer of the document at `uri` is open. */
   shows(uri: vscode.Uri): boolean;
   /** Fires with the document's URI when a viewer of it opens or closes. */

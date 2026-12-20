@@ -4,6 +4,7 @@ import { parentPort } from 'node:worker_threads';
 import { splitLines } from '../core/lines';
 import { DEFAULT_MAX_SVG_SIZE } from '../core/constants';
 import type { IncludeResponseMessage, LibraryRead, RenderRequestMessage, RenderResponseMessage } from '../core/types';
+import { drawnElements } from './elements';
 import { loadEngine } from './engine';
 import { installFileLoader } from './file-loader';
 import { disableNetworkAccess } from './network-guard';
@@ -75,6 +76,19 @@ const RESET_SOURCE = ['@startcreole', 'x', '@endcreole'];
 /** What a render answers, but its id: the SVG or the error, with the library files read. */
 type Drawn = Omit<RenderResponseMessage, 'id'>;
 
+/**
+ * Where `svg`, as the engine wrote it, draws what it names a line for, when
+ * it names any. A drawing is one without it: reading it never fails a render.
+ */
+function elementsOf(svg: string): Pick<Drawn, 'elements'> {
+  try {
+    const elements = drawnElements(svg);
+    return elements === undefined ? {} : { elements };
+  } catch {
+    return {};
+  }
+}
+
 function renderOnce(request: RenderRequestMessage): Promise<Drawn> {
   const result = queue.enqueue(async (): Promise<Drawn> => {
     const { engine, sanitize } = await loadEngine(engineDir, stdlibDir);
@@ -101,7 +115,8 @@ function renderOnce(request: RenderRequestMessage): Promise<Drawn> {
           { dark: request.dark, maxSvgSize: request.maxSvgSize ?? DEFAULT_MAX_SVG_SIZE }
         );
       });
-      return { svg: sanitize(svg), libraries: [...libraries.values()] };
+      // Read before the sanitiser takes what the engine says of each element out of the SVG.
+      return { svg: sanitize(svg), ...elementsOf(svg), libraries: [...libraries.values()] };
     } catch (error: unknown) {
       return { error: error instanceof Error ? error.message : String(error), libraries: [...libraries.values()] };
     } finally {

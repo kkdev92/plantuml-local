@@ -12,6 +12,12 @@
 // A drag moves the view, or, once Zoom to Area is pressed, marks the area to
 // zoom to; zoom.js, which runs first, has how far to zoom and to what.
 //
+// With a drawing, the extension may send where it leads to a line of the
+// file: rectangles, and nothing of what is drawn in them. A click on one with
+// Ctrl held (Cmd on macOS), where the pointer is a hand while the key is
+// down, is told to the extension by the number of the rectangle and the
+// drawing it is of, and so is the one the context menu is opened on.
+//
 // A screen reader is told what comes of things, not what is under way: what
 // a drawing comes to once drawing settles, and only when it is not what it
 // was told last, as the file is drawn again each time it stops changing; the
@@ -59,6 +65,11 @@
   const SETTLE = 1000;
   /** How long the zoom stands before a screen reader is told it, so that a held key says it once. */
   const ZOOM_SETTLE = 500;
+  /** How far from a line a click still counts as on it, and how far a click may move, in CSS pixels. */
+  const REACH = 4;
+  /** Whether the key that makes a click lead to a line is down in `event`: Cmd on macOS, where Ctrl+click opens the context menu, and Ctrl elsewhere. */
+  const onMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const leads = (event) => (onMac ? event.metaKey : event.ctrlKey);
 
   const saved = /** @type {Record<string, unknown>} */ (vscode.getState() || {});
   /** What the extension asks to be kept, for a restart. */
@@ -66,6 +77,14 @@
   let listRevision = 0;
   let targetToken = null;
   let imageToken = null;
+  /** Which drawing the image shown is, as the extension numbers them. */
+  let imageGeneration = null;
+  /** Where the image shown leads to a line: the size it gives the drawing, and rectangles in that size; or null. */
+  let areas = null;
+  /** The rectangle a click that leads to a line went down on, and where, until it comes up. */
+  let pressed = null;
+  /** Where the pointer last was over the stage, and whether the key that leads to a line was down; or null. */
+  let pointer = null;
   let generation = 0;
   let selecting = false;
   /** How each diagram was last shown: fitted, or a zoom and the point at the centre, at 100%. */
@@ -104,6 +123,7 @@
   const count = /** @type {HTMLElement} */ (document.getElementById('find-count'));
   const previous = /** @type {HTMLButtonElement} */ (document.getElementById('find-previous'));
   const nextMatch = /** @type {HTMLButtonElement} */ (document.getElementById('find-next'));
+  const findSource = /** @type {HTMLButtonElement} */ (document.getElementById('find-source'));
   const hit = /** @type {HTMLElement} */ (document.getElementById('find-hit'));
   // Never part of the saved state or a message to the extension.
   let searchable = '';
@@ -126,8 +146,29 @@
     }
   }
 
+  // A search has no pointer to disambiguate overlapping elements.
+  function matchArea() {
+    const box = matches[current];
+    if (!box || !areas || !searchable || selecting || marking || imageToken === null ||
+        imageToken !== targetToken || imageGeneration !== generation) {
+      return -1;
+    }
+    return viewerZoom.boxAt(areas.boxes, (box.left + box.width / 2) * areas.width,
+      (box.top + box.height / 2) * areas.height, 0, true);
+  }
+
+  function followMatch() {
+    const area = matchArea();
+    if (area === -1) {
+      return false;
+    }
+    vscode.postMessage({ type: 'source', targetToken: imageToken, generation: imageGeneration, area });
+    return true;
+  }
+
   function revealMatch(position) {
     current = matches.length === 0 ? 0 : (position + matches.length) % matches.length;
+    findSource.hidden = matchArea() === -1;
     previous.disabled = nextMatch.disabled = matches.length === 0;
     const box = matches[current];
     if (box && size !== null) {
@@ -178,6 +219,7 @@
     }
     findButton.setAttribute('aria-expanded', 'false');
     findBar.hidden = true;
+    findSource.hidden = true;
     query.value = '';
     count.textContent = '';
     index = null;
@@ -200,6 +242,7 @@
   }
 
   findButton.addEventListener('click', () => findBar.hidden ? openFind() : closeFind());
+  findSource.addEventListener('click', followMatch);
   document.getElementById('find-close')?.addEventListener('click', closeFind);
   query.addEventListener('input', (event) => {
     if (!event.isComposing) {
@@ -247,6 +290,14 @@
   function markKept(kept) {
     keptMark.hidden = !kept;
     stage.setAttribute('aria-describedby', kept ? 'kept status' : 'status');
+  }
+
+  /** Whether `value` is where a drawing leads to a line, as the extension sends it. */
+  function isAreas(value) {
+    return (
+      !!value && Number.isFinite(value.width) && value.width > 0 && Number.isFinite(value.height) && value.height > 0 &&
+      Array.isArray(value.boxes) && value.boxes.length % 4 === 0 && value.boxes.every(Number.isFinite)
+    );
   }
 
   function isEntry(entry) {
@@ -419,6 +470,8 @@
     findButton.disabled = disabled || !searchable;
     if (findButton.disabled && !findBar.hidden) {
       closeFind();
+    } else if (!findBar.hidden) {
+      findSource.hidden = matchArea() === -1;
     }
     highlight();
     for (const id of ['export-png', 'copy-svg', 'copy-png']) {
@@ -426,7 +479,24 @@
     }
     // The panel's context menu acts on the file's diagram once one is shown
     // (package.json), and is told which file it is.
-    stage.dataset.vscodeContext = JSON.stringify(size === null ? {} : { 'plantumlLocal.viewerUri': keep.uri });
+    stage.dataset.vscodeContext = JSON.stringify(menuContext(-1));
+    point();
+  }
+
+  /**
+   * What the panel's context menu is told: the file, once a diagram is
+   * shown, and with `area`, a rectangle that leads to a line, which place of
+   * which drawing that is.
+   */
+  function menuContext(area) {
+    if (size === null) {
+      return {};
+    }
+    const context = { 'plantumlLocal.viewerUri': keep.uri };
+    if (area !== -1) {
+      context['plantumlLocal.viewerElement'] = `${imageToken}:${imageGeneration}:${area}`;
+    }
+    return context;
   }
 
   function hideMinimap() {
@@ -548,6 +618,9 @@
     unmark();
     stage.classList.toggle('marking', marking);
     buttons.area.setAttribute('aria-pressed', String(marking));
+    if (!findBar.hidden) {
+      findSource.hidden = matchArea() === -1;
+    }
   }
 
   function unmark() {
@@ -560,6 +633,22 @@
   function pointOf(event) {
     const box = stage.getBoundingClientRect();
     return { x: stage.scrollLeft + event.clientX - box.left, y: stage.scrollTop + event.clientY - box.top };
+  }
+
+  /** Which of the rectangles that lead to a line the pointer of `event` is in, or -1. */
+  function areaAt(event) {
+    if (areas === null || size === null || imageToken === null || imageToken !== targetToken || selecting) {
+      return -1;
+    }
+    const point = pointOf(event);
+    // From CSS pixels of the image as zoomed to the units of the rectangles.
+    const unit = areas.width / (size.width * zoom);
+    return viewerZoom.boxAt(areas.boxes, (point.x - at.left) * unit, (point.y - at.top) * unit, REACH * unit);
+  }
+
+  /** Shows a hand where a click would lead to a line: over such a place, with the key down, and no drag under way. */
+  function point() {
+    stage.classList.toggle('leading', pointer !== null && pointer.held && !marking && drag === null && areaAt(pointer) !== -1);
   }
 
   /** The part of the scrolled area in sight. */
@@ -690,10 +779,19 @@
       outline(mark);
       return;
     }
+    // With the key down on a place that leads to a line, a click and not a drag.
+    const area = leads(event) ? areaAt(event) : -1;
+    if (area !== -1) {
+      pressed = { area, x: event.clientX, y: event.clientY };
+      return;
+    }
     drag = { x: event.clientX, y: event.clientY, left: stage.scrollLeft, top: stage.scrollTop };
     stage.classList.add('dragging');
+    point();
   });
   stage.addEventListener('pointermove', (event) => {
+    pointer = { clientX: event.clientX, clientY: event.clientY, held: leads(event) };
+    point();
     if (mark !== null) {
       if ((event.buttons & 1) === 0) {
         // Let go where the page did not hear it, as lostpointercapture says.
@@ -714,17 +812,51 @@
   });
   const stopDrag = () => {
     drag = null;
+    pressed = null;
     stage.classList.remove('dragging');
+    point();
   };
   stage.addEventListener('pointerup', (event) => {
     if (mark !== null) {
       zoomToMark(pointOf(event));
+    }
+    // Up where it went down, on the same place of the same drawing: the
+    // extension is told which, and shows the line.
+    if (pressed !== null && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) <= REACH && areaAt(event) === pressed.area) {
+      vscode.postMessage({ type: 'source', targetToken: imageToken, generation: imageGeneration, area: pressed.area });
     }
     stopDrag();
   });
   stage.addEventListener('pointercancel', () => {
     unmark();
     stopDrag();
+  });
+  stage.addEventListener('pointerleave', () => {
+    pointer = null;
+    point();
+  });
+  // The key goes down or comes up with the pointer where it was.
+  /** @param {KeyboardEvent} event */
+  function keyed(event) {
+    if (pointer !== null && (event.key === 'Control' || event.key === 'Meta')) {
+      pointer.held = leads(event);
+      point();
+    }
+  }
+  document.addEventListener('keydown', keyed);
+  document.addEventListener('keyup', keyed);
+  window.addEventListener('blur', () => {
+    if (pointer !== null) {
+      pointer.held = false;
+      point();
+    }
+  });
+  // The context menu is told what it was opened on, when that leads to a
+  // line: VS Code reads the context once this has run. A menu opened from the
+  // keyboard is opened on nothing.
+  stage.addEventListener('contextmenu', (event) => {
+    const area = event.button === 2 || event.ctrlKey ? areaAt(event) : -1;
+    stage.dataset.vscodeContext = JSON.stringify(menuContext(area));
   });
   // Let go outside the panel, the button can come up with no pointerup for
   // the page, which hears of it only when the pointer comes back, by the
@@ -771,7 +903,13 @@
   // not while the list of diagrams has the focus. Shift takes Home and End
   // sideways, as it does the wheel.
   document.addEventListener('keydown', (event) => {
-    if (size === null || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.target === select) {
+    if (size === null || event.isComposing || event.altKey || event.target === select) {
+      return;
+    }
+    if (event.ctrlKey || event.metaKey) {
+      if (event.target === query && event.key === 'Enter' && !event.shiftKey && leads(event) && followMatch()) {
+        event.preventDefault();
+      }
       return;
     }
     if (event.key === 'Escape' && !findBar.hidden && !marking) {
@@ -986,6 +1124,9 @@
   // page as its copy command: they copy the diagram too, unless text is
   // selected.
   document.addEventListener('copy', (event) => {
+    if (event.target === query || document.activeElement === query) {
+      return;
+    }
     if (selecting || imageToken === null || imageToken !== targetToken || size === null || document.getSelection()?.isCollapsed === false) {
       return;
     }
@@ -1018,6 +1159,9 @@
     discardPendingImage();
     latest = null;
     imageToken = null;
+    imageGeneration = null;
+    areas = null;
+    pressed = null;
     size = null;
     setMarking(false);
     image.hidden = true;
@@ -1111,6 +1255,10 @@
           }
           shown = url;
           imageToken = message.targetToken;
+          imageGeneration = message.generation;
+          // With the image they are of, and no sooner: until it is decoded the last drawing stays.
+          areas = isAreas(message.areas) ? message.areas : null;
+          pressed = null;
           image.src = url;
           image.alt = message.label;
           stage.setAttribute('aria-label', message.label);

@@ -41,7 +41,7 @@ Before reporting a problem or working on this project, read the [project guide](
 ## Features
 
 - **Built-in Preview**: Diagrams appear in the same Markdown preview you already use
-- **`.puml` Files**: PlantUML files open as their own language, with folding, an outline and a preview beside the editor. Find labels with `/`, zoom, use the minimap, export PNG or copy the diagram
+- **`.puml` Files**: Fold sections, browse the outline and preview beside the editor. Find labels with `/` or Ctrl+click an element (Cmd+click on macOS) to open its source. Zoom, use the minimap, export PNG or copy the diagram
 - **Local Includes**: `!include`, `!includesub` and `!theme … from` read shared definitions, sections and themes from the files of your workspace folder, in a trusted workspace
 - **Syntax Highlighting**: ```` ```plantuml ```` blocks and `.puml` files are coloured in the editor, following the syntax the bundled engine accepts
 - **Offline Rendering**: No Java, no PlantUML server, no network connection required — nothing to install besides the extension
@@ -177,7 +177,7 @@ it, and a note above the diagram says so too.
 
 The guides say how each part works, with examples:
 
-- **[Previewing](docs/previewing.md)**: the preview of a `.puml` file, with its zoom, its minimap, its PNG and its copy buttons; the actions above each diagram; and *Go to Diagram in Document…* in a Markdown file.
+- **[Previewing](docs/previewing.md)**: the preview of a `.puml` file, with its zoom, its minimap, its PNG and its copy buttons, and the way from an element of the diagram to its line; the actions above each diagram; and *Go to Diagram in Document…* in a Markdown file.
 
   ![A .puml file beside its diagram preview, with the Outline view listing its diagrams](images/puml-preview.png)
 

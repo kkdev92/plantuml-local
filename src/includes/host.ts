@@ -80,9 +80,10 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
   return async (source, dark, document) => {
     // Without a local include the engine never asks for a file.
     if (document === undefined || !hasLocalInclude(source)) {
-      const { svg, libraries } = await draw(source, dark, undefined, () => [], () => []);
+      const { svg, libraries, elements } = await draw(source, dark, undefined, () => [], () => []);
       return {
         svg,
+        ...(elements === undefined ? {} : { elements }),
         failedIncludes: new Map(),
         dependencies: [],
         log: { requests: [], libraries },
@@ -113,7 +114,7 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
         noteUnsavedAmong(snapshot, session.dependencies, opened);
       }
     }
-    const { svg, libraries } = drawing;
+    const { svg, libraries, elements } = drawing;
     const dependencies = looked();
     host.remember?.(`${document}\n${source}`, dependencies);
     if (fragments.size > 0 && fragmentBreaksPage(source, fragments)) {
@@ -122,6 +123,7 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
     const styled = session.themes.length > 0 || session.whitePageLibrary;
     return {
       svg,
+      ...(elements === undefined ? {} : { elements }),
       failedIncludes: describeIncludeFailures(session.failures, describe),
       dependencies,
       ...(styled ? { includedStyle: { themes: [...session.themes], whitePageLibrary: session.whitePageLibrary } } : {}),

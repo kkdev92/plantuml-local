@@ -185,6 +185,11 @@ select:focus-visible {
 	cursor: grab;
 }
 
+/* Over what leads to a line of the file, with the key that follows it held. */
+#stage.leading {
+	cursor: pointer;
+}
+
 #stage.dragging {
 	cursor: grabbing;
 }

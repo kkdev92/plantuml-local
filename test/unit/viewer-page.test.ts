@@ -31,6 +31,7 @@ const labels = {
   zoomToArea: 'Zoom to Area',
   find: {
     button: 'Find', label: 'Find labels in diagram', next: 'Next label', previous: 'Previous label',
+    source: 'Go to source of match',
     close: 'Close search', none: 'No matches', count: '{0} of {1}', partial: 'Some labels skipped', unavailable: 'No searchable labels',
   },
   zoomLevel: 'Zoom {0}',
@@ -55,13 +56,15 @@ const ORIGIN = 'https://viewer.test';
 interface Page {
   window: Window;
   stage: HTMLElement;
+  /** What the page told the extension, in order. */
+  posted: unknown[];
   byId(id: string): HTMLElement;
   /** The id of the element with the focus. */
   focused(): string | undefined;
   /** Each zoom button's `tabIndex`, in their order. */
   stops(): number[];
   /** Posts a drawing as the extension does, and waits until the page shows it. */
-  show(svg?: string, kept?: boolean): Promise<void>;
+  show(svg?: string, kept?: boolean, areas?: object): Promise<void>;
   /** Presses the key where the focus is; whether the page took it. */
   press(key: string): boolean;
   /** Sends a pointer event to the stage. */
@@ -103,6 +106,7 @@ function layOut(window: Window, { stage: room, diagram }: Laid): void {
       top = Math.min(Math.max(0, value), furthest());
     },
   });
+  // At the top left of the page.
   Object.defineProperty(stage, 'getBoundingClientRect', { value: () => ({ left: 0, top: 0, width: room.width, height: room.height }) });
   Object.defineProperty(image, 'offsetLeft', { get: () => (Math.max(width(), px(canvas.style.width)) - px(image.style.width)) / 2 });
   Object.defineProperty(image, 'offsetTop', { get: () => (Math.max(room.height, px(canvas.style.height)) - px(image.style.height)) / 2 });
@@ -132,7 +136,7 @@ afterEach(async () => {
   }
 });
 
-function openPage(laid?: Laid): Page {
+function openPage(laid?: Laid, prepare?: (window: Window) => void): Page {
   // To run the page's scripts, the only ones loaded into it.
   const window = new Window({
     url: `${ORIGIN}/`,
@@ -140,9 +144,17 @@ function openPage(laid?: Laid): Page {
   });
   opened.push(window);
   Object.defineProperty(window, 'origin', { value: ORIGIN });
+  const posted: unknown[] = [];
   Object.assign(window, {
-    acquireVsCodeApi: () => ({ postMessage: () => undefined, getState: () => undefined, setState: () => undefined }),
+    acquireVsCodeApi: () => ({
+      postMessage: (message: unknown) => {
+        posted.push(message);
+      },
+      getState: () => undefined,
+      setState: () => undefined,
+    }),
   });
+  prepare?.(window);
   const { document } = window;
   const byId = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
   const style = document.createElement('style');
@@ -167,10 +179,11 @@ function openPage(laid?: Laid): Page {
   return {
     window,
     stage,
+    posted,
     byId,
     focused: () => document.activeElement?.id,
     stops: () => tools.map((button) => button.tabIndex),
-    async show(svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"></svg>', kept = false) {
+    async show(svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"></svg>', kept = false, areas) {
       const before = image.src;
       window.dispatchEvent(new window.MessageEvent('message', { origin: ORIGIN, data: { type: 'minimapState', enabled: false } }));
       window.dispatchEvent(new window.MessageEvent('message', { origin: ORIGIN,
@@ -181,7 +194,7 @@ function openPage(laid?: Laid): Page {
           origin: ORIGIN,
           data: {
             type: 'render', targetToken: 1, generation: 1,
-            svg, kept,
+            svg, kept, areas,
             label: 'Checkout',
             backdrop: '#ffffff',
             key: 'checkout',
@@ -211,6 +224,36 @@ describe('the viewer page', () => {
     Object.assign(input, { value: text });
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
   };
+
+  it('only follows a unique area at the match, leaving copy and composition to the search field', async () => {
+    const page = openPage({ stage: { width: 500, height: 300, bar: 15 }, diagram: { width: 600, height: 6000 } });
+    const { window, posted, byId } = page;
+    const box = [20, 2880, 200, 30];
+    const areas = { width: 300, height: 3000, boxes: [0, 0, 10, 20, ...box] };
+    const enter = (isComposing = false): boolean => byId('find-input').dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing, bubbles: true, cancelable: true })
+    );
+    await page.show(drawing, false, areas);
+    page.press('/');
+    search(page, 'Retry');
+    posted.length = 0;
+    expect(byId('find-input').dispatchEvent(new window.Event('copy', { bubbles: true, cancelable: true }))).toBe(true);
+    expect(enter(true)).toBe(true);
+    expect(posted).toEqual([]);
+    expect(byId('find-source').hidden).toBe(false);
+    expect(enter()).toBe(false);
+    const message = { type: 'source', targetToken: 1, generation: 1, area: 1 };
+    expect(posted).toEqual([message]);
+    byId('find-source').click();
+    expect(posted).toEqual([message, message]);
+    for (const boxes of [[], [...box, ...box]]) {
+      await page.show(drawing, false, { ...areas, boxes });
+      expect(byId('find-source').hidden).toBe(true);
+      expect(enter()).toBe(true);
+      byId('find-source').click();
+      expect(posted).toEqual([message, message]);
+    }
+  });
 
   it('finds labels in reading order across adjacent Japanese characters and cycles in both directions', async () => {
     const page = openPage({ stage: { width: 500, height: 300, bar: 15 }, diagram: { width: 600, height: 6000 } });
@@ -625,5 +668,248 @@ describe('the viewer page fitting a diagram to the width of the panel', () => {
     expect(widthOf(page)).toBe(8);
     // Still fitted: it follows the panel once that has room.
     expect(fitted(page)).toBe('true');
+  });
+});
+
+describe('the viewer page and the places of a drawing that lead to a line', () => {
+  /**
+   * A stage of 1040 × 540 at the top left of the page, with a diagram of
+   * 1000 × 500 at 100%: fitted, it is at 100%, 20 pixels in from the left
+   * and from the top.
+   */
+  const laid: Laid = { stage: { width: 1040, height: 540, bar: 0 }, diagram: { width: 1000, height: 500 } };
+  /** A package, a class inside it, and a level line, in the units of a drawing 1000 wide. */
+  const areas = { width: 1000, height: 500, boxes: [100, 50, 200, 100, 150, 75, 20, 20, 600, 300, 100, 0] };
+  const URI = 'file:///checkout.puml';
+
+  async function open(sent: unknown = areas, prepare?: (window: Window) => void): Promise<Page & { post(data: unknown): void; drawn(more?: object): Promise<void> }> {
+    const page = openPage(laid, prepare);
+    const { window } = page;
+    const post = (data: unknown): void => {
+      window.dispatchEvent(new window.MessageEvent('message', { origin: ORIGIN, data }));
+    };
+    const image = page.byId('diagram') as HTMLImageElement;
+    /** Sends a drawing as the extension does, and waits until the page shows it. */
+    const drawn = async (more: object = {}): Promise<void> => {
+      const shown = image.src;
+      post({
+        type: 'render', targetToken: 1, generation: 1, key: 'checkout', label: 'Checkout', backdrop: '#ffffff',
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"></svg>',
+        ...(sent === undefined ? {} : { areas: sent }),
+        ...more,
+      });
+      await vi.waitFor(() => {
+        expect(image.hidden).toBe(false);
+        expect(image.src).not.toBe(shown);
+      });
+    };
+    post({ type: 'minimapState', enabled: false });
+    post({ type: 'diagrams', items: ['Checkout'], selected: 0, keep: { uri: URI }, listRevision: 1, targetToken: 1, generation: 1 });
+    await drawn();
+    page.posted.length = 0;
+    return { ...page, post, drawn };
+  }
+
+  /** Sends the stage a pointer event at (`x`, `y`) of the page. */
+  function pointer(page: Page, type: string, x: number, y: number, more: { ctrlKey?: boolean; metaKey?: boolean; buttons?: number } = {}): void {
+    page.stage.dispatchEvent(new page.window.PointerEvent(type, { pointerId: 1, button: 0, buttons: 1, clientX: x, clientY: y, bubbles: true, ...more }));
+  }
+  /** Click at (`x`, `y`) on the page, with Ctrl held by default. */
+  function click(page: Page, x: number, y: number, more: { ctrlKey?: boolean; metaKey?: boolean } = { ctrlKey: true }): void {
+    pointer(page, 'pointerdown', x, y, more);
+    pointer(page, 'pointerup', x, y, { ...more, buttons: 0 });
+  }
+  const place = (area: number, generation = 1): object => ({ type: 'source', targetToken: 1, generation, area });
+
+  it('tells the extension which place a click with Ctrl held is on, and of which drawing', async () => {
+    const page = await open();
+
+    // (110, 60) of the drawing: in the package alone.
+    click(page, 130, 80);
+    expect(page.posted).toEqual([place(0)]);
+
+    // In the class, which is inside the package: the smaller one.
+    click(page, 180, 105);
+    // On the line, and 4 pixels below it.
+    click(page, 670, 320);
+    click(page, 670, 324);
+    expect(page.posted).toEqual([place(0), place(1), place(2), place(2)]);
+
+    // 5 pixels below the line, and beside the package: nowhere.
+    click(page, 670, 325);
+    click(page, 60, 80);
+    expect(page.posted).toHaveLength(4);
+    expect(page.stage.classList.contains('dragging')).toBe(false);
+  });
+
+  it('leaves a click without the key, and a drag with it, to move the view as ever', async () => {
+    const page = await open();
+
+    pointer(page, 'pointerdown', 130, 80, {});
+    expect(page.stage.classList.contains('dragging')).toBe(true);
+    pointer(page, 'pointerup', 130, 80, { buttons: 0 });
+    expect(page.stage.classList.contains('dragging')).toBe(false);
+
+    // Down on a place with the key, up 10 pixels away: not a click.
+    pointer(page, 'pointerdown', 130, 80, { ctrlKey: true });
+    expect(page.stage.classList.contains('dragging')).toBe(false);
+    pointer(page, 'pointerup', 140, 80, { ctrlKey: true, buttons: 0 });
+    // Down on one place, up on another.
+    pointer(page, 'pointerdown', 172, 97, { ctrlKey: true });
+    pointer(page, 'pointerup', 168, 97, { ctrlKey: true, buttons: 0 });
+    // With the key off any place: a drag.
+    pointer(page, 'pointerdown', 60, 80, { ctrlKey: true });
+    expect(page.stage.classList.contains('dragging')).toBe(true);
+    pointer(page, 'pointerup', 60, 80, { ctrlKey: true, buttons: 0 });
+    // Let go outside the panel, then pressed again elsewhere.
+    pointer(page, 'pointerdown', 130, 80, { ctrlKey: true });
+    pointer(page, 'lostpointercapture', 130, 80, { buttons: 0 });
+    pointer(page, 'pointerup', 130, 80, { ctrlKey: true, buttons: 0 });
+
+    expect(page.posted).toEqual([]);
+  });
+
+  it('lets Zoom to Area take precedence over navigation', async () => {
+    const page = await open();
+    page.press('z');
+
+    click(page, 130, 80);
+
+    expect(page.posted).toEqual([]);
+  });
+
+  it('reads the places in the units of the drawing, whatever size it has on the page', async () => {
+    // A drawing scaled to twice its units, as `scale 2` draws it.
+    const page = await open({ width: 500, height: 250, boxes: [50, 25, 100, 50] });
+
+    click(page, 130, 80);
+    click(page, 319, 169);
+    click(page, 325, 80);
+    expect(page.posted).toEqual([place(0), place(0)]);
+
+    // Zoomed out to 80%, the image is 800 wide, 120 pixels in: the box runs from 200 to 360.
+    page.posted.length = 0;
+    page.press('-');
+    expect(page.byId('zoom').textContent).toBe('80%');
+    click(page, 205, 120);
+    click(page, 195, 120);
+    expect(page.posted).toEqual([place(0)]);
+  });
+
+  it('shows a hand over a place while the key is held, and only then', async () => {
+    const page = await open();
+    const { stage, window } = page;
+    const hand = (): boolean => stage.classList.contains('leading');
+    const key = (type: string, ctrlKey: boolean): void => {
+      window.document.dispatchEvent(new window.KeyboardEvent(type, { key: 'Control', ctrlKey, bubbles: true }));
+    };
+
+    pointer(page, 'pointermove', 130, 80, { buttons: 0 });
+    expect(hand()).toBe(false);
+    pointer(page, 'pointermove', 130, 80, { buttons: 0, ctrlKey: true });
+    expect(hand()).toBe(true);
+    pointer(page, 'pointermove', 60, 80, { buttons: 0, ctrlKey: true });
+    expect(hand()).toBe(false);
+
+    // The key pressed and let go with the pointer at rest on a place.
+    pointer(page, 'pointermove', 130, 80, { buttons: 0 });
+    key('keydown', true);
+    expect(hand()).toBe(true);
+    key('keyup', false);
+    expect(hand()).toBe(false);
+
+    key('keydown', true);
+    window.dispatchEvent(new window.Event('blur'));
+    expect(hand()).toBe(false);
+
+    pointer(page, 'pointermove', 130, 80, { buttons: 0, ctrlKey: true });
+    stage.dispatchEvent(new window.PointerEvent('pointerleave', { pointerId: 1 }));
+    expect(hand()).toBe(false);
+    // The key alone, with the pointer off the stage.
+    key('keydown', true);
+    expect(hand()).toBe(false);
+
+    // Not while an area is being marked.
+    pointer(page, 'pointermove', 130, 80, { buttons: 0, ctrlKey: true });
+    expect(hand()).toBe(true);
+    page.press('z');
+    pointer(page, 'pointermove', 131, 80, { buttons: 0, ctrlKey: true });
+    expect(hand()).toBe(false);
+  });
+
+  it('follows Cmd on macOS, where Ctrl with a click opens the context menu', async () => {
+    const page = await open(areas, (window) => {
+      Object.defineProperty(window.navigator, 'platform', { value: 'MacIntel' });
+    });
+
+    click(page, 130, 80, { ctrlKey: true });
+    expect(page.posted).toEqual([]);
+    click(page, 130, 80, { metaKey: true });
+    expect(page.posted).toEqual([place(0)]);
+  });
+
+  it('tells the context menu the place it was opened on, with the file', async () => {
+    const page = await open();
+    const { stage, window } = page;
+    const menu = (x: number, y: number, more: object = { button: 2 }): Record<string, unknown> => {
+      stage.dispatchEvent(new window.MouseEvent('contextmenu', { clientX: x, clientY: y, bubbles: true, cancelable: true, ...more }));
+      return JSON.parse(stage.dataset.vscodeContext ?? '{}') as Record<string, unknown>;
+    };
+
+    expect(menu(180, 105)).toEqual({ 'plantumlLocal.viewerUri': URI, 'plantumlLocal.viewerElement': '1:1:1' });
+    expect(menu(130, 80)).toEqual({ 'plantumlLocal.viewerUri': URI, 'plantumlLocal.viewerElement': '1:1:0' });
+    // Beside every place: the file alone, as before.
+    expect(menu(60, 80)).toEqual({ 'plantumlLocal.viewerUri': URI });
+    // Opened from the keyboard, it is opened on nothing, wherever it is put.
+    expect(menu(130, 80, { button: 0 })).toEqual({ 'plantumlLocal.viewerUri': URI });
+    // Ctrl with a click, as macOS opens it.
+    expect(menu(130, 80, { button: 0, ctrlKey: true })).toEqual({ 'plantumlLocal.viewerUri': URI, 'plantumlLocal.viewerElement': '1:1:0' });
+
+    // What the menu is told of one opening does not stay for the next thing the page shows.
+    page.press('+');
+    expect(JSON.parse(stage.dataset.vscodeContext ?? '{}')).toEqual({ 'plantumlLocal.viewerUri': URI });
+  });
+
+  it('takes the places with the drawing they are of, and lets go of them with it', async () => {
+    const page = await open();
+    const { post } = page;
+
+    // The next drawing: the places are its own, named by its number.
+    post({ type: 'diagrams', items: ['Checkout'], selected: 0, keep: { uri: URI }, listRevision: 1, targetToken: 1, generation: 2 });
+    await page.drawn({ generation: 2, areas: { width: 1000, height: 500, boxes: [600, 300, 100, 100] } });
+    click(page, 130, 80);
+    click(page, 670, 370);
+    expect(page.posted).toEqual([place(0, 2)]);
+
+    // A drawing that leads nowhere.
+    page.posted.length = 0;
+    await page.drawn({ generation: 2, areas: undefined });
+    click(page, 670, 370);
+    expect(page.posted).toEqual([]);
+
+    // Places that are not what the extension sends are none.
+    for (const odd of [{ width: 1000, height: 500, boxes: [600, 300, 100] }, { width: 0, height: 500, boxes: [600, 300, 100, 100] },
+      { width: 1000, height: 500, boxes: [600, 300, 100, 'x'] }, { width: 1000, height: 500, boxes: 'none' }, 'places', null]) {
+      await page.drawn({ generation: 2, areas: odd });
+      click(page, 670, 370);
+    }
+    expect(page.posted).toEqual([]);
+
+    // The drawing taken off the page.
+    await page.drawn({ generation: 2, areas: { width: 1000, height: 500, boxes: [600, 300, 100, 100] } });
+    post({ type: 'status', targetToken: 1, generation: 2, clear: true, text: 'Choose again', spoken: null });
+    click(page, 670, 370);
+    expect(page.posted).toEqual([]);
+    expect(page.stage.dataset.vscodeContext).toBe('{}');
+  });
+
+  it('follows no place while another diagram is being chosen', async () => {
+    const page = await open();
+
+    page.byId('diagrams').dispatchEvent(new page.window.Event('change'));
+    page.posted.length = 0;
+    click(page, 130, 80);
+
+    expect(page.posted).toEqual([]);
   });
 });

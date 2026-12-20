@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { DiagramRender } from '../../src/core/types';
-import { DiagramViewer, parseRequest, viewerBody, type ViewerDeps } from '../../src/viewer/viewer';
+import type { DiagramCalls, DiagramRender, DrawnElements } from '../../src/core/types';
+import { DiagramViewer, parsePlace, parseRequest, viewerBody, type ViewerDeps } from '../../src/viewer/viewer';
 
 /** A panel that keeps what it is sent. */
 function makePanel(): { post: ReturnType<typeof vi.fn<(message: unknown) => Promise<boolean>>>; sent: unknown[] } {
@@ -35,6 +35,8 @@ function makeDeps(
     keepsDiagram: () => true,
     exportPng: vi.fn(() => Promise.resolve()),
     copySvgText: vi.fn(() => Promise.resolve()),
+    showLine: vi.fn(() => Promise.resolve()),
+    calls: vi.fn(() => Promise.resolve(null)),
     copyPng: vi.fn((_uri: string, diagram: { source: string }) =>
       Promise.resolve({ svg: `<svg>${diagram.source}</svg>`, width: 20, height: 10, background: '#FFFFFF' })
     ),
@@ -89,6 +91,34 @@ describe('parseRequest', () => {
     }
     for (const value of [null, [], 'ready', {}, { type: 'select', index: -1, listRevision: 1 }]) {
       expect(parseRequest(value)).toBeNull();
+    }
+  });
+
+  it('takes a place of a drawing by three whole numbers, the place from 0', () => {
+    expect(parseRequest({ type: 'source', targetToken: 3, generation: 7, area: 0 })).toEqual({ type: 'source', targetToken: 3, generation: 7, area: 0 });
+    // Nothing else of what the page says is kept.
+    expect(parseRequest({ type: 'source', targetToken: 3, generation: 7, area: 12, line: 4, uri: 'file:///other.puml' })).toEqual({
+      type: 'source',
+      targetToken: 3,
+      generation: 7,
+      area: 12,
+    });
+    for (const value of [undefined, -1, '1', 0.5, Number.MAX_SAFE_INTEGER + 1, null]) {
+      expect(parseRequest({ type: 'source', targetToken: 3, generation: 7, area: value })).toBeNull();
+    }
+    for (const value of [undefined, 0, -1, '1', 0.5]) {
+      expect(parseRequest({ type: 'source', targetToken: value, generation: 7, area: 0 })).toBeNull();
+      expect(parseRequest({ type: 'source', targetToken: 3, generation: value, area: 0 })).toBeNull();
+    }
+  });
+});
+
+describe('parsePlace', () => {
+  it('reads the place the page put in the context of its menu, and nothing else', () => {
+    expect(parsePlace('3:7:0')).toEqual({ targetToken: 3, generation: 7, area: 0 });
+    expect(parsePlace('12:345:6789')).toEqual({ targetToken: 12, generation: 345, area: 6789 });
+    for (const value of [undefined, null, 3, true, '', '3:7', '3:7:0:1', '0:7:0', '3:0:0', '-3:7:0', '3:7:-1', '3:7:x', ' 3:7:0', '3:7:0 ', '3.5:7:0', { area: 0 }, ['3:7:0'], '1e3:7:0', `${'9'.repeat(16)}:7:0`]) {
+      expect(parsePlace(value)).toBeNull();
     }
   });
 });
@@ -611,6 +641,7 @@ describe('viewerBody', () => {
 
   const find = {
     button: 'Find', label: 'Find labels in diagram', next: 'Next label', previous: 'Previous label',
+    source: 'Go to source of match',
     close: 'Close search', none: 'No matches', count: '{0} of {1}', partial: 'Some labels skipped', unavailable: 'No searchable labels',
   };
 
@@ -1041,5 +1072,222 @@ describe('DiagramViewer while the source of its diagram has an error', () => {
     await failing;
 
     expect(renders().map(({ svg, kept }) => [svg, kept])).toEqual([['<svg>first</svg>', false], ['<svg>third</svg>', false]]);
+  });
+});
+
+describe('DiagramViewer and the lines its drawing leads to', () => {
+  const fixture = (name: string): string => readFileSync(join(__dirname, `fixtures/engine-output/${name}.svg`), 'utf8');
+  // Named, so that the viewer follows it through a text handed over whole.
+  const ORDERS = ['@startuml(id=orders)', 'class Order', 'class Line', 'Order --> Line', '@enduml'].join('\n');
+  /** What the engine names a line for in ORDERS: the two classes, the link between them, and a class of a file it included. */
+  const elements: DrawnElements = {
+    width: 200,
+    height: 100,
+    elements: [
+      { line: 1, kind: 'entity', name: 'Order', uid: 'e1', ends: null, texts: ['C', 'Order'], boxes: [10, 10, 40, 20] },
+      { line: 2, kind: 'entity', name: 'Line', uid: 'e2', ends: null, texts: ['C', 'Line'], boxes: [10, 60, 40, 20] },
+      { line: 3, kind: 'link', name: null, uid: 'l1', ends: ['e1', 'e2'], texts: [], boxes: [30, 30, 0, 12, 30, 42, 0, 18] },
+      { line: 2, kind: 'entity', name: 'Far', uid: 'e3', ends: null, texts: ['C', 'Far'], boxes: [100, 10, 40, 20] },
+    ],
+  };
+  const drawing = (svg = '<svg>orders</svg>'): DiagramRender => ({ svg, failedIncludes: new Map(), dependencies: [], elements });
+
+  interface Sent {
+    targetToken: number;
+    generation: number;
+    kept: boolean;
+    areas?: { width: number; height: number; boxes: number[] };
+  }
+
+  function make(overrides?: Parameters<typeof makeDeps>[0]) {
+    const panel = makePanel();
+    const showLine = vi.fn((_line: number | null) => Promise.resolve());
+    const drawn: { render: DiagramRender | string } = { render: drawing() };
+    const deps = makeDeps({ render: () => Promise.resolve(drawn.render), showLine, ...overrides });
+    const viewer = new DiagramViewer(panel, deps, 'orders', 'file:///orders.puml');
+    const sent = (): Sent => of(panel.sent, 'render').at(-1) as Sent;
+    /** Has the page name the place `area` of the drawing it was sent last, with the file reading `text`. */
+    const choose = async (area: number, text: string, from: Partial<Sent> = {}): Promise<number | null | undefined> => {
+      showLine.mockClear();
+      const { targetToken, generation } = { ...sent(), ...from };
+      await viewer.receive({ type: 'source', targetToken, generation, area }, text);
+      expect(showLine).toHaveBeenCalledTimes(1);
+      return showLine.mock.lastCall?.[0];
+    };
+    return { panel, deps, viewer, showLine, drawn, sent, choose };
+  }
+
+  it('tells the page where the drawing leads to a line, as rectangles and nothing else', async () => {
+    const { viewer, sent } = make();
+    await viewer.show(ORDERS, 0);
+
+    // The class of the included file is on no line of this text, and has no place.
+    expect(sent().areas).toEqual({ width: 200, height: 100, boxes: [10, 10, 40, 20, 10, 60, 40, 20, 30, 30, 0, 12, 30, 42, 0, 18] });
+  });
+
+  it('sends no places with a drawing that names no line', async () => {
+    const { viewer, drawn, sent, choose } = make();
+    drawn.render = '<svg>plain</svg>';
+    await viewer.show(ORDERS, 0);
+
+    expect(sent()).not.toHaveProperty('areas');
+    expect(await choose(0, ORDERS)).toBeNull();
+  });
+
+  it('shows the line of the file that the place the page names is written on', async () => {
+    const { viewer, choose } = make();
+    const above = "' orders\n\n";
+    await viewer.show(above + ORDERS, 3);
+
+    expect(await choose(0, above + ORDERS)).toBe(3);
+    expect(await choose(1, above + ORDERS)).toBe(4);
+    // Either piece of the link.
+    expect(await choose(2, above + ORDERS)).toBe(5);
+    expect(await choose(3, above + ORDERS)).toBe(5);
+  });
+
+  it('finds the line again in a text that has changed since the diagram was drawn', async () => {
+    const { viewer, sent, choose } = make();
+    await viewer.show(ORDERS, 0);
+    const renders = sent();
+
+    // Lines typed above the diagram and inside it, above the line.
+    const typed = "' above\n" + ORDERS.replace('class Line', 'class New\nclass Line');
+    expect(await choose(1, typed)).toBe(4);
+    expect(await choose(0, typed)).toBe(2);
+    // Not drawn again for it: the place is of the drawing sent.
+    expect(sent()).toBe(renders);
+
+    // The line rewritten: nowhere else reads as it did.
+    expect(await choose(1, ORDERS.replace('class Line', 'class Item'))).toBeNull();
+    // It moved, and two lines read as it did: which one is not told.
+    expect(await choose(1, ORDERS.replace('class Line', 'class New\nclass Line\nclass Line'))).toBeNull();
+    // Where it was still reads the same, whatever else does.
+    expect(await choose(1, ORDERS.replace('@enduml', 'class Line\n@enduml'))).toBe(2);
+    // The diagram is no longer one the engine is given.
+    expect(await choose(1, ORDERS.replace('class Line', 'newpage\nclass Line'))).toBeNull();
+  });
+
+  it('shows no line for a place of another drawing, or of none', async () => {
+    const { viewer, sent, choose } = make();
+    await viewer.show(ORDERS, 0);
+    const first = sent();
+
+    expect(await choose(4, ORDERS)).toBeNull();
+    expect(await choose(0, ORDERS, { generation: first.generation + 1 })).toBeNull();
+    expect(await choose(0, ORDERS, { targetToken: first.targetToken + 1 })).toBeNull();
+
+    // Drawn again: the place named with the drawing before is no longer told.
+    await viewer.update(ORDERS);
+    expect(sent().generation).toBeGreaterThan(first.generation);
+    expect(await choose(0, ORDERS, first)).toBeNull();
+    expect(await choose(0, ORDERS)).toBe(1);
+  });
+
+  it('shows no line once another diagram is chosen, or the one shown is gone', async () => {
+    const two = `${ORDERS}\n\n@startuml(id=other)\nclass Other\n@enduml`;
+    const { viewer, sent, choose } = make();
+    await viewer.show(two, 0);
+    const first = sent();
+    expect(await choose(0, two)).toBe(1);
+
+    viewer.select(two, 7);
+    expect(await choose(0, two, first)).toBeNull();
+
+    const gone = make();
+    await gone.viewer.show(ORDERS, 0);
+    expect(await gone.choose(0, '')).toBeNull();
+  });
+
+  it('has a diagram kept from before an error lead nowhere, and the next one drawn lead again', async () => {
+    const { viewer, drawn, sent, choose } = make();
+    await viewer.show(ORDERS, 0);
+    expect(sent().areas).toBeDefined();
+
+    const broken = ORDERS.replace('class Line', 'class Line\nthis is not valid ;;; [[[');
+    drawn.render = fixture('syntax-error');
+    await viewer.update(broken);
+
+    expect(sent()).toMatchObject({ kept: true });
+    expect(sent()).not.toHaveProperty('areas');
+    expect(await choose(0, broken)).toBeNull();
+
+    drawn.render = drawing('<svg>again</svg>');
+    await viewer.update(ORDERS);
+
+    expect(sent()).toMatchObject({ kept: false, areas: { width: 200 } });
+    expect(await choose(0, ORDERS)).toBe(1);
+  });
+
+  it('shows no line once the drawing is taken off the page', async () => {
+    const { viewer, drawn, sent, choose } = make();
+    await viewer.show(ORDERS, 0);
+    const first = sent();
+
+    // A diagram of several pages is not drawn, and the page is cleared.
+    drawn.render = drawing();
+    const pages = ORDERS.replace('class Line', 'newpage\nclass Line');
+    await viewer.update(pages);
+
+    expect(await choose(0, pages, first)).toBeNull();
+  });
+
+  describe('with the calls of the diagram', () => {
+    const PEOPLE = ['@startuml(id=people)', '!include <C4/C4_Context>', 'Person(customer, "Customer")', '@enduml'].join('\n');
+    /** What the engine names for PEOPLE: a line of the library. */
+    const people = (): DiagramRender => ({
+      svg: '<svg>people</svg>',
+      failedIncludes: new Map(),
+      dependencies: [],
+      elements: {
+        width: 100,
+        height: 60,
+        elements: [{ line: 377, kind: 'entity', name: 'customer', uid: 'e1', ends: null, texts: ['Customer'], boxes: [5, 5, 30, 20] }],
+      },
+    });
+    const declared: DiagramCalls = { declared: [{ name: 'customer', line: 2 }], linked: [], procedures: [] };
+
+    it('reads them while it draws, with the text drawn, and leads what they declare to the call', async () => {
+      const calls = vi.fn((_source: string, _document: string, _stale: () => boolean) => Promise.resolve(declared));
+      const { viewer, drawn, deps, sent, choose } = make({ calls });
+      drawn.render = people();
+      const above = "' people\n";
+      await viewer.show(above + PEOPLE, 1);
+
+      expect(calls).toHaveBeenCalledTimes(1);
+      expect(calls.mock.lastCall?.slice(0, 2)).toEqual([PEOPLE, 'file:///orders.puml']);
+      expect(deps.render.mock.lastCall?.[0]).toBe(PEOPLE);
+      expect(sent().areas).toEqual({ width: 100, height: 60, boxes: [5, 5, 30, 20] });
+      expect(await choose(0, above + PEOPLE)).toBe(3);
+    });
+
+    it('draws as before, and leads only where its lines tell, when they cannot be read', async () => {
+      const { viewer, drawn, sent, choose, panel } = make({ calls: () => Promise.reject(new Error('unread')) });
+      drawn.render = people();
+      await viewer.show(PEOPLE, 0);
+
+      expect(sent()).toMatchObject({ svg: '<svg>people</svg>', kept: false });
+      expect(sent()).not.toHaveProperty('areas');
+      expect(await choose(0, PEOPLE)).toBeNull();
+      expect(of(panel.sent, 'status').at(-1)).toMatchObject({ error: false });
+    });
+
+    it('stops reading them once the diagram is drawn again, and leads by the reading of the text drawn last', async () => {
+      const stale: (() => boolean)[] = [];
+      const calls = vi.fn((_source: string, _document: string, said: () => boolean) => {
+        stale.push(said);
+        return Promise.resolve(declared);
+      });
+      const { viewer, drawn, choose } = make({ calls });
+      drawn.render = people();
+      await viewer.show(PEOPLE, 0);
+      expect(stale.map((said) => said())).toEqual([false]);
+
+      const moved = PEOPLE.replace('Person', "' moved\nPerson");
+      await viewer.update(moved);
+      expect(stale.map((said) => said())).toEqual([true, false]);
+      // The reading of this text says line 2 too: the place leads where it says.
+      expect(await choose(0, moved)).toBe(2);
+    });
   });
 });

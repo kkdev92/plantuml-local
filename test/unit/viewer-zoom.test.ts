@@ -48,6 +48,7 @@ const viewerZoom = runInNewContext(
   toWidth(fit: { client: { width: number }; box: { width: number }; size: Size; margin: number }): number | null;
   minimap(size: Size, zoom: number, at: { left: number; top: number }, visible: Box):
     { boxWidth: number; boxHeight: number; iw: number; ih: number; x: number; y: number; width: number; height: number } | null;
+  boxAt(boxes: readonly number[], x: number, y: number, reach: number): number;
 };
 
 /**
@@ -370,5 +371,69 @@ describe('minimap geometry', () => {
     for (const changed of [{ width: 239 }, { height: 179 }, { left: 1200 }, { top: NaN }]) {
       expect(viewerZoom.minimap({ width: 1000, height: 500 }, 1, at, { ...sight, ...changed })).toBeNull();
     }
+  });
+});
+
+describe('viewerZoom.boxAt', () => {
+  // A package, a class inside it, a level line and an upright one, and a point.
+  const boxes = [10, 10, 200, 100, 30, 40, 60, 30, 300, 50, 100, 0, 500, 10, 0, 80, 700, 700, 0, 0];
+
+  it('finds the box a point is in, counted from 0, and none outside them all', () => {
+    expect(viewerZoom.boxAt(boxes, 150, 60, 4)).toBe(0);
+    expect(viewerZoom.boxAt(boxes, 10, 10, 4)).toBe(0);
+    expect(viewerZoom.boxAt(boxes, 210, 110, 4)).toBe(0);
+    expect(viewerZoom.boxAt(boxes, 211, 60, 4)).toBe(-1);
+    expect(viewerZoom.boxAt(boxes, 9, 60, 4)).toBe(-1);
+    expect(viewerZoom.boxAt(boxes, 150, 111, 4)).toBe(-1);
+    expect(viewerZoom.boxAt([], 150, 60, 4)).toBe(-1);
+  });
+
+  it('takes the smallest of the boxes a point is in, as what is drawn inside another is', () => {
+    expect(viewerZoom.boxAt(boxes, 50, 50, 4)).toBe(1);
+    expect(viewerZoom.boxAt(boxes, 90, 70, 4)).toBe(1);
+    expect(viewerZoom.boxAt(boxes, 91, 70, 4)).toBe(0);
+    // Whichever comes first.
+    expect(viewerZoom.boxAt([30, 40, 60, 30, 10, 10, 200, 100], 50, 50, 4)).toBe(0);
+    expect(viewerZoom.boxAt([10, 10, 200, 100, 10, 10, 200, 100], 50, 50, 4)).toBe(0);
+  });
+
+  it('gives a box with no width or height the reach either side, and a box that has them no more than they are', () => {
+    // The level line, 0 high.
+    expect(viewerZoom.boxAt(boxes, 350, 50, 4)).toBe(2);
+    expect(viewerZoom.boxAt(boxes, 350, 54, 4)).toBe(2);
+    expect(viewerZoom.boxAt(boxes, 350, 46, 4)).toBe(2);
+    expect(viewerZoom.boxAt(boxes, 350, 54.5, 4)).toBe(-1);
+    // Along it, where it has its width, no further than it goes.
+    expect(viewerZoom.boxAt(boxes, 400, 50, 4)).toBe(2);
+    expect(viewerZoom.boxAt(boxes, 401, 50, 4)).toBe(-1);
+    // The upright one, 0 wide.
+    expect(viewerZoom.boxAt(boxes, 503, 50, 4)).toBe(3);
+    expect(viewerZoom.boxAt(boxes, 505, 50, 4)).toBe(-1);
+    // The point.
+    expect(viewerZoom.boxAt(boxes, 703, 697, 4)).toBe(4);
+    expect(viewerZoom.boxAt(boxes, 705, 700, 4)).toBe(-1);
+    // Six wide: one more each side makes the eight.
+    expect(viewerZoom.boxAt([100, 100, 6, 50], 99, 120, 4)).toBe(0);
+    expect(viewerZoom.boxAt([100, 100, 6, 50], 98.9, 120, 4)).toBe(-1);
+    // Without a reach, a line is hit only on it.
+    expect(viewerZoom.boxAt(boxes, 350, 50, 0)).toBe(2);
+    expect(viewerZoom.boxAt(boxes, 350, 51, 0)).toBe(-1);
+  });
+
+  it('takes a line across a box for the smaller, by the room its reach gives it', () => {
+    // A line of 100 with a reach of 4 is 800; the class is 1800.
+    expect(viewerZoom.boxAt([30, 40, 60, 30, 0, 55, 100, 0], 50, 55, 4)).toBe(1);
+    expect(viewerZoom.boxAt([30, 40, 60, 30, 0, 55, 100, 0], 50, 45, 4)).toBe(0);
+  });
+
+  it('finds nothing for a point or a reach that is no number', () => {
+    for (const value of [NaN, Infinity, -Infinity]) {
+      expect(viewerZoom.boxAt(boxes, value, 60, 4)).toBe(-1);
+      expect(viewerZoom.boxAt(boxes, 150, value, 4)).toBe(-1);
+    }
+    expect(viewerZoom.boxAt(boxes, 150, 60, NaN)).toBe(-1);
+    expect(viewerZoom.boxAt(boxes, 150, 60, -1)).toBe(-1);
+    // A list cut short has no box where it ends.
+    expect(viewerZoom.boxAt([10, 10, 200], 150, 60, 4)).toBe(-1);
   });
 });

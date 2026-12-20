@@ -2,16 +2,18 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import type { LinkCall, ProcedureCall } from '../../src/core/types';
 import { libraryLines } from '../../src/includes/included-lines';
-import { calledElements, startsCalls, type CalledElement } from '../../src/language/called-elements';
+import { calledElements, calledLinks, procedureCalls, startsCalls, type CalledElement } from '../../src/language/called-elements';
 import { declarationsOf, type Declaration } from '../../src/language/declarations';
+import { diagramCalls } from '../../src/language/diagram-calls';
 import { readDiagram } from '../../src/language/macro-help';
 import { diagramReading, type DiagramLines, type Macros, type MacroSources } from '../../src/language/macros';
 
 /** A diagram whose start line is line 0 of its document, so that line `n` of the document is `lines[n - 1]`. */
 const diagramOf = (lines: readonly string[]): DiagramLines => ({ lines, numbers: lines.map((_, index) => index + 1) });
 
-/** What two bundled libraries declare here: a few procedures written as those of C4, and a macro as those of the Azure icons. */
+/** What two bundled libraries declare here: a few procedures written as those of C4, some of two definitions, and a macro as those of the Azure icons. */
 const LIBRARIES: Record<string, Record<string, string[]>> = {
   c4: {
     c4_context: [
@@ -25,6 +27,24 @@ const LIBRARIES: Record<string, Record<string, string[]>> = {
       'rectangle "$label" as $alias',
       '!endprocedure',
       '!procedure Rel($from, $to, $label)',
+      '$from --> $to : $label',
+      '!endprocedure',
+      '!unquoted procedure Rel_Back($from, $to, $label, $techn="")',
+      '$from <-- $to : $label',
+      '!endprocedure',
+      '!unquoted procedure Rel_Back($from, $to, $label, $techn="", $index="")',
+      '$from <-- $to : $index $label',
+      '!endprocedure',
+      '!unquoted procedure RelIndex($e_index, $from, $to, $label)',
+      '$from --> $to : $e_index $label',
+      '!endprocedure',
+      '!procedure Lay_R($from, $to)',
+      '$from -[hidden]right- $to',
+      '!endprocedure',
+      '!procedure Turned($to, $from, $label, $techn="")',
+      '$from --> $to : $label',
+      '!endprocedure',
+      '!procedure Turned($from, $to, $label, $techn="", $index="")',
       '$from --> $to : $label',
       '!endprocedure',
       '!procedure Floating($alias, $details="")',
@@ -232,6 +252,228 @@ describe('calledElements', () => {
   });
 });
 
+const showLink = ({ line, from, to, label }: LinkCall): string =>
+  `${String(line)} ${from}>${to}${label === null ? '' : ` [${label}]`}`;
+
+/** The links the calls of `lines` draw, each as `line from>to [label]`, without the label when it is not told. */
+async function links(lines: readonly string[], files: Record<string, string[]> = {}): Promise<string[] | null> {
+  const diagram = diagramOf(lines);
+  const whole = await diagramReading(diagram, sourcesOf(files));
+  const found = await calledLinks(readDiagram(diagram), (line) => whole.at(line));
+  return found === null ? null : found.map(showLink);
+}
+
+describe('calledLinks', () => {
+  it('reads the two ends and the label a call of a bundled library gives a link, by place or by name', async () => {
+    expect(
+      await links([
+        CONTEXT,
+        'Person(customer, "Customer")',
+        'Rel(customer, shop, "orders")',
+        '  Rel_Back($to = bank, $label = "pays back", $from = shop)',
+        'RelIndex(7, shop, bank, Pays the bill)',
+        'Rel(顧客, shop.web, "注文する")',
+        'Rel_Back(customer, shop, "", "HTTPS")',
+        'customer --> shop : written',
+      ])
+    ).toEqual(['3 customer>shop [orders]', '4 shop>bank [pays back]', '5 shop>bank [Pays the bill]', '6 顧客>shop.web [注文する]', '7 customer>shop []']);
+  });
+
+  it('tells no label that is put together when the text runs', async () => {
+    expect(
+      await links([
+        CONTEXT,
+        '!$text = "pays"',
+        '!define LABEL pays',
+        'Rel(a, b, $text)',
+        'Rel_Back(a, b, "as $text")',
+        'Rel(a, b, "A" + "B")',
+        'Rel(a, b, %upper("x"))',
+        'Rel_Back(a, b, %date())',
+        'Rel(a, b, LABEL)',
+        'Rel_Back(a, b, 100 % sure)',
+      ])
+    ).toEqual(['4 a>b', '5 a>b', '6 a>b', '7 a>b', '8 a>b', '9 a>b', '10 a>b [100 % sure]']);
+  });
+
+  it('reads none where an end is not a plain name, or the text gives that name a value', async () => {
+    expect(
+      await links([
+        CONTEXT,
+        '!$end = "b"',
+        '!define DB db1',
+        'Rel("a", b, "x")',
+        'Rel(a, $end, "x")',
+        'Rel(a, DB, "x")',
+        'Rel(a + b, c, "x")',
+        'Rel(a)',
+      ])
+    ).toEqual([]);
+  });
+
+  it('reads none of what takes no label or does not name the two ends, nor where two definitions make another link of the call', async () => {
+    expect(await links([CONTEXT, 'Lay_R(a, b)', 'Person(a, "A")', '$lineOf(kind, a)', 'Turned(a, b, "x")'])).toEqual([]);
+    // One of the two takes four arguments, and the other does not.
+    expect(await links([CONTEXT, 'Turned(a, b, "x", "HTTPS")', 'Rel_Back(a, b, "x")'])).toEqual(['2 b>a [x]', '3 a>b [x]']);
+  });
+
+  it('reads none of a call the diagram or a file may define, in a body, before its include, or after text that was not read', async () => {
+    // A later definition stands for an earlier one, whichever writes it.
+    const own = ['!procedure Rel($from, $to, $label)', '$from ..> $to', '!endprocedure'];
+    expect(await links([CONTEXT, ...own, 'Rel(a, b, "x")'])).toEqual([]);
+    expect(await links([...own, CONTEXT, 'Rel(a, b, "x")'])).toEqual(['5 a>b [x]']);
+    expect(
+      await links([CONTEXT, '!include local.iuml', 'Rel(a, b, "x")'], { 'local.iuml': ['!procedure Rel($from, $to, $label)', '!endprocedure'] })
+    ).toEqual([]);
+    expect(await links([CONTEXT, '!procedure $both($a, $b)', 'Rel($a, $b, "x")', 'Rel(a, b, "x")', '!endprocedure', '$both(a, b)'])).toEqual([]);
+    expect(await links(['Rel(a, b, "x")', CONTEXT, 'Rel(a, b, "y")'])).toEqual(['3 a>b [y]']);
+    expect(await links([CONTEXT, '!$path = "more.iuml"', '!include $path', 'Rel(a, b, "x")'])).toEqual([]);
+  });
+
+  it('answers nothing once a reading was cancelled', async () => {
+    const diagram = diagramOf([CONTEXT, 'Rel(a, b, "x")']);
+    const whole = await diagramReading(diagram, sourcesOf());
+    const cancelled = async (line: number): Promise<Macros> => ({ ...(await whole.at(line)), status: 'cancelled' });
+    expect(await calledLinks(readDiagram(diagram), cancelled)).toBeNull();
+  });
+});
+
+const showCall = ({ line, from, last, values }: ProcedureCall): string =>
+  `${String(line)} [${String(from)}-${String(last)}] ${[...values].map(([name, value]) => `${name}=${value}`).join(' ')}`.trimEnd();
+
+/** The calls of the procedures `lines` defines, each as `line [first-last of the body] parameter=text…`. */
+async function procedures(lines: readonly string[], files: Record<string, string[]> = {}): Promise<string[] | null> {
+  const diagram = diagramOf(lines);
+  const whole = await diagramReading(diagram, sourcesOf(files));
+  const found = await procedureCalls(readDiagram(diagram), (line) => whole.at(line));
+  return found === null ? null : found.map(showCall);
+}
+
+describe('procedureCalls', () => {
+  it('reads each call of a procedure the diagram defines, with the lines of its body and the text of each parameter', async () => {
+    expect(
+      await procedures([
+        '!procedure $svc($alias, $label="Service")',
+        'participant "$label" as $alias',
+        '!endprocedure',
+        '$svc(web, "Web")',
+        '  $svc($label = "Orders API", $alias = api)',
+        '$svc(db)',
+        '$svc("注文", "受注")',
+        'web -> api : asks',
+      ])
+    ).toEqual([
+      '4 [2-2] $alias=web $label=Web',
+      '5 [2-2] $alias=api $label=Orders API',
+      '6 [2-2] $alias=db $label=Service',
+      '7 [2-2] $alias=注文 $label=受注',
+    ]);
+  });
+
+  it('gives no text to a parameter the call puts one together for, or gives a name the text gives a value', async () => {
+    expect(
+      await procedures([
+        '!procedure $box($label, $alias)',
+        'rectangle "$label" as $alias',
+        '!endprocedure',
+        '!$name = "named"',
+        '!define DB db1',
+        '$box("A" + "B", one)',
+        '$box($name, two)',
+        '$box(%upper("x"), three)',
+        '$box("x", $name)',
+        '$box("y", DB)',
+      ])
+    ).toEqual(['6 [2-2] $alias=one', '7 [2-2] $alias=two', '8 [2-2] $alias=three', '9 [2-2] $label=x', '10 [2-2] $label=y']);
+  });
+
+  it('gives each parameter of an !unquoted procedure the text written, a string without its quotes', async () => {
+    expect(
+      await procedures(['!unquoted procedure $box($label)', 'rectangle "$label"', '!endprocedure', '$box(Hello world)', '$box("quoted")'])
+    ).toEqual(['4 [2-2] $label=Hello world', '5 [2-2] $label=quoted']);
+  });
+
+  it('reads no call of a function, of what a file or a library defines, of what may be defined twice, nor one in a body', async () => {
+    expect(
+      await procedures(
+        [
+          CONTEXT,
+          '!include local.iuml',
+          '!function $twice($x)',
+          '!return $x + $x',
+          '!endfunction',
+          '!procedure $inner($n)',
+          'class $n',
+          '!endprocedure',
+          '!procedure $outer($n)',
+          '$inner($n)',
+          '!endprocedure',
+          '!if %true()',
+          '!procedure $maybe($n)',
+          'class $n',
+          '!endprocedure',
+          '!endif',
+          '!procedure $empty($n)',
+          '!endprocedure',
+          '$twice(1)',
+          '$local(x)',
+          'Person(p, "P")',
+          '$outer(o)',
+          '$maybe(m)',
+          '$empty(e)',
+          '$unknown(u)',
+        ],
+        { 'local.iuml': ['!procedure $local($n)', 'class $n', '!endprocedure'] }
+      )
+    ).toEqual(['22 [10-10] $n=o']);
+  });
+
+  it('answers nothing once a reading was cancelled', async () => {
+    const diagram = diagramOf(['!procedure $box($n)', 'class $n', '!endprocedure', '$box(one)']);
+    const whole = await diagramReading(diagram, sourcesOf());
+    const cancelled = async (line: number): Promise<Macros> => ({ ...(await whole.at(line)), status: 'cancelled' });
+    expect(await procedureCalls(readDiagram(diagram), cancelled)).toBeNull();
+  });
+});
+
+describe('diagramCalls', () => {
+  const read = (lines: readonly string[], sources: () => Promise<MacroSources> = () => Promise.resolve(sourcesOf())) =>
+    diagramCalls(lines.join('\n'), sources);
+  const asked = (): Promise<MacroSources> => Promise.reject(new Error('not to be read'));
+
+  it('tells what the calls of a diagram declare, link and make, by the lines of the text given, its start line being one', async () => {
+    const found = await read([
+      '@startuml',
+      CONTEXT,
+      'Person(customer, "Customer")',
+      '!procedure $box($a)',
+      'rectangle $a',
+      '!endprocedure',
+      '$box(one)',
+      'Rel(customer, one, "has")',
+      '@enduml',
+    ]);
+    expect(found?.declared).toEqual([{ name: 'customer', line: 2 }]);
+    expect(found?.linked).toEqual([{ line: 7, from: 'customer', to: 'one', label: 'has' }]);
+    expect(found?.procedures.map(showCall)).toEqual(['6 [4-4] $a=one']);
+    // Without a start line, every line is the diagram's, as the engine draws it.
+    expect((await read([CONTEXT, 'Person(customer, "Customer")']))?.declared).toEqual([{ name: 'customer', line: 1 }]);
+  });
+
+  it('reads nothing, and tells nothing, where no line of the diagram starts with a call', async () => {
+    expect(await read(['@startuml', 'class Order', 'Order --> Line : add(x)', '@enduml'], asked)).toBeNull();
+    // A call before the start line is not the diagram's.
+    expect(await read(['Person(early, "E")', '@startuml', 'class Order', '@enduml'], asked)).toBeNull();
+  });
+
+  it('tells nothing of data, of text larger than the background reads, or once the reading is cancelled', async () => {
+    expect(await read(['@startjson', '{"a": "Person(x, \\"X\\")"}', '@endjson'], asked)).toBeNull();
+    expect(await read(['@startuml', 'Person(x, "X")', ...Array.from({ length: 50_000 }, () => "'"), '@enduml'], asked)).toBeNull();
+    const cancelled = (): Promise<MacroSources> => Promise.resolve({ ...sourcesOf(), cancelled: () => true });
+    expect(await read(['@startuml', CONTEXT, 'Person(customer, "Customer")', '@enduml'], cancelled)).toBeNull();
+  });
+});
+
 describe('startsCalls', () => {
   it('tells whether a line of the diagram starts with a call, which is when its definitions are read', () => {
     const starts = (lines: readonly string[]): boolean => startsCalls(readDiagram(diagramOf(lines)));
@@ -304,6 +546,29 @@ describe('the bundled libraries', () => {
     const later = [...withParameter('c4', '$alias')].filter(([, at]) => !at.has(0)).map(([name]) => name);
     expect(later.sort()).toEqual(['$getElementLine', '$getParticipant']);
     expect([...withParameter('c4', '$label')].filter(([name]) => first.includes(name)).length).toBe(first.length - 1);
+  });
+
+  // What calledLinks goes by.
+  it('name the two ends of the link a call draws $from and $to, with a label for it, in C4 alone', () => {
+    const from = withParameter('c4', '$from');
+    expect([...withParameter('c4', '$to').keys()].sort()).toEqual([...from.keys()].sort());
+    const labelled = withParameter('c4', '$label');
+    const linking = [...from.keys()].filter((name) => labelled.has(name));
+    expect(linking).toHaveLength(34);
+    expect(linking.filter((name) => !/^(?:Bi)?Rel(?:Index)?(?:_[A-Z][A-Za-z_]*)?$/.test(name))).toEqual([]);
+    // Without a label, it lays the two out, and draws nothing to see.
+    expect([...from.keys()].filter((name) => !labelled.has(name)).sort()).toEqual([
+      'Lay_D',
+      'Lay_Distance',
+      'Lay_Down',
+      'Lay_L',
+      'Lay_Left',
+      'Lay_R',
+      'Lay_Right',
+      'Lay_U',
+      'Lay_Up',
+    ]);
+    expect(withParameter('azure', '$from').size + withParameter('azure', '$to').size).toBe(0);
   });
 
   it('name it e_alias, first, in the Azure icons, each with a label after it', () => {

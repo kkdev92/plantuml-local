@@ -16,10 +16,15 @@ import * as vscode from 'vscode';
 import { CONFIG, EXTENSION_ID, VIEWER_DEBOUNCE_MS, VIEWER_TYPE, VIEWER_URI_CONTEXT } from '../core/constants';
 import { preparePng, type ExportFormat } from '../export/exporter';
 import { errorMessage } from '../core/messages';
+import { openSession } from '../includes/host';
+import { diagramCalls } from '../language/diagram-calls';
+import { macroSources } from '../language/macro-sources';
 import {
   DiagramViewer,
+  parsePlace,
   parseRequest,
   viewerBody,
+  type ElementPlace,
   type ViewerSnapshot,
   type ToolbarLabels,
   type ViewerDeps,
@@ -27,6 +32,7 @@ import {
 import {
   FitToWidth,
   GoToDiagramSource,
+  GoToElementSource,
   OpenPreview,
   OpenPreviewToSide,
   ScrollToBottom,
@@ -35,26 +41,27 @@ import {
   ScrollToRightEdge,
   ScrollToTop,
   Settings,
+  VIEWER_ELEMENT_CONTEXT,
   ZoomToArea,
 } from './contracts';
 import { fileNameOf, withoutExtension, type ActiveDocument } from './documents';
 import { copyBlock, exportBlock } from './export';
 import { drawingDeps } from './exporting';
 import { refuseUntrusted } from './notices';
-import { Exports, Palettes, Renderer, Renders, Viewers, type ViewerSet } from './services';
-import { isDark, keepsDiagramOnError, notUpdatedNote, updateModeOf } from './settings';
+import { Declarations, Exports, Palettes, Renderer, Renders, Viewers, type ViewerSet } from './services';
+import { includePathsOf, isDark, keepsDiagramOnError, notUpdatedNote, updateModeOf } from './settings';
 import { sourceLabels } from './words';
 
 /** Declares the open previews of PlantUML files. */
 export function registerViewers(module: ModuleBuilder): void {
   module.services.singleton(Viewers, {
     inject: { renders: Renders, palettes: Palettes, l10n: Localization, settings: Settings.token,
-      operations: Operations, renderer: Renderer, exports: Exports, workspace: Workspace },
-    create: ({ renders, l10n, operations, ...services }): ViewerSet => {
+      operations: Operations, renderer: Renderer, exports: Exports, workspace: Workspace, libraries: Declarations },
+    create: ({ renders, l10n, operations, libraries, ...services }): ViewerSet => {
       const { settings, palettes } = services;
       // On the page, and what a screen reader is told after the error.
       const kept = l10n.t('Showing the diagram as it was before the error.');
-      const deps: Omit<ViewerDeps, 'exportPng' | 'copySvgText'> = {
+      const deps: Omit<ViewerDeps, 'exportPng' | 'copySvgText' | 'showLine'> = {
         render: renders,
         resolvePalette: (source, dark, included) => palettes.resolve(source, dark, included),
         isDark: () => isDark(settings.read().values[CONFIG.THEME]),
@@ -66,6 +73,15 @@ export function registerViewers(module: ModuleBuilder): void {
           const source = await preparePng(drawing, diagram);
           return 'svg' in source ? source : { error: source.error ?? drawing.pngFailedMessage };
         },
+        // The definitions are read as the completion reads them: local files
+        // as the render reads them, and what the bundled libraries declare.
+        calls: (source, uri, stale) =>
+          diagramCalls(source, async () => {
+            const { session } = await openSession(vscode.Uri.parse(uri), {
+              includePaths: (document) => includePathsOf(settings, document),
+            });
+            return macroSources(session, libraries, stale);
+          }),
         labels: {
           ...sourceLabels(l10n),
           diagram: (position) => l10n.t('Diagram {0}', String(position)),
@@ -99,7 +115,11 @@ export function registerViewers(module: ModuleBuilder): void {
         active(): boolean;
         /** Shows the file in an editor, at the line the diagram chosen starts on. */
         source(context: OperationContext): Promise<void>;
+        /** Shows the file in an editor, at the line `place` of the drawing leads to. */
+        element(context: OperationContext, place: ElementPlace): Promise<void>;
       }>();
+      // Said in place of a line that is no longer told: the diagram is of an older text.
+      const changed = l10n.t('The file has changed. Check the diagram again.');
       // Which files have a viewer changes what the diagnostics check.
       const shown = new vscode.EventEmitter<vscode.Uri>();
       const media = vscode.Uri.joinPath(vscode.Uri.file(__dirname), '..', 'media', 'viewer');
@@ -116,6 +136,7 @@ export function registerViewers(module: ModuleBuilder): void {
           label: l10n.t('Find labels in diagram'),
           previous: l10n.t('Previous label'),
           next: l10n.t('Next label'),
+          source: l10n.t('Go to source of match'),
           close: l10n.t('Close search'),
           count: l10n.t('{0} of {1}', '{0}', '{1}'),
           none: l10n.t('No matches'),
@@ -195,8 +216,22 @@ export function registerViewers(module: ModuleBuilder): void {
                     return write('svg', context, capture(now), now);
                   }
                 }
-                await context.notify.warn(l10n.t('The file has changed. Check the diagram again.'));
+                await context.notify.warn(changed);
               }));
+            },
+            // Chosen on the page, which this viewer has just read the file for.
+            showLine: async (line): Promise<void> => {
+              await operations.run('plantumlLocal.viewer.goToElement', async (context) => {
+                const live = available();
+                if (open.get(key) !== entry || live === undefined) {
+                  return;
+                }
+                if (line === null) {
+                  await context.notify.warn(changed);
+                  return;
+                }
+                await showAt(live, line);
+              });
             },
           },
           withoutExtension(name),
@@ -211,32 +246,56 @@ export function registerViewers(module: ModuleBuilder): void {
           },
           active: (): boolean => panel.active,
           source: async (context: OperationContext): Promise<void> => {
-            const live = await currentDocument();
-            if (open.get(key) !== entry) {
+            const live = await readNow(context);
+            if (live !== undefined) {
+              // A diagram that is not drawn has its line too.
+              await showAt(live, viewer.sourceLine());
+            }
+          },
+          element: async (context: OperationContext, place: ElementPlace): Promise<void> => {
+            const live = await readNow(context);
+            if (live === undefined) {
               return;
             }
-            if (!live || live !== available()) {
-              await context.notify.warn(l10n.t('{0} was not opened: it is no longer there.', name));
+            const line = viewer.elementLine(place);
+            if (line === null) {
+              await context.notify.warn(changed);
               return;
             }
-            // Read now, so that the line is where the diagram starts in the
-            // text as it is; a diagram that is not drawn has its line too.
-            synchronize(live);
-            const line = viewer.sourceLine();
-            // In the group that has the file in a tab; else in the group
-            // before the panel's, where a preview opened to the side came
-            // from; else beside it. Not over the panel, which stays in sight.
-            const shownIn = vscode.window.tabGroups.all.find((group) =>
-              group.tabs.some((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === key)
-            )?.viewColumn;
-            const beside = panel.viewColumn !== undefined && panel.viewColumn > vscode.ViewColumn.One ? panel.viewColumn - 1 : vscode.ViewColumn.Beside;
-            await vscode.window.showTextDocument(live, {
-              viewColumn: shownIn ?? beside,
-              // With no diagram chosen, the file is shown where its cursor is.
-              ...(line === null ? {} : { selection: new vscode.Range(line, 0, line, 0) }),
-            });
+            await showAt(live, line);
           },
         };
+        /**
+         * The file, read by the viewer as it is now, so that a line is where
+         * it is in that text; undefined, said where there is something to
+         * say, when the file or the viewer is gone.
+         */
+        async function readNow(context: OperationContext): Promise<vscode.TextDocument | undefined> {
+          const live = await currentDocument();
+          if (open.get(key) !== entry) {
+            return undefined;
+          }
+          if (!live || live !== available()) {
+            await context.notify.warn(l10n.t('{0} was not opened: it is no longer there.', name));
+            return undefined;
+          }
+          synchronize(live);
+          return live;
+        }
+        /** Shows `live` in an editor, at `line`, or with null where its cursor is. */
+        async function showAt(live: vscode.TextDocument, line: number | null): Promise<void> {
+          // In the group that has the file in a tab; else in the group
+          // before the panel's, where a preview opened to the side came
+          // from; else beside it. Not over the panel, which stays in sight.
+          const shownIn = vscode.window.tabGroups.all.find((group) =>
+            group.tabs.some((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === key)
+          )?.viewColumn;
+          const beside = panel.viewColumn !== undefined && panel.viewColumn > vscode.ViewColumn.One ? panel.viewColumn - 1 : vscode.ViewColumn.Beside;
+          await vscode.window.showTextDocument(live, {
+            viewColumn: shownIn ?? beside,
+            ...(line === null ? {} : { selection: new vscode.Range(line, 0, line, 0) }),
+          });
+        }
         open.set(key, entry);
         shown.fire(document.uri);
         function available(): vscode.TextDocument | undefined {
@@ -393,6 +452,17 @@ export function registerViewers(module: ModuleBuilder): void {
           const entry = uri === undefined ? [...open.values()].find((each) => each.active()) : typeof uri === 'string' ? open.get(uri) : undefined;
           await entry?.source(operation);
         },
+        element: async (operation, context): Promise<void> => {
+          // What the page set, as for `source`: it names the viewer and a
+          // place of its drawing by numbers, which the viewer reads.
+          const set = typeof context === 'object' && context !== null ? (context as Record<string, unknown>) : {};
+          const uri = set[VIEWER_URI_CONTEXT];
+          const place = parsePlace(set[VIEWER_ELEMENT_CONTEXT]);
+          const entry = typeof uri === 'string' ? open.get(uri) : undefined;
+          if (entry !== undefined && place !== null) {
+            await entry.element(operation, place);
+          }
+        },
         shows: (uri): boolean => open.has(uri.toString()),
         onDidChangeShown: shown.event,
         dispose: (): void => {
@@ -446,6 +516,11 @@ export function registerViewerCommands(module: ModuleBuilder): void {
   module.commands.handle(GoToDiagramSource, {
     inject: { viewers: Viewers },
     execute: (context: OperationContext, args, { viewers }): Promise<void> => viewers.source(context, args[0]),
+  });
+
+  module.commands.handle(GoToElementSource, {
+    inject: { viewers: Viewers },
+    execute: (context: OperationContext, args, { viewers }): Promise<void> => viewers.element(context, args[0]),
   });
 
   module.raw.register({

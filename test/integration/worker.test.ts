@@ -8,12 +8,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NAMED_COLORS, findColors } from '../../src/core/colors';
 import { EMOJI_UNAVAILABLE } from '../../src/core/constants';
 import { englishMessages, errorMessage } from '../../src/core/messages';
-import type { RenderResponseMessage } from '../../src/core/types';
+import type { DiagramCalls, DrawnElement, RenderResponseMessage } from '../../src/core/types';
 import { SUPPORTED_DIAGRAMS } from '../../src/grammar/plantuml';
 import { newNameRefusal, renameAt, type NamePlace, type RenameTarget } from '../../src/language/alias-rename';
 import { DIRECTIVES, expandSnippet, SNIPPETS, TEMPLATES } from '../../src/language/completion';
+import { diagramCalls } from '../../src/language/diagram-calls';
 import { diagramKind, type DiagramKind } from '../../src/language/diagram-kind';
 import { helpFor, type Help } from '../../src/language/hover';
+import { LibraryDeclarations } from '../../src/language/macro-sources';
 import { protect } from '../../src/language/protected';
 import {
   EXAMPLE_BODIES,
@@ -31,6 +33,7 @@ import {
 } from '../../src/language/style';
 import { recognizeEngineError } from '../../src/render/engine-error';
 import { drawnTitle } from '../../src/render/title';
+import { elementLines } from '../../src/viewer/element-lines';
 import {
   choosePalette,
   labelContrast,
@@ -51,14 +54,19 @@ const workerPath = join(__dirname, '../../dist/worker.js');
 
 let worker: Worker;
 let nextId = 1;
-const pending = new Map<number, { resolve: (svg: string) => void; reject: (e: Error) => void }>();
+const pending = new Map<number, { resolve: (message: RenderResponseMessage) => void; reject: (e: Error) => void }>();
 
-function render(source: string, dark = false): Promise<string> {
+/** What the worker answers for `source`: the SVG, and what it read from the drawing before cleaning it. */
+function answer(source: string, dark = false): Promise<RenderResponseMessage> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject });
     worker.postMessage({ id, source, dark });
   });
+}
+
+function render(source: string, dark = false): Promise<string> {
+  return answer(source, dark).then((message) => message.svg ?? '');
 }
 
 beforeAll(() => {
@@ -73,7 +81,7 @@ beforeAll(() => {
     if (message.error !== undefined) {
       entry.reject(new Error(message.error));
     } else {
-      entry.resolve(message.svg ?? '');
+      entry.resolve(message);
     }
   });
 });
@@ -654,6 +662,22 @@ describe('render worker (dist)', () => {
       const lower = await render(diagram('!include <c4/C4_Context>', ...lines));
       expect(recognizeEngineError(lower)).toBeNull();
       expect(texts(lower)).toEqual(texts(upper));
+    });
+
+    it('places the words of a bold name by the widths of the bold face', async () => {
+      // The engine writes each word as a text of its own, at the place the widths it
+      // was told add up to. Measured as regular text, "Online" (2.779 em) is given less
+      // room than its bold letters take (3.112 em), and "shop" is drawn against it.
+      const svg = await render(diagram('!include <C4/C4_Context>', 'System(shop, "Online shop")'));
+      expect(recognizeEngineError(svg)).toBeNull();
+      const placeOf = (word: string): number => {
+        const text = new RegExp(`<text\\b([^>]*)>${word}</text>`).exec(svg)?.[1] ?? '';
+        expect(text, word).toMatch(/\bfont-weight="bold"/);
+        expect(text, word).toMatch(/\bfont-size="16"/);
+        return Number(/\sx="([\d.]+)"/.exec(text)?.[1]);
+      };
+      // "Online" and the space after it, bold, at 16 px.
+      expect(placeOf('shop') - placeOf('Online')).toBeCloseTo((3.112 + 0.278) * 16, 1);
     });
 
     it('draws C4 and Azure in one diagram', async () => {
@@ -1677,5 +1701,333 @@ describe('the examples of the built-in help (dist, re-check on every engine upda
     const svg = await render(['@startuml', `Alice -> Bob : ${(help?.syntax ?? '').split('\n').join(' ')}`, '@enduml'].join('\n'));
     expect(recognizeEngineError(svg)).toBeNull();
     expect([...svg.matchAll(/<path\b[^>]*fill="([^"]*)"/g)].map((match) => match[1])).toEqual(['#000000', '#FF0000']);
+  });
+});
+
+describe('the lines a drawing leads to (dist, re-check on every engine update)', () => {
+  interface Led {
+    /** The lines of the source that a place of the drawing leads to, in order, each once. */
+    lines: number[];
+    /** The rectangles that lead to `line`, each as its left, top, width and height. */
+    boxesOf(line: number): number[][];
+    width: number;
+    height: number;
+    svg: string;
+  }
+
+  /** Draws `lines` and reads where the drawing leads, as the viewer does, with what `calls` tells of the calls of its lines. */
+  const lead = async (lines: readonly string[], dark = false, calls: DiagramCalls | null = null): Promise<Led> => {
+    const source = lines.join('\n');
+    const { svg = '', elements } = await answer(source, dark);
+    const places = elementLines(elements, source, calls);
+    const boxes = places?.boxes ?? [];
+    return {
+      lines: [...new Set(places?.lines ?? [])].sort((a, b) => a - b),
+      boxesOf: (line) => (places?.lines ?? []).flatMap((at, index) => (at === line ? [boxes.slice(index * 4, index * 4 + 4)] : [])),
+      width: places?.width ?? 0,
+      height: places?.height ?? 0,
+      svg,
+    };
+  };
+
+  it('leads from the elements, the links, the notes and the title of a class diagram to their lines', async () => {
+    const led = await lead([
+      '@startuml',
+      'title Orders',
+      'package shop {',
+      '  class Order',
+      '  class "Order line" as Line',
+      '}',
+      'Order --> Line : has',
+      'note right of Order : paid',
+      '@enduml',
+    ]);
+
+    expect(led.lines).toEqual([1, 2, 3, 4, 6, 7]);
+    // What is drawn inside something else is inside its rectangle, and is the smaller.
+    const [shop] = led.boxesOf(2);
+    for (const line of [3, 4]) {
+      const [inner] = led.boxesOf(line);
+      expect(led.boxesOf(line)).toHaveLength(1);
+      expect(inner![0]).toBeGreaterThanOrEqual(shop![0]!);
+      expect(inner![1]).toBeGreaterThanOrEqual(shop![1]!);
+      expect(inner![0]! + inner![2]!).toBeLessThanOrEqual(shop![0]! + shop![2]!);
+      expect(inner![1]! + inner![3]!).toBeLessThanOrEqual(shop![1]! + shop![3]!);
+    }
+    // The SVG itself keeps nothing of what they were read from.
+    expect(led.svg).not.toMatch(/\sdata-/);
+  });
+
+  it('leads from a note to the line that starts it, of one line or of several', async () => {
+    const lines = [
+      '@startuml',
+      'class Order',
+      'note right of Order',
+      '',
+      '  paid in full',
+      'end note',
+      'note left of Order : short',
+      'note as N2',
+      '  on its own',
+      'end note',
+      '@enduml',
+    ];
+    // The engine names a note of several lines by the line after the one that starts it, blank or not.
+    const { elements } = await answer(lines.join('\n'));
+    expect(elements?.elements.filter((element) => /^(?:GMN\d+|N2)$/.test(element.name ?? '')).map((element) => element.line)).toEqual([3, 6, 8]);
+
+    const led = await lead(lines);
+    expect(led.lines).toEqual([1, 2, 6, 7]);
+    for (const line of led.lines) {
+      expect(led.boxesOf(line)).toHaveLength(1);
+    }
+  });
+
+  it('leads from the participants and the messages of a sequence diagram to their lines', async () => {
+    const led = await lead([
+      '@startuml',
+      'participant Alice',
+      'actor "Bob B" as Bob',
+      'Alice -> Bob : hello',
+      'activate Bob',
+      'return done',
+      'Carol -> Alice',
+      '@enduml',
+    ]);
+
+    // Carol is declared by the message that names her.
+    expect(led.lines).toEqual([1, 2, 3, 5, 6]);
+  });
+
+  it('leads from the states of a state diagram, its start and its end included', async () => {
+    const led = await lead(['@startuml', '[*] --> Idle', 'Idle --> Busy : work', 'state Busy {', '  state Inner', '}', 'Busy --> [*]', '@enduml']);
+
+    expect(led.lines).toEqual([1, 2, 3, 4, 6]);
+  });
+
+  it('leads from what a component diagram draws, however its names are written', async () => {
+    const led = await lead([
+      '@startuml',
+      'actor User',
+      '[Web app] as web',
+      'database "Orders DB" as db',
+      'node server {',
+      '  component api',
+      '}',
+      'User --> web',
+      'web --> api : calls',
+      'api --> db',
+      '(Sign in) as login',
+      'User --> login',
+      '@enduml',
+    ]);
+
+    expect(led.lines).toEqual([1, 2, 3, 4, 5, 7, 8, 9, 10, 11]);
+  });
+
+  it('leads from names the engine tells only the shape of, by what it draws', async () => {
+    const led = await lead(['@startuml', 'class 注文', 'class 明細', '注文 --> 明細 : 含む', '@enduml']);
+
+    expect(led.lines).toEqual([1, 2, 3]);
+    expect(led.boxesOf(1)).toHaveLength(1);
+    expect(led.boxesOf(2)).toHaveLength(1);
+  });
+
+  it('counts the lines from the start of the text it is given', async () => {
+    const led = await lead(["' a comment", '', '@startuml', 'skinparam shadowing false', 'class Order', '@enduml']);
+
+    expect(led.lines).toEqual([4]);
+  });
+
+  const libraries = new LibraryDeclarations(join(__dirname, '../../dist/declarations'));
+  /** As {@link lead}, with the calls of the diagram read as the viewer reads them; local includes are not read. */
+  const leadByCalls = async (lines: readonly string[]): Promise<Led> => {
+    const calls = await diagramCalls(lines.join('\n'), () =>
+      Promise.resolve({
+        file: () => Promise.resolve(null),
+        library: (library: string, key: string) => libraries.declared(library, key),
+        cancelled: () => false,
+      })
+    );
+    return lead(lines, false, calls);
+  };
+
+  it('leads from what a call of C4 declares, and from what a procedure of the diagram makes, to the call, with the calls read', async () => {
+    const library = await leadByCalls([
+      '@startuml',
+      '!include <C4/C4_Container>',
+      'Person(user, "User")',
+      'System_Boundary(shop, "Shop") {',
+      '  Container(web, "Web", "Vue")',
+      '}',
+      'Rel(user, web, "uses")',
+      'user --> web : plain',
+      '@enduml',
+    ]);
+    // The Rel draws a link from a line of the library, which leads to the call too.
+    expect(library.lines).toEqual([2, 3, 4, 6, 7]);
+
+    const procedure = await leadByCalls([
+      '@startuml',
+      '!procedure $box($name)',
+      '  class $name',
+      '!endprocedure',
+      '$box("Order")',
+      'class Line',
+      'Order --> Line',
+      '@enduml',
+    ]);
+    expect(procedure.lines).toEqual([4, 5, 6]);
+
+    // The icons of Azure are macros, which the engine tells the line of the call for, read or not.
+    const azure = ['@startuml', '!include <azure/AzureCommon>', '!include <azure/Compute/AzureFunction>', 'AzureFunction(fn, "Orders", "Node")', '@enduml'];
+    expect((await lead(azure)).lines).toEqual([3]);
+    expect((await leadByCalls(azure)).lines).toEqual([3]);
+  });
+
+  it('leads from the link a call of C4 draws to that call, whichever way the engine turns it and however it draws its label', async () => {
+    const lines = [
+      '@startuml',
+      '!include <C4/C4_Container>',
+      'Person(user, "User")',
+      'Container(web, "Web", "Vue")',
+      'ContainerDb(注文, "Orders", "SQL")',
+      'Rel(user, web, "Uses", "HTTPS")',
+      'Rel_U(注文, web, "Notifies the page")',
+      'Rel_L(web, 注文, "読み書きする")',
+      'Rel(user, web, "Uses again")',
+      'Lay_R(user, 注文)',
+      '@enduml',
+    ];
+    // What element-lines.ts goes by: a line of the library for each link, the
+    // two elements as the drawing names them, the one that goes up turned
+    // around, and the label in pieces. What only lays out is not drawn.
+    const { elements } = await answer(lines.join('\n'));
+    const uid = (name: string): string => elements?.elements.find((element) => element.name === name)?.uid ?? name;
+    const links = elements?.elements.filter((element) => element.ends !== null) ?? [];
+    expect(links.map((element) => element.line >= lines.length)).toEqual([true, true, true, true]);
+    // In the order of the calls, which is not the order they are drawn in.
+    const drawnAs = ['Uses [HTTPS]', 'Notifies the page', '読 み 書 き す る', 'Uses again'];
+    const link = (text: string): DrawnElement | undefined => links.find((element) => element.texts.join(' ') === text);
+    expect(links.map((element) => element.texts.join(' ')).sort()).toEqual([...drawnAs].sort());
+    expect(link('Uses [HTTPS]')?.ends).toEqual([uid('user'), uid('web')]);
+    // Written from 注文 up to web, and from web left to 注文.
+    expect(link('Notifies the page')?.ends).toEqual([uid('web'), uid('..')]);
+    expect(link('読 み 書 き す る')?.ends).toEqual([uid('..'), uid('web')]);
+
+    const led = await leadByCalls(lines);
+    expect(led.lines).toEqual([2, 3, 4, 5, 6, 7, 8]);
+    for (const [at, text] of drawnAs.entries()) {
+      expect(led.boxesOf(5 + at)).toHaveLength((link(text)?.boxes.length ?? 0) / 4);
+    }
+
+    // The steps of a dynamic diagram are numbered, and those of a sequence diagram are messages.
+    const steps = ['Person(user, "User")', 'Container(web, "Web", "Vue")', 'Rel(user, web, "Opens")', 'Rel(web, user, "Answers")', '@enduml'];
+    const dynamic = ['@startuml', '!include <C4/C4_Dynamic>', ...steps];
+    expect((await answer(dynamic.join('\n'))).elements?.elements.filter((element) => element.ends !== null).map((element) => element.texts)).toEqual([
+      ['1:', 'Opens'],
+      ['2:', 'Answers'],
+    ]);
+    expect((await leadByCalls(dynamic)).lines).toEqual([2, 3, 4, 5]);
+    expect((await leadByCalls(['@startuml', '!include <C4/C4_Sequence>', ...steps])).lines).toEqual([2, 3, 4, 5]);
+  });
+
+  it('leads from a link and from a message a procedure of the diagram makes to the call that makes it', async () => {
+    const flows = await leadByCalls([
+      '@startuml',
+      '!procedure $flow($a, $b, $what="uses")',
+      '$a --> $b : $what',
+      '!endprocedure',
+      'class Order',
+      'class Line',
+      '$flow(Order, Line)',
+      '$flow(Line, Order, "belongs to")',
+      '@enduml',
+    ]);
+    // Both calls name the two classes: each link goes by the text its call gives.
+    expect(flows.lines).toEqual([4, 5, 6, 7]);
+
+    const lines = [
+      '@startuml',
+      '!procedure $ask($from, $to, $text)',
+      '$from -> $to : $text',
+      '$to --> $from : done',
+      '!endprocedure',
+      'participant Web',
+      'participant Api',
+      '$ask(Web, Api, "price?")',
+      '@enduml',
+    ];
+    const { elements } = await answer(lines.join('\n'));
+    const messages = elements?.elements.filter((element) => element.ends !== null) ?? [];
+    // The engine names the line of the body that draws each.
+    expect(messages.map((element) => element.line)).toEqual([2, 3]);
+    const asked = await leadByCalls(lines);
+    expect(asked.lines).toEqual([5, 6, 7]);
+    expect(asked.boxesOf(7)).toHaveLength(messages.reduce((count, element) => count + element.boxes.length / 4, 0));
+    // Without the calls read, neither leads anywhere.
+    expect((await lead(lines)).lines).toEqual([5, 6]);
+  });
+
+  it('leads nowhere from what a procedure or a bundled library draws where the calls are not read, and to its line from what the diagram writes between them', async () => {
+    const procedure = await lead([
+      '@startuml',
+      '!procedure $box($name)',
+      '  class $name',
+      '!endprocedure',
+      '$box("Order")',
+      'class Line',
+      'Order --> Line',
+      '@enduml',
+    ]);
+    expect(procedure.lines).toEqual([5, 6]);
+
+    const library = await lead([
+      '@startuml',
+      '!include <C4/C4_Context>',
+      'Person(user, "User")',
+      'System(shop, "Shop")',
+      'Rel(user, shop, "orders")',
+      'user --> shop : plain',
+      '@enduml',
+    ]);
+    expect(library.lines).toEqual([5]);
+  });
+
+  it('reads nothing from a drawing that names no line: an activity diagram, and an error', async () => {
+    for (const source of ['@startuml\nstart\n:work;\nstop\n@enduml', '@startuml\nthis is not valid ;;; [[[\n@enduml']) {
+      const { svg, elements } = await answer(source);
+      expect(svg).toContain('<svg');
+      expect(elements).toBeUndefined();
+    }
+  });
+
+  it('gives the rectangles in the units of the drawing, whatever its scale and its palette', async () => {
+    const lines = ['@startuml', 'class Order', 'class Line', 'Order --> Line', '@enduml'];
+    const plain = await lead(lines);
+    const scaled = await lead(['@startuml', 'scale 2', ...lines.slice(1)]);
+    const dark = await lead(lines, true);
+
+    // Drawn twice as large, in the same units: those of its viewBox.
+    const viewBox = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(scaled.svg);
+    expect(Number(/\swidth="([\d.]+)(?:px)?"/.exec(scaled.svg)?.[1])).toBeCloseTo(2 * Number(viewBox?.[1]), 0);
+    expect([scaled.width, scaled.height]).toEqual([Number(viewBox?.[1]), Number(viewBox?.[2])]);
+    expect([scaled.width, scaled.height]).toEqual([plain.width, plain.height]);
+    expect(scaled.lines).toEqual([2, 3, 4]);
+    expect(scaled.boxesOf(2)).toEqual(plain.boxesOf(1));
+    expect(scaled.boxesOf(4)).toEqual(plain.boxesOf(3));
+
+    expect(dark.lines).toEqual(plain.lines);
+    expect(dark.boxesOf(1)).toEqual(plain.boxesOf(1));
+
+    // Every rectangle is within the drawing.
+    for (const line of plain.lines) {
+      for (const [left, top, width, height] of plain.boxesOf(line)) {
+        expect(left).toBeGreaterThanOrEqual(0);
+        expect(top).toBeGreaterThanOrEqual(0);
+        expect(left! + width!).toBeLessThanOrEqual(plain.width);
+        expect(top! + height!).toBeLessThanOrEqual(plain.height);
+      }
+    }
   });
 });
