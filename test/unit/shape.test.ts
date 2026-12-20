@@ -11,6 +11,8 @@ describe('diagramShape', () => {
     ['!define BREAK newpage', 'BREAK'],
     ['!define BREAK @newpage: Next', 'BREAK'],
     ['!$cut = "newpage"', '$cut'],
+    ['!$cut = "new" + "page"', '$cut'],
+    ['!local $cut = "@"+"NEW"+"PAGE"', '$cut: Next'],
     ['!$cut = "@newpage"', '$cut: Next'],
   ])('marks the use of a page break given by %s', (definition, use) => {
     const text = md('@startuml', definition, 'A -> B : first', use, 'B -> A : second', '@enduml');
@@ -24,6 +26,11 @@ describe('diagramShape', () => {
       ['!define NEXT newpage', 'A -> B : NEXT'],
       ['!define NEXT newpage', 'NEXT -> B : text'],
       ['!$next = "newpage"', '!$next = "Alice"', '$next -> B'],
+      ['!$cut = "new"+"page"', 'A -> B : $cut'],
+      ['!$cut = "new"+"page"', 'note over A', '$cut', 'end note'],
+      ['!$cut = "new"+"page"', '!if 0', '$cut', '!endif'],
+      ['!$cut = "new"+"page2"', '$cut -> B'],
+      ['!$cut = "new" + $suffix + "page"', '$cut'],
       ['!define NEXT newpage', 'note over A', 'NEXT', 'end note'],
       ['ignore newpage', '!define NEXT newpage', 'NEXT'],
     ]) {

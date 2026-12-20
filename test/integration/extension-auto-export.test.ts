@@ -796,8 +796,8 @@ describe('allowing SVG auto export (dist)', () => {
       }
     });
 
-    it('keeps the previous SVG when saving a diagram that expands to two pages', async () => {
-      const folder = 'sync-pages';
+    it.each([['sync-pages', '!define BREAK newpage', 'BREAK'], ['sync-joined', '!$cut = "new"+"page"', '$cut']])(
+      'keeps the previous SVG when saving a diagram that expands to two pages in %s', async (folder, definition, command) => {
       const editor = await allowedAt(folder, diagram('orders'));
       turnOn();
       const target = `file:///c/${folder}/images/orders.svg`;
@@ -805,7 +805,7 @@ describe('allowing SVG auto export (dist)', () => {
       expect(svg).toContain('<svg');
       const warns = vscodeStub._test.notifications.warn.length;
       const writes = vscodeStub._test.fileWrites.length;
-      editor.document.setText(['```plantuml orders', '@startuml', '!define BREAK newpage', 'A -> B', 'BREAK', 'B -> A', '@enduml', '```'].join('\n'));
+      editor.document.setText(['```plantuml orders', '@startuml', definition, 'A -> B', command, 'B -> A', '@enduml', '```'].join('\n'));
       vscodeStub._test.saveDocument(editor.document);
       await until(() => warnedSince(warns).length > 0, 'warned about a page break on save');
       expect(warnedSince(warns).join(' ')).toContain('newpage');

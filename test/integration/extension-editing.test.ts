@@ -422,11 +422,11 @@ describe('copying SVG text (dist)', () => {
     }
   });
 
-  it('refuses a first page alone before opening the PNG panel for either copy or export', async () => {
+  it.each(['"newpage"', '"new" + "page"'])('refuses a first page from %s before opening the PNG panel for either copy or export', async (value) => {
     const panels = vscodeStub._test.webviewPanels.length;
     const writes = vscodeStub._test.fileWrites.length;
     const errors = vscodeStub._test.notifications.error.length;
-    const source = ['@startuml', '!$cut = "newpage"', 'A -> B', '$cut', 'B -> A', '@enduml'].join('\n');
+    const source = ['@startuml', '!$cut = ' + value, 'A -> B', '$cut', 'B -> A', '@enduml'].join('\n');
     vscodeStub._test.setActiveEditor(makeEditor('file:///c/pngcopy/pages.puml', source, 2, { languageId: 'plantuml' }));
     try {
       await run();

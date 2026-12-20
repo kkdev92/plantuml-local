@@ -234,6 +234,15 @@ function noteEndAt(
   return { closed: false, at: lines.length };
 }
 
+/** A string literal, or a sum of string literals. Only remove separators
+ * once the entire assignment is known to have this form. */
+function literalValue(expression: string): string {
+  if (!/^"[^"]*"(?:[ \t]*\+[ \t]*"[^"]*")*$/.test(expression)) {
+    return '';
+  }
+  return expression.slice(1, -1).replace(/"[ \t]*\+[ \t]*"/g, '');
+}
+
 /** The engine draws only page one, even when a replacement supplied the
  * break. Track literal replacements, without evaluating expressions or
  * expanding the source that goes to the engine. A message mentioning a
@@ -265,7 +274,7 @@ class PageBreaks {
       const assigned = /^!(?:(?:local|global)[ \t]+)?(\$?[\p{L}_][\p{L}\p{N}_]*)[ \t]*=[ \t]*(.*)$/u.exec(text);
       const name = defined?.[1] ?? assigned?.[1] ?? /^!undef[ \t]+(\S+)$/.exec(text)?.[1];
       if (name !== undefined) {
-        const value = defined?.[2] ?? /^"([^"]*)"$/.exec(assigned?.[2] ?? '')?.[1] ?? '';
+        const value = defined?.[2] ?? literalValue(assigned?.[2] ?? '');
         if (NEWPAGE.test(value)) {
           this.names.set(name, value);
         } else {

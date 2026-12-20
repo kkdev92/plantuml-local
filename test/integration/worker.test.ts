@@ -212,6 +212,16 @@ describe('render worker (dist)', () => {
       }
     });
 
+    it('draws only the first page when a variable joins literal strings into a page break', async () => {
+      const body = '!$cut = "new" + "page"\nAlice -> Bob : first\n$cut\nBob -> Alice : second';
+      const svg = await render(`@startuml\n${body}\n@enduml`);
+      expect(svg).toContain('first');
+      expect(svg).not.toContain('second');
+      const single = await render(`@startuml\nignore newpage\n${body}\n@enduml`);
+      expect(single).toContain('first');
+      expect(single).toContain('second');
+    });
+
     it('reads bare page breaks, commands after comments and messages from a participant named newpage', async () => {
       for (const page of ['newpage', "/' comment '/ @newpage", 'newpage -> next topic']) {
         const svg = await render(`A -> B : page1\n${page}\nB -> C : page2`);
