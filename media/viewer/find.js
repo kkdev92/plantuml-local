@@ -58,8 +58,11 @@ function viewerLabels(svg) {
   const lines = [];
   for (const label of labels) {
     const last = lines.at(-1);
+    // A separately positioned space can have extra padding before it.
+    // Allow that gap only for an explicit space, never between words.
+    const gap = last ? label.left - (last.left + last.width) : Infinity;
     if (last && last.top === label.top && last.height === label.height &&
-        Math.abs(label.left - (last.left + last.width)) <= label.height * 0.2) {
+        gap >= -label.height * 0.2 && gap <= label.height * (label.text === ' ' ? 0.6 : 0.2)) {
       last.text += label.text;
       last.width = label.left + label.width - last.left;
     } else {

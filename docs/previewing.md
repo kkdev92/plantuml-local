@@ -111,7 +111,8 @@ search field to open its line. If targets overlap, use Ctrl+click
 
 The count is per label, ignoring case. Search reads horizontal text in
 the displayed diagram. It can join adjacent characters on the same line,
-including Japanese. Pictures, text drawn as shapes and rotated labels are
+including Japanese. A space drawn separately between words can still
+match a space in your search. Pictures, text drawn as shapes and rotated labels are
 outside its scope. It checks up to 10,000 text elements in SVGs of up to
 2,097,152 characters. For other text, search the source in the editor.
 The search field is local to this preview. It closes when you switch
