@@ -4,16 +4,19 @@ import { Workspace, type ModuleBuilder, type OperationContext, type WorkspaceSer
 import * as vscode from 'vscode';
 
 import { CONFIG } from '../core/constants';
+import type { DrawnInputs } from '../core/types';
 import { checkDiagrams, type FolderCheck, type FoundProblem } from '../diagnostics/folder-check';
 import { MAX_BULK_DIAGRAMS } from '../export/exporter';
 import { MAX_DOCUMENTS } from '../export/folder';
+import { recheckInputs } from '../export/recheck';
 import { scanText } from '../export/replay';
+import { readingNow } from '../includes/host';
 import { ReadSnapshot } from '../includes/snapshot';
 import { chosenFolder, folderDocuments, folderSource, type FolderSource } from './bulk-export';
 import { CheckFolderDiagrams, Settings } from './contracts';
 import { notifyWith, outputButton, type NoticeAction } from './notices';
 import { drawWith, Palettes, Renderer } from './services';
-import { isDark } from './settings';
+import { includePathsOf, isDark, type SettingsReader } from './settings';
 import { problemLabels } from './words';
 
 /** How many of the files that were not checked the output channel names. */
@@ -67,6 +70,18 @@ function logCheck(
 ): void {
   const { l10n, logger } = context;
   if (found.problems.length > 0) {
+    const groups = new Map<string, { first: FoundProblem; count: number }>();
+    for (const problem of found.problems) {
+      const key = JSON.stringify([problem.code, problem.message]);
+      const group = groups.get(key) ?? { first: problem, count: 0 };
+      group.count += 1;
+      groups.set(key, group);
+    }
+    for (const { first, count } of [...groups.values()].sort((a, b) => b.count - a.count)) {
+      if (count > 1) {
+        logger.info(l10n.t('{0} occurrences, first at {1}', String(count), problemLine(context, first)));
+      }
+    }
     logger.info(l10n.t('Problems of the diagrams in {0}:', where));
     for (const problem of found.problems) {
       logger.info(problemLine(context, problem));
@@ -138,6 +153,59 @@ async function goToProblem(
   }
 }
 
+/** Only a read observed in this run counts. Never infer a dependency from a directive. */
+interface IncludeUse {
+  file: string;
+  document: string;
+  line: number;
+  name: string | null;
+  inputs: DrawnInputs;
+}
+
+async function showUses(
+  context: OperationContext,
+  workspace: WorkspaceService,
+  settings: SettingsReader,
+  sources: readonly FolderSource[],
+  uses: IncludeUse[],
+  summary: string
+): Promise<void> {
+  const { l10n } = context;
+  const picked = await context.ask.one(
+    uses.sort((a, b) => a.file.localeCompare(b.file)).map((use) => ({
+      label: workspace.relativePath(vscode.Uri.file(use.file)),
+      description: `${workspace.relativePath(vscode.Uri.parse(use.document))}:${String(use.line + 1)}`,
+      detail: use.name ?? l10n.t('line {0}', String(use.line + 1)),
+      use,
+    })),
+    {
+      title: summary,
+      placeHolder: l10n.t('Files read during this check only. Select a row to go to the diagram.'),
+      matchOnDescription: true,
+      matchOnDetail: true,
+    }
+  );
+  if (picked === undefined) {
+    return;
+  }
+  const { document, line, inputs } = picked.use;
+  const uri = vscode.Uri.parse(document);
+  const checked = sources.find((source) => source.uri.toString() === document);
+  const now = checked === undefined ? null : await folderSource(uri, checked.plantUml).catch(() => null);
+  if (now === null || JSON.stringify(now.blocks) !== JSON.stringify(checked?.blocks)) {
+    void context.notify.warn(l10n.t('The diagram or its included files changed. Check the folder again.'));
+    return;
+  }
+  // Repeat only the selected diagram's requests, including the places tried before a match.
+  const reading = await readingNow(uri, { includePaths: (each) => includePathsOf(settings, each) });
+  const changes = await recheckInputs({ ...inputs, source: null }, null, reading.access, reading.openText);
+  if (changes.length > 0) {
+    void context.notify.warn(l10n.t('The diagram or its included files changed. Check the folder again.'));
+    return;
+  }
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { selection: new vscode.Range(line, 0, line, 0) });
+}
+
 /** Declares the command that checks every diagram under a folder. */
 export function registerFolderCheck(module: ModuleBuilder): void {
   module.commands.handle(CheckFolderDiagrams, {
@@ -207,6 +275,7 @@ export function registerFolderCheck(module: ModuleBuilder): void {
         return;
       }
 
+      const uses: IncludeUse[] = [];
       const found = await context.progress.run({ title: l10n.t('Checking diagrams…'), cancellable: true }, (report, signal) => {
         // Every diagram of the folder is drawn from the same reads, and
         // apart from the previews: nothing drawn here is kept or followed.
@@ -215,9 +284,18 @@ export function registerFolderCheck(module: ModuleBuilder): void {
           {
             labels: problemLabels(l10n),
             // In the palette the Problems panel draws in.
-            draw: async (source, document) => {
+            draw: async (source, document, block) => {
               const dark = await palettes.resolve(source, isDark(settings.read().values[CONFIG.THEME]));
-              const { svg, failedIncludes, log } = await draw(source, dark, document);
+              const { svg, failedIncludes, log, inputs } = await draw(source, dark, document);
+              if (inputs !== undefined && log !== undefined) {
+                const read = new Set<string>();
+                for (const { state, file } of log.requests) {
+                  if (state === 'read' && file !== undefined && !read.has(file)) {
+                    read.add(file);
+                    uses.push({ file, document, line: block.openLine, name: block.name, inputs });
+                  }
+                }
+              }
               return { svg, failedIncludes, requests: log?.requests ?? [] };
             },
             stopped: () => signal.aborted,
@@ -234,20 +312,25 @@ export function registerFolderCheck(module: ModuleBuilder): void {
 
       const summary = summaryOf(context, where, found, fragments.length);
       logCheck(context, workspace, where, found, fragments, summary);
-      if (found.problems.length === 0) {
-        // The files that were not checked are named in the output channel.
-        void notifyWith(context, 'info', summary, fragments.length > 0 ? [outputButton(context)] : []);
-        return;
-      }
       // A message, not the list at once: the check may end while something
       // else is being typed, and a list would take the keys.
-      await notifyWith(context, 'warn', summary, [
-        {
+      const actions: NoticeAction[] = [];
+      if (found.problems.length > 0) {
+        actions.push({
           title: l10n.t('Go to Problem…'),
           run: (): Promise<void> => goToProblem(context, workspace, where, sources, found),
-        },
-        outputButton(context),
-      ]);
+        });
+      }
+      if (uses.length > 0) {
+        actions.push({
+          title: l10n.t('Diagrams by Include…'),
+          run: () => showUses(context, workspace, settings, sources, uses, summary),
+        });
+      }
+      if (found.problems.length > 0 || fragments.length > 0) {
+        actions.push(outputButton(context));
+      }
+      await notifyWith(context, found.problems.length > 0 ? 'warn' : 'info', summary, actions);
     },
   });
 }

@@ -42,7 +42,7 @@ export interface FolderCheck {
 export interface FolderCheckDeps {
   labels: ProblemLabels;
   /** Draws `source`, written in `document`: the engine's SVG, or the error it threw. */
-  draw(source: string, document: string): Promise<RenderOutcome>;
+  draw(source: string, document: string, block: PlantUmlBlock): Promise<RenderOutcome>;
   /** Whether the check was stopped: asked before each diagram. */
   stopped?(): boolean;
   /** Told before each diagram: its document, and how many of the `total` are done. */
@@ -67,7 +67,7 @@ export async function checkDiagrams(deps: FolderCheckDeps, documents: readonly D
       const problems: BlockProblem[] = [...check.problems];
       if (check.render !== null) {
         const outcome = await deps
-          .draw(check.render, document)
+          .draw(check.render, document, block)
           .catch((error: unknown): RenderOutcome => ({ error: error instanceof Error ? error.message : String(error) }));
         problems.push(...renderProblems(block, check, outcome, deps.labels));
       }

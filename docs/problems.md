@@ -85,6 +85,18 @@ opens its file at the line. The lines are those of the files as they were
 checked: for a file whose diagrams have changed since, the list still goes to
 the line and says that the problem may have moved.
 
+When the same problem code and message recur, the Output panel first
+lists each repeated problem with its count and first location, most
+frequent first. The individual lines follow.
+
+*Diagrams by Include…* on the message lists the local files the engine
+reported reading in this check. Type a file name or diagram name to filter
+the list. Pick a row to open the diagram that read the file. If its diagrams
+or the answers to its include requests have changed, run the check again.
+This list lasts for that notification only. A missing file, a branch the
+engine skipped or a diagram whose drawing returned no reads contributes
+no entry. A cancelled check covers only the diagrams checked so far.
+
 As *Export All Diagrams in Folder as SVG* does ([Exporting](exporting.md)),
 the check skips `.git`, `.hg`, `.svn`, `node_modules`, `dist` and `build`
 folders, follows no symbolic link or junction, and refuses a folder of more

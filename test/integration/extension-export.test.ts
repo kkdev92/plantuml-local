@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2909,10 +2909,58 @@ describe('export (dist)', () => {
             `${join(root, 'parts', 'faulty.puml')}(4): ${SYNTAX}`
         );
         expect(logged[2]).toMatch(/^info: Diagrams checked in .+: 1 · With errors: 1$/);
+
+        // Only the file delivered to the two drawings is a dependency.
+        await writeFile(join(root, 'parts', 'shared.iuml'), 'participant Alice\n');
+        vscodeStub._test.writtenFiles.set(uri, [
+          fence('first', '@startuml', '!include parts/shared.iuml', 'Alice -> Bob', '@enduml'),
+          fence('other', '@startuml', '!if 0', '!include parts/shared.iuml', '!endif', 'A -> B', '@enduml'),
+          fence('last', '@startuml', '!include parts/shared.iuml', '!include parts/missing.iuml', 'Alice -> Bob', '@enduml'),
+        ].join('\n'));
+        const { shown } = await check(under.slice(0, -1), 'Diagrams by Include…');
+        expect(shown).toHaveLength(1);
+        expect(shown[0]?.labels).toEqual([expect.stringContaining('shared.iuml'), expect.stringContaining('shared.iuml')]);
+        const label = shown[0]?.labels[0];
+        const editor = makeEditor(uri, vscodeStub._test.writtenFiles.get(uri)!, 1);
+        vscodeStub._test.openDocument(editor.document);
+        const createQuickPick = vscodeStub.window.createQuickPick;
+        try {
+          await check(under.slice(0, -1), 'Diagrams by Include…', label);
+          expect(vscodeStub._test.shownDocuments.at(-1)).toMatchObject({ uri, line: 0 });
+          const count = vscodeStub._test.shownDocuments.length;
+          vscodeStub.window.createQuickPick = () => {
+            const pick = createQuickPick();
+            const show = pick.show;
+            pick.show = () => {
+              writeFileSync(join(root, 'parts', 'shared.iuml'), 'participant Carol\n');
+              show();
+            };
+            return pick;
+          };
+          await check(under.slice(0, -1), 'Diagrams by Include…', label);
+          expect(vscodeStub._test.shownDocuments).toHaveLength(count);
+          expect(vscodeStub._test.notifications.warn.at(-1)).toContain('The diagram or its included files changed.');
+        } finally {
+          vscodeStub.window.createQuickPick = createQuickPick;
+          vscodeStub._test.closeDocument(editor.document);
+        }
       } finally {
         vscodeStub._test.writtenFiles.delete(uri);
         vscodeStub.workspace.getWorkspaceFolder = folderOf;
         await rm(root, { recursive: true, force: true });
+      }
+    });
+
+    it('groups the same problem with a link to its first occurrence', async () => {
+      const path = 'file:///c/repeated/diagrams.md';
+      const page = fence('', '@startuml', 'A -> B', 'newpage', 'B -> A', '@enduml');
+      vscodeStub._test.writtenFiles.set(path, [page, page].join('\n\n'));
+      try {
+        const { logged } = await check('file:///c/repeated');
+        expect(logged.find((line) => line.includes('2 occurrences'))).toContain('diagrams.md(4)');
+        expect(logged.filter((line) => line.includes('[PLLOCAL-CAP001]')).length).toBeGreaterThanOrEqual(2);
+      } finally {
+        vscodeStub._test.writtenFiles.delete(path);
       }
     });
 
