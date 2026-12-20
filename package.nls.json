@@ -19,6 +19,7 @@
   "command.addMissingEnd.title": "Add Missing End Line",
   "command.diagramAction.title": "Run Diagram Action",
   "command.insertTemplate.title": "Insert Diagram Template",
+  "command.wrapMessages.title": "Wrap Sequence Messages",
   "command.goToDiagram.title": "Go to Diagram in Document…",
   "command.showDependencies.title": "Show Diagram Dependencies",
   "command.openDependency.title": "Open Diagram Dependency",

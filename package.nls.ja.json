@@ -19,6 +19,7 @@
   "command.addMissingEnd.title": "図を閉じる行を補う",
   "command.diagramAction.title": "図の操作を実行する",
   "command.insertTemplate.title": "図のテンプレートを挿入する",
+  "command.wrapMessages.title": "シーケンス図のメッセージを囲む",
   "command.goToDiagram.title": "文書内の図へ移動…",
   "command.showDependencies.title": "図の依存関係を表示",
   "command.openDependency.title": "図の依存先を開く",
