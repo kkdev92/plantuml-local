@@ -140,6 +140,8 @@ export type OutputRead =
 
 /** What a check reads, and how. */
 export interface FreshnessDeps {
+  /** Reports every destination, even if an image there has never been exported. */
+  destination?(output: string): void;
   /** Joins a document path's directory with a relative path, as the export does. */
   resolve(documentPath: string, relative: string): string;
   /** The records of the files exported from the document at `document`. */
@@ -294,6 +296,7 @@ export async function checkFreshness(
   // the file holds now.
   const parties = new Map<string, Planned[]>();
   for (const each of planned) {
+    deps.destination?.(each.output);
     const file = each.output.toLowerCase();
     parties.set(file, [...(parties.get(file) ?? []), each]);
   }
