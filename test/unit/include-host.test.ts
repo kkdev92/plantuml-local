@@ -88,6 +88,19 @@ describe('drawInDocuments', () => {
     await rm(temp, { recursive: true, force: true });
   });
 
+  it('refuses the first page when a local fragment supplies a break or its definition', async () => {
+    const draw = drawInDocuments(asking('common.puml'), host);
+    const text = '@startuml\nA -> B : first\n!include common.puml\nB -> A : second\n@enduml';
+    await writeFile(common, 'newpage\n');
+    await expect(draw(text, false, document)).rejects.toThrow(/newpage/);
+    await expect(draw(text.replace('@startuml', '@startuml\nignore newpage'), false, document)).resolves.toHaveProperty('svg');
+    await writeFile(common, '!define BREAK newpage\n');
+    await expect(draw(text, false, document)).resolves.toHaveProperty('svg');
+    await expect(draw(text.replace('B -> A', 'BREAK\nB -> A'), false, document)).rejects.toThrow(/newpage/);
+    await writeFile(common, 'note over A\nnewpage\nend note\n');
+    await expect(draw(text, false, document)).resolves.toHaveProperty('svg');
+  });
+
   it('says what a drawing for an export was drawn from: where it looked, what it asked for in order, and each file delivered once', async () => {
     const draw = drawInDocuments(asking('common.puml', 'gone.puml', 'common.puml'), host, new ReadSnapshot(nothing));
 

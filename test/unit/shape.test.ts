@@ -7,6 +7,33 @@ const md = (...lines: string[]): string => lines.join('\n');
 const cr = (...lines: string[]): string => lines.join(String.fromCharCode(13));
 
 describe('diagramShape', () => {
+  it.each([
+    ['!define BREAK newpage', 'BREAK'],
+    ['!define BREAK @newpage: Next', 'BREAK'],
+    ['!$cut = "newpage"', '$cut'],
+    ['!$cut = "@newpage"', '$cut: Next'],
+  ])('marks the use of a page break given by %s', (definition, use) => {
+    const text = md('@startuml', definition, 'A -> B : first', use, 'B -> A : second', '@enduml');
+    expect(diagramShape(text)).toEqual({ kind: 'pages', line: 3 });
+  });
+
+  it('distinguishes a page break from an unused value, a message and an inactive line', () => {
+    for (const body of [
+      ['!if 0', 'newpage', '!endif'],
+      ['!if 0', '!if 1', 'newpage', '!endif', '!endif'],
+      ['!define NEXT newpage', 'A -> B : NEXT'],
+      ['!define NEXT newpage', 'NEXT -> B : text'],
+      ['!$next = "newpage"', '!$next = "Alice"', '$next -> B'],
+      ['!define NEXT newpage', 'note over A', 'NEXT', 'end note'],
+      ['ignore newpage', '!define NEXT newpage', 'NEXT'],
+    ]) {
+      const text = md('@startuml', ...body, 'A -> B : still here', '@enduml');
+      expect(diagramShape(text), text).toMatchObject({ kind: 'drawable', source: text });
+    }
+    expect(diagramShape(md('!if 0', '!else', 'newpage', '!endif'))).toEqual({ kind: 'pages', line: 2 });
+    expect(diagramShape(md('!if false', 'newpage', '!endif'))).toEqual({ kind: 'pages', line: 1 });
+  });
+
   it('passes a single diagram through unchanged', () => {
     const source = md('@startuml', 'Alice -> Bob', '@enduml');
     expect(diagramShape(source)).toEqual({ kind: 'drawable', source, addedEnd: null, startLine: 0, before: null });

@@ -422,6 +422,23 @@ describe('copying SVG text (dist)', () => {
     }
   });
 
+  it('refuses a first page alone before opening the PNG panel for either copy or export', async () => {
+    const panels = vscodeStub._test.webviewPanels.length;
+    const writes = vscodeStub._test.fileWrites.length;
+    const errors = vscodeStub._test.notifications.error.length;
+    const source = ['@startuml', '!$cut = "newpage"', 'A -> B', '$cut', 'B -> A', '@enduml'].join('\n');
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/pngcopy/pages.puml', source, 2, { languageId: 'plantuml' }));
+    try {
+      await run();
+      await vscodeStub._test.registeredCommands.get('plantumlLocal.exportPng')?.();
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+    expect(vscodeStub._test.webviewPanels).toHaveLength(panels);
+    expect(vscodeStub._test.fileWrites).toHaveLength(writes);
+    expect(vscodeStub._test.notifications.error.slice(errors)).toEqual([expect.stringContaining('newpage'), expect.stringContaining('newpage')]);
+  });
+
   it('copies from an untitled document and in a restricted workspace, where nothing is written', async () => {
     const count = copies().length;
     const warnings = vscodeStub._test.notifications.warn.length;

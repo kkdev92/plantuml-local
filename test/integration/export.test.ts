@@ -375,6 +375,23 @@ describe('export (dist worker)', () => {
     expect(svg).toContain('second');
   });
 
+  it('keeps the second message or refuses the diagram when a definition supplies the page break', async () => {
+    const document = join(workspace, 'docs/expanded.puml');
+    const blocks = findFileDiagrams([
+      '@startuml(id=defined)', '!define BREAK newpage', 'A -> B : first', 'BREAK', 'B -> A : second', '@enduml',
+      '@startuml(id=assigned)', '!$cut = "newpage"', 'A -> B : first', '$cut', 'B -> A : second', '@enduml',
+      '@startuml(id=inactive)', 'A -> B : first', '!if 0', 'newpage', '!endif', 'B -> A : second', '@enduml',
+    ].join('\n'), 'expanded');
+    const outcome = await exportAll(deps, document, 'images', blocks);
+    expect(outcome?.failed.map(({ name }) => name)).toEqual(['defined', 'assigned']);
+    for (const name of ['defined', 'assigned']) {
+      expect(existsSync(join(workspace, 'docs/images', name + '.svg'))).toBe(false);
+    }
+    const svg = readFileSync(join(workspace, 'docs/images/inactive.svg'), 'utf8');
+    expect(svg).toContain('first');
+    expect(svg).toContain('second');
+  });
+
   it('writes each diagram of a PlantUML file to a file of its own', async () => {
     const document = join(workspace, 'docs/flows.puml');
     const text = [
