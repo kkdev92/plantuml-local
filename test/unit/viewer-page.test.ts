@@ -225,6 +225,26 @@ describe('the viewer page', () => {
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
   };
 
+  it('finds words joined by a separate space element despite a small difference in font metrics', async () => {
+    const page = openPage();
+    const word = (x: number, y: number, text: string): string => `<text x="${x}" y="${y}" font-size="14">${text}</text>`;
+    // Without a canvas each character measures 14 units. Leave a gap of
+    // just over six units before the space in the first line.
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 160">' +
+      word(17, 30, 'Orders,') + word(121.15, 30, ' ') + word(135.15, 30, 'returns') +
+      word(17, 60, 'Orders,') + word(160, 60, ' ') + word(174, 60, 'returns') +
+      word(17, 90, 'Orders,') + word(121.15, 90, 'returns') +
+      word(17, 120, 'Orders,') + word(121.15, 120, ' ') + word(135.15, 140, 'returns') + '</svg>';
+    await page.show(svg);
+    page.press('/');
+    search(page, 'Orders, returns');
+    expect(page.byId('find-count').textContent).toBe('1 of 1');
+    search(page, 'Orders,returns');
+    expect(page.byId('find-count').textContent).toBe('No matches');
+    search(page, 'returns');
+    expect(page.byId('find-count').textContent).toBe('1 of 4');
+  });
+
   it('only follows a unique area at the match, leaving copy and composition to the search field', async () => {
     const page = openPage({ stage: { width: 500, height: 300, bar: 15 }, diagram: { width: 600, height: 6000 } });
     const { window, posted, byId } = page;

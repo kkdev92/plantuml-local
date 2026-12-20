@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or open an image. Re-exporting takes a separate choice.
 - *Find* in a PlantUML file's preview locates matching labels in the
   drawing. Press `/` to search and Enter or Shift+Enter to move between
-  them. The highlight stays out of copied and exported images.
+  them. Search can follow a phrase across separately drawn spaces.
+  The highlight stays out of copied and exported images.
 - *Go to Element Source* opens the line behind an element, link or
   message in a PlantUML file's preview. Ctrl+click (Cmd+click on macOS),
   use the context menu or press Ctrl+Enter (Cmd+Enter on macOS) on a
