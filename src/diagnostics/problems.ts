@@ -19,7 +19,7 @@
 import { EMOJI_UNAVAILABLE, remoteReferenceLine } from '../core/constants';
 import { bundledLibrary } from '../core/libraries';
 import { splitLines } from '../core/lines';
-import { RENDER_STOPS } from '../core/messages';
+import { INCLUDED_PAGES, RENDER_STOPS } from '../core/messages';
 import { notationLabel, unsupportedNotations } from '../core/notation';
 import { diagramShape } from '../core/shape';
 import type { PlantUmlBlock } from '../document/blocks';
@@ -159,6 +159,9 @@ export function renderProblems(
 
   if ('error' in outcome) {
     const message = outcome.error;
+    if (message === INCLUDED_PAGES) {
+      return atStart(PROBLEM_CODES.CAP001, labels.errorMessage(message));
+    }
     if (EMOJI_UNAVAILABLE.test(message)) {
       return atStart(PROBLEM_CODES.CAP001, labels.emojiUnavailable);
     }

@@ -1,4 +1,5 @@
 {
+  "An included file introduces a page break (newpage). Split the pages into separate diagrams.": "読み込んだファイルによって改ページ（newpage）が生じます。ページごとに独立した図に分けてください。",
   "Rendering diagram…": "図を描画しています…",
   "Could not render the diagram": "図を描画できませんでした",
   "There is no PlantUML code to render.": "図のソースコードが入力されていません。",

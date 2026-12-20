@@ -4,6 +4,9 @@ import * as vscode from 'vscode';
 
 import { INCLUDE_LIMITS } from '../core/constants';
 import { hasLocalInclude } from '../core/local-files';
+import { splitLines } from '../core/lines';
+import { INCLUDED_PAGES } from '../core/messages';
+import { diagramShape, hasStartLine } from '../core/shape';
 import type {
   DeliveredFile,
   DiagramRender,
@@ -17,6 +20,7 @@ import { RenderFailure, type Drawing } from '../render/client';
 import { includeAccess } from './access';
 import { describeIncludeFailure, describeIncludeFailures, type IncludeLabels } from './describe';
 import { DrawingFailure } from './drawings';
+import { includePathOf } from './directives';
 import { INCLUDE_EXTENSIONS } from './path-policy';
 import { contextOf, IncludeSession, inputRequestsOf, type IncludeAccess, type IncludeFailureReason } from './session';
 import type { ReadSnapshot } from './snapshot';
@@ -88,9 +92,19 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
     const { session, opened, access } = await openSession(vscode.Uri.parse(document), host, snapshot);
     const requests = (): DrawnRequest[] => drawnRequests(session, opened, describe);
     const looked = (): string[] => [...session.dependencies].map((path) => pathKey(opened(path)));
+    // Only files this drawing actually obtained, never additional reads.
+    // Keep each fragment once, even if the diagram names it many times.
+    const fragments = new Map<string, string>();
+    const load: IncludeLoader = async (path, from, kind) => {
+      const file = await session.load(path, from, kind);
+      if (from === null && kind === 'include' && /newpage/i.test(file.text) && !hasStartLine(file.text)) {
+        fragments.set(path, file.text);
+      }
+      return file;
+    };
     let drawing: Drawing;
     try {
-      drawing = await draw(source, dark, session.load, requests, looked);
+      drawing = await draw(source, dark, load, requests, looked);
     } finally {
       // Drawn from saved files alone, a drawing that looked at a file open
       // with unsaved changes — one read, or a place found empty that an
@@ -102,6 +116,9 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
     const { svg, libraries } = drawing;
     const dependencies = looked();
     host.remember?.(`${document}\n${source}`, dependencies);
+    if (fragments.size > 0 && fragmentBreaksPage(source, fragments)) {
+      throw new DrawingFailure(INCLUDED_PAGES, { requests: requests(), libraries }, dependencies);
+    }
     const styled = session.themes.length > 0 || session.whitePageLibrary;
     return {
       svg,
@@ -112,6 +129,28 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
       ...(snapshot === undefined ? {} : { inputs: drawnInputs(session, access, snapshot) }),
     };
   };
+}
+
+/** Check unambiguous, direct includes in their surrounding diagram. The
+ * engine alone selects sections, numbered diagrams and computed paths. */
+function fragmentBreaksPage(source: string, fragments: ReadonlyMap<string, string>): boolean {
+  const lines = splitLines(source);
+  const positions = new Map<string, number>();
+  for (const [index, line] of lines.entries()) {
+    const include = includePathOf(line);
+    if (include === null || !fragments.has(include.path)) {
+      continue;
+    }
+    const selected = line[include.end] === '!' || line.trimStart().startsWith('!includesub');
+    positions.set(include.path, selected || positions.has(include.path) ? -1 : index);
+  }
+  for (const [path, text] of fragments) {
+    const index = positions.get(path);
+    if (index !== undefined && index >= 0) {
+      lines[index] = text;
+    }
+  }
+  return diagramShape(lines.join('\n')).kind === 'pages';
 }
 
 /** What a drawing of `session` was drawn from: where it looked, what it asked for and the files `snapshot` delivered. */

@@ -234,12 +234,60 @@ function noteEndAt(
   return { closed: false, at: lines.length };
 }
 
+/** The engine draws only page one, even when a replacement supplied the
+ * break. Track literal replacements, without evaluating expressions or
+ * expanding the source that goes to the engine. A message mentioning a
+ * replacement is not itself a page break. */
+class PageBreaks {
+  private readonly names = new Map<string, string>();
+  private skipped = 0;
+
+  reads(line: string): boolean {
+    const text = line.trim();
+    if (this.skipped > 0) {
+      if (/^!if(?:n?def)?\b/.test(text)) {
+        this.skipped++;
+      } else if (/^!endif\b/.test(text)) {
+        this.skipped--;
+      } else if (this.skipped === 1 && /^!else(?:if)?\b/.test(text)) {
+        this.skipped = 0;
+      }
+      return false;
+    }
+    // Only the literal zero is known here. Even the word "false" is
+    // a non-empty string to the preprocessor.
+    if (/^!if[ \t]+0$/.test(text)) {
+      this.skipped = 1;
+      return false;
+    }
+    if (text.startsWith('!')) {
+      const defined = /^!define[ \t]+([\p{L}_][\p{L}\p{N}_]*)[ \t]+(.*)$/u.exec(text);
+      const assigned = /^!(?:(?:local|global)[ \t]+)?(\$?[\p{L}_][\p{L}\p{N}_]*)[ \t]*=[ \t]*(.*)$/u.exec(text);
+      const name = defined?.[1] ?? assigned?.[1] ?? /^!undef[ \t]+(\S+)$/.exec(text)?.[1];
+      if (name !== undefined) {
+        const value = defined?.[2] ?? /^"([^"]*)"$/.exec(assigned?.[2] ?? '')?.[1] ?? '';
+        if (NEWPAGE.test(value)) {
+          this.names.set(name, value);
+        } else {
+          this.names.delete(name);
+        }
+      }
+      return false;
+    }
+    const word = this.names.size === 0 ? undefined : /^(\$?[\p{L}_][\p{L}\p{N}_]*)(?=$|[\s:])/u.exec(text)?.[1];
+    const replacement = word === undefined ? undefined : this.names.get(word);
+    const command = word !== undefined && replacement !== undefined ? replacement + text.slice(word.length) : text;
+    return NEWPAGE.test(command) && !NEWPAGE_MESSAGE.test(command);
+  }
+}
+
 export function diagramShape(source: string): DiagramShape {
   let startLine: number | null = null;
   let startDirective = '';
   let lineBefore: number | null = null;
   let secondStart: number | null = null;
   let newpage: number | null = null;
+  let pages = new PageBreaks();
   // Until an explicit start line, this may be an implicit UML diagram.
   let checkPages = true;
   let firstCommand = true;
@@ -251,6 +299,7 @@ export function diagramShape(source: string): DiagramShape {
       if (startLine === null) {
         startLine = index;
         newpage = null;
+        pages = new PageBreaks();
         checkPages = start[2]?.toLowerCase() === 'uml';
         firstCommand = true;
         startDirective = `${start[1] ?? '@'}start${start[2] ?? 'uml'}`;
@@ -276,7 +325,7 @@ export function diagramShape(source: string): DiagramShape {
       checkPages = false;
     }
     firstCommand = false;
-    if (checkPages && newpage === null && NEWPAGE.test(line) && !NEWPAGE_MESSAGE.test(line)) {
+    if (checkPages && newpage === null && pages.reads(line)) {
       newpage = index;
     }
   });

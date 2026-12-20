@@ -1,5 +1,8 @@
 import { BUNDLED_LIBRARIES, bundledLibrary } from './libraries';
 
+/** The diagram would lose the pages that follow a break in a local file. */
+export const INCLUDED_PAGES = 'An included file introduces a page break (newpage). Split the pages into separate diagrams.';
+
 /** Localises known renderer errors and warnings, preserving unknown details. */
 export interface MessageLocalizer {
   t(message: string, ...args: string[]): string;
@@ -72,6 +75,8 @@ export function errorMessage(message: string, l10n: MessageLocalizer): string {
 
 function translateDetail(detail: string, l10n: MessageLocalizer): string {
   switch (detail) {
+    case INCLUDED_PAGES:
+      return l10n.t('An included file introduces a page break (newpage). Split the pages into separate diagrams.');
     case RENDER_STOPS.timedOut:
       return l10n.t('Rendering timed out. Try simplifying the diagram or reducing the number of included files.');
     case RENDER_STOPS.workerExited:

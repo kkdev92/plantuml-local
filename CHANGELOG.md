@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A page break supplied by a simple definition, variable or directly
+  included local fragment could leave only the first page in the preview
+  and the exported image. The check now reports these breaks and skips
+  a break in the first branch of `!if 0`. Computed commands and nested
+  includes can still hide page breaks.
+
 ## [1.2.2] - 2026-12-19
 
 ### Security
