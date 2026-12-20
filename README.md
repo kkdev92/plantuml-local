@@ -41,7 +41,7 @@ Before reporting a problem or working on this project, read the [project guide](
 ## Features
 
 - **Built-in Preview**: Diagrams appear in the same Markdown preview you already use
-- **`.puml` Files**: PlantUML files open as their own language, with folding, an outline and a preview beside the editor that zooms, shows an optional minimap, exports PNG and copies the diagram
+- **`.puml` Files**: PlantUML files open as their own language, with folding, an outline and a preview beside the editor. Find labels with `/`, zoom, use the minimap, export PNG or copy the diagram
 - **Local Includes**: `!include`, `!includesub` and `!theme … from` read shared definitions, sections and themes from the files of your workspace folder, in a trusted workspace
 - **Syntax Highlighting**: ```` ```plantuml ```` blocks and `.puml` files are coloured in the editor, following the syntax the bundled engine accepts
 - **Offline Rendering**: No Java, no PlantUML server, no network connection required — nothing to install besides the extension

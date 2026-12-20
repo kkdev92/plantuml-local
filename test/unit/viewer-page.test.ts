@@ -7,7 +7,7 @@ import { viewerBody } from '../../src/viewer/viewer';
 
 /**
  * The diagram viewer's page in happy-dom: the body the extension writes, its
- * style sheet, and zoom.js then viewer.js run as the page runs them. happy-dom
+ * style sheet, and the scripts run as the page runs them. happy-dom
  * lays nothing out, so what depends on the page's size is here only where a
  * test gives the sizes (`Laid`); what the page decides from its elements and
  * events is: the focus and keys of its toolbar, the end of a drag, and the
@@ -29,6 +29,10 @@ const labels = {
   actualSize: 'Actual Size',
   minimap: { label: 'Minimap', help: 'Overview', fits: 'Fits', small: 'Small' },
   zoomToArea: 'Zoom to Area',
+  find: {
+    button: 'Find', label: 'Find labels in diagram', next: 'Next label', previous: 'Previous label',
+    close: 'Close search', none: 'No matches', count: '{0} of {1}', partial: 'Some labels skipped', unavailable: 'No searchable labels',
+  },
   zoomLevel: 'Zoom {0}',
   exportPng: 'Export Diagram as PNG',
   copySvgText: 'Copy Diagram as SVG Text',
@@ -57,7 +61,7 @@ interface Page {
   /** Each zoom button's `tabIndex`, in their order. */
   stops(): number[];
   /** Posts a drawing as the extension does, and waits until the page shows it. */
-  show(): Promise<void>;
+  show(svg?: string, kept?: boolean): Promise<void>;
   /** Presses the key where the focus is; whether the page took it. */
   press(key: string): boolean;
   /** Sends a pointer event to the stage. */
@@ -99,7 +103,7 @@ function layOut(window: Window, { stage: room, diagram }: Laid): void {
       top = Math.min(Math.max(0, value), furthest());
     },
   });
-  Object.defineProperty(stage, 'getBoundingClientRect', { value: () => ({ width: room.width, height: room.height }) });
+  Object.defineProperty(stage, 'getBoundingClientRect', { value: () => ({ left: 0, top: 0, width: room.width, height: room.height }) });
   Object.defineProperty(image, 'offsetLeft', { get: () => (Math.max(width(), px(canvas.style.width)) - px(image.style.width)) / 2 });
   Object.defineProperty(image, 'offsetTop', { get: () => (Math.max(room.height, px(canvas.style.height)) - px(image.style.height)) / 2 });
   const images = window.HTMLImageElement.prototype;
@@ -153,11 +157,9 @@ function openPage(laid?: Laid): Page {
   } else {
     layOut(window, laid);
   }
-  // The page loads the two as classic scripts, where viewer.js sees the
-  // names zoom.js declares; happy-dom runs each script apart, so here they
-  // run as one.
+  // Classic scripts share a scope in the webview. Run them as one here.
   const script = document.createElement('script');
-  script.textContent = `${read('zoom.js')}\n${read('viewer.js')}`;
+  script.textContent = `${read('zoom.js')}\n${read('find.js')}\n${read('viewer.js')}`;
   document.body.append(script);
   expect(window.happyDOM.virtualConsolePrinter.readAsString()).toBe('');
   const tools = Array.from(document.querySelectorAll<HTMLElement>('#tools button'));
@@ -168,7 +170,8 @@ function openPage(laid?: Laid): Page {
     byId,
     focused: () => document.activeElement?.id,
     stops: () => tools.map((button) => button.tabIndex),
-    async show() {
+    async show(svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"></svg>', kept = false) {
+      const before = image.src;
       window.dispatchEvent(new window.MessageEvent('message', { origin: ORIGIN, data: { type: 'minimapState', enabled: false } }));
       window.dispatchEvent(new window.MessageEvent('message', { origin: ORIGIN,
         data: { type: 'diagrams', items: ['Checkout'], selected: 0, keep: {}, listRevision: 1, targetToken: 1, generation: 1 },
@@ -178,14 +181,14 @@ function openPage(laid?: Laid): Page {
           origin: ORIGIN,
           data: {
             type: 'render', targetToken: 1, generation: 1,
-            svg: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"></svg>',
+            svg, kept,
             label: 'Checkout',
             backdrop: '#ffffff',
             key: 'checkout',
           },
         })
       );
-      await vi.waitFor(() => expect(image.hidden).toBe(false));
+      await vi.waitFor(() => expect(!image.hidden && image.src !== before).toBe(true));
     },
     press(key) {
       const event = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
@@ -199,6 +202,102 @@ function openPage(laid?: Laid): Page {
 }
 
 describe('the viewer page', () => {
+  const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 3000">' +
+    '<text x="30" y="2900" font-size="14">決済拒否 &amp; Retry</text>' +
+    '<text x="10" y="100" font-size="16">決</text><text x="26" y="100" font-size="16">済</text>' +
+    '<text x="42" y="100" font-size="16">拒否</text></svg>';
+  const search = ({ byId, window }: Page, text: string): void => {
+    const input = byId('find-input');
+    Object.assign(input, { value: text });
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+
+  it('finds labels in reading order across adjacent Japanese characters and cycles in both directions', async () => {
+    const page = openPage({ stage: { width: 500, height: 300, bar: 15 }, diagram: { width: 600, height: 6000 } });
+    await page.show(drawing);
+    const { byId, stage, window } = page;
+    expect(page.press('/')).toBe(true);
+    expect(page.focused()).toBe('find-input');
+    search(page, '決済拒否');
+    expect(byId('find-count').textContent).toBe('1 of 2');
+    expect(byId('find-hit').hidden).toBe(false);
+    expect(stage.scrollTop).toBeLessThan(300);
+    expect(page.press('Enter')).toBe(true);
+    expect(byId('find-count').textContent).toBe('2 of 2');
+    expect(stage.scrollTop).toBeGreaterThan(5400);
+    byId('find-next').click();
+    expect(stage.scrollTop).toBeLessThan(300);
+    byId('find-input').focus();
+    byId('find-input').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
+    expect(stage.scrollTop).toBeGreaterThan(5400);
+    const before = byId('find-hit').style.top;
+    byId('zoom-in').click();
+    expect(byId('find-hit').style.top).not.toBe(before);
+    byId('find-previous').click();
+    expect(stage.scrollTop).toBeLessThan(300);
+    expect(page.press('Escape')).toBe(true);
+    expect(byId('find-bar').hidden).toBe(true);
+    expect(byId('find-hit').hidden).toBe(true);
+    expect(page.focused()).toBe('stage');
+  });
+
+  it('keeps typing in the search field local, decodes text, and drops highlights on redraw and error', async () => {
+    const page = openPage();
+    await page.show(drawing);
+    const { byId } = page;
+    byId('find').click();
+    search(page, '& reTRY');
+    expect(byId('find-count').textContent).toBe('1 of 1');
+    for (const key of ['0', '1', 'z', 'w', '/', 'ArrowLeft']) {
+      expect(page.press(key)).toBe(false);
+    }
+    search(page, '.*');
+    expect(byId('find-count').textContent).toBe('No matches');
+    expect(byId('find-hit').hidden).toBe(true);
+    search(page, 'Retry');
+    await page.show(drawing.replace('Retry', 'Cancel'));
+    expect(byId('find-hit').hidden).toBe(true);
+    await page.show(drawing);
+    expect(byId('find-hit').hidden).toBe(false);
+    await page.show(drawing, true);
+    expect(byId('find').hasAttribute('disabled')).toBe(true);
+    expect(byId('find-bar').hidden).toBe(true);
+    expect(byId('find-hit').hidden).toBe(true);
+  });
+
+  it('leaves Enter to an input method and clears the search on switching diagrams', async () => {
+    const page = openPage();
+    await page.show(drawing);
+    const { byId, window } = page;
+    page.press('/');
+    search(page, '決済');
+    const enter = new window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true });
+    byId('find-input').dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false);
+    expect(byId('find-count').textContent).toBe('1 of 2');
+    byId('diagrams').dispatchEvent(new window.Event('change'));
+    expect(byId('find-bar').hidden).toBe(true);
+    expect(byId('find-hit').hidden).toBe(true);
+    expect(byId('find-input')).toHaveProperty('value', '');
+  });
+
+  it('excludes definitions, rotated and hidden text and reports limited coverage', async () => {
+    const page = openPage();
+    const word = '<text x="20" y="20" font-size="14">Retry</text>';
+    await page.show(drawing.replace('</svg>', '<defs>' + word + '</defs><g transform="rotate(90)">' +
+      word + '</g><g display="none">' + word + '</g></svg>'));
+    page.press('/');
+    search(page, 'retry');
+    expect(page.byId('find-count').textContent).toContain('1 of 1');
+    expect(page.byId('find-count').textContent).toContain('Some labels skipped');
+    await page.show('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><path d="M0 0"/></svg>');
+    expect(page.byId('find-count').textContent).toContain('No searchable labels');
+    expect(page.byId('find-hit').hidden).toBe(true);
+    await page.show(drawing.replace('</svg>', ' '.repeat(2 * 1024 * 1024) + '</svg>'));
+    expect(page.byId('find-count').textContent).toContain('No searchable labels');
+    expect(page.byId('find-hit').hidden).toBe(true);
+  });
+
   it('disables image actions during a switch and releases a superseded decode on clear', async () => {
     const page = openPage();
     await page.show();
@@ -292,6 +391,23 @@ describe('the viewer page', () => {
     const second = pending;
     window.dispatchEvent(new window.Event('pagehide'));
     await expect(second).rejects.toThrow('Not taken.');
+  });
+
+  it('keeps the minimap clear of a match in the bottom right until the search closes', async () => {
+    const page = openPage({ stage: { width: 500, height: 300, bar: 0 }, diagram: { width: 500, height: 5000 } });
+    const { byId } = page;
+    await page.show(drawing);
+    const mini = byId('minimap');
+    Object.defineProperty(byId('find-hit'), 'getBoundingClientRect', {
+      value: () => ({ top: 260, bottom: 282, left: 421, right: 475 }),
+    });
+    byId('minimap-toggle').click();
+    page.press('/');
+    search(page, 'retry');
+    await vi.waitFor(() => expect(mini.hidden).toBe(false));
+    expect(Number.parseFloat(mini.style.top)).toBeLessThan(100);
+    page.press('Escape');
+    await vi.waitFor(() => expect(Number.parseFloat(mini.style.top)).toBeGreaterThan(200));
   });
 
   it('discards obsolete thumbnail decodes and retries a failed thumbnail only when requested', async () => {

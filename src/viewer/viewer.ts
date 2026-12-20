@@ -152,6 +152,17 @@ export interface ToolbarLabels {
   actualSize: string;
   /** The toggle that has a drag mark an area to zoom to. */
   zoomToArea: string;
+  find: {
+    button: string;
+    label: string;
+    previous: string;
+    next: string;
+    close: string;
+    count: string;
+    none: string;
+    partial: string;
+    unavailable: string;
+  };
   minimap: { label: string; help: string; fits: string; small: string };
   /** What a screen reader is told of a zoom it changed, the percentage in place of `{0}`. */
   zoomLevel: string;
@@ -189,6 +200,7 @@ export interface ToolbarLabels {
  * VS Code's own announcements do.
  */
 export function viewerBody(labels: ToolbarLabels, escape: (text: string) => string): string {
+  const { find } = labels;
   const button = (id: string, text: string, label: string, key: string, more = ''): string =>
     `<button id="${id}" type="button" aria-label="${escape(label)}" title="${escape(`${label} (${key})`)}"${more}>${escape(text)}</button>`;
   return [
@@ -205,6 +217,7 @@ export function viewerBody(labels: ToolbarLabels, escape: (text: string) => stri
     `<button id="minimap-toggle" type="button" aria-pressed="false" aria-describedby="minimap-help" disabled>${escape(labels.minimap.label)}</button>`,
     `<span id="minimap-help" hidden data-help="${escape(labels.minimap.help)}" data-fits="${escape(labels.minimap.fits)}" data-small="${escape(labels.minimap.small)}">${escape(labels.minimap.help)}</span>`,
     '</div>',
+    button('find', find.button, find.label, '/', ' aria-controls="find-bar" aria-expanded="false" disabled'),
     '<div id="actions">',
     `<button id="export-png" type="button" aria-label="${escape(labels.exportPng)}" title="${escape(labels.exportPng)}">PNG</button>`,
     `<button id="copy-png" type="button" aria-label="${escape(labels.copy.label)}" title="${escape(labels.copy.label)}"` +
@@ -216,13 +229,21 @@ export function viewerBody(labels: ToolbarLabels, escape: (text: string) => stri
     '</div>',
     '</div>',
     '</header>',
+    `<div id="find-bar" role="search" aria-label="${escape(find.label)}" hidden>`,
+    `<input id="find-input" type="text" maxlength="256" autocomplete="off" spellcheck="false" aria-label="${escape(find.label)}" placeholder="${escape(find.label)}">`,
+    `<span id="find-count" data-count="${escape(find.count)}" data-none="${escape(find.none)}" ` +
+      `data-partial="${escape(find.partial)}" data-unavailable="${escape(find.unavailable)}"></span>`,
+    button('find-previous', '↑', find.previous, 'Shift+Enter'),
+    button('find-next', '↓', find.next, 'Enter'),
+    button('find-close', '×', find.close, 'Esc'),
+    '</div>',
     // Shown over a diagram kept from before an error, which it then
     // describes with the status line.
     `<div id="kept" hidden>${escape(labels.kept)}</div>`,
     // Focused, the drawing area is described by the status line. The
     // marquee outlines an area being marked to zoom to.
     '<main id="stage" tabindex="0" aria-describedby="status"><div id="canvas">' +
-      '<img id="diagram" alt="" hidden draggable="false"><div id="marquee" hidden></div></div></main>',
+      '<img id="diagram" alt="" hidden draggable="false"><div id="find-hit" hidden></div><div id="marquee" hidden></div></div></main>',
     '<div id="minimap" aria-hidden="true" hidden><div id="minimap-content"><img id="minimap-image" alt="" draggable="false"><div id="minimap-view"></div></div></div>',
     '<div id="announcer"><div role="status"></div><div role="status"></div></div>',
   ].join('');

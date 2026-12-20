@@ -55,7 +55,7 @@ stays as the panel is resized, where the fit of the whole diagram follows the
 panel. `Home` and `End` scroll to the top and the bottom of the diagram, with
 Shift to its left and right edges, and `C` to its centre; the panel's context
 menu has these, *Zoom to Area* and *Fit to Width* too.
-None of these keys does anything while the list of diagrams has the focus.
+These shortcuts leave the diagram list and the search field free for typing.
 The panel keeps each diagram’s zoom and position as you edit or hide the
 panel. For unnamed diagrams or duplicate IDs, it follows the opening line.
 If that line is replaced or the diagram becomes ambiguous, choose it again
@@ -64,6 +64,23 @@ including edits waiting for a preview refresh. The PNG button beside them export
 the diagram shown as *Export Diagram as PNG* does, at its own size and scale
 rather than the zoom of the panel, and in the palette of exports: light,
 whatever the editor theme, unless `plantumlLocal.exportTheme` says otherwise.
+
+**Find a label.** Choose *Find* or press `/` in the drawing area of a
+PlantUML file's preview. Type part of a label to highlight it. Press Enter
+for the next match, Shift+Enter for the previous one, or use the arrows
+beside the count. Both directions wrap. Esc closes the search and leaves
+you at the match. The first match brings a zoomed-out diagram up to 100%.
+The highlight stays in place as you zoom. If the minimap would cover
+the match, it moves to the top right.
+
+The count is per label, ignoring case. Search reads horizontal text in
+the displayed diagram. It can join adjacent characters on the same line,
+including Japanese. Pictures, text drawn as shapes and rotated labels are
+outside its scope. It checks up to 10,000 text elements in SVGs of up to
+2,097,152 characters. For other text, search the source in the editor.
+The search field is local to this preview. It closes when you switch
+diagrams or the preview keeps an older drawing after an error. The search
+and highlight do not change the source, clipboard image or exported files.
 
 Turn on *Minimap* to see the whole diagram and an outline of the current
 view. Click the small image to centre the view there at the current zoom.

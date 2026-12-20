@@ -63,6 +63,7 @@ const REQUIRED = [
   'extension/media/plantuml.css',
   'extension/media/viewer/viewer.js',
   'extension/media/viewer/zoom.js',
+  'extension/media/viewer/find.js',
   'extension/media/viewer/viewer.css',
   'extension/media/png/png.js',
   'extension/media/png/copy.js',

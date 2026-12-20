@@ -72,6 +72,8 @@ select {
 }
 
 #tools button,
+#find,
+#find-bar button,
 #export-png,
 #copy-png,
 #copy-svg {
@@ -86,6 +88,8 @@ select {
 }
 
 #tools button:hover:not(:disabled),
+#find:hover:not(:disabled),
+#find-bar button:hover:not(:disabled),
 #export-png:hover,
 #copy-png:hover,
 #copy-svg:hover {
@@ -103,9 +107,47 @@ select {
 	background: var(--vscode-button-hoverBackground);
 }
 
-#tools button:disabled {
+#tools button:disabled,
+#find:disabled,
+#find-bar button:disabled {
 	opacity: 0.5;
 	cursor: default;
+}
+
+#find-bar:not([hidden]) {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 0.25rem;
+	padding: 0.3rem 1rem;
+	background: var(--vscode-editorWidget-background);
+	border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+
+#find-input {
+	flex: 1 1 10rem;
+	min-width: 4rem;
+	max-width: 24rem;
+	font: inherit;
+	padding: 0.2rem 0.4rem;
+	border: 1px solid var(--vscode-input-border, transparent);
+	color: var(--vscode-input-foreground);
+	background: var(--vscode-input-background);
+}
+
+#find-count {
+	font-variant-numeric: tabular-nums;
+	padding: 0 0.25rem;
+}
+
+#find-hit {
+	position: absolute;
+	pointer-events: none;
+	outline: 2px solid var(--vscode-editor-findMatchBorder, var(--vscode-focusBorder));
+	outline-offset: 2px;
+	box-shadow: 0 0 0 5px var(--vscode-editor-background);
+	background: var(--vscode-editor-findMatchHighlightBackground, #ffcc0033);
 }
 
 #zoom {
@@ -119,6 +161,7 @@ select {
    colour of the focus in the default themes, and in a high contrast theme it
    would only change the colour of the border. */
 button:focus-visible,
+#find-input:focus-visible,
 select:focus-visible {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: 2px;

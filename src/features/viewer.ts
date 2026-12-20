@@ -111,6 +111,17 @@ export function registerViewers(module: ModuleBuilder): void {
         fit: l10n.t('Fit to Window'),
         actualSize: l10n.t('Actual Size'),
         zoomToArea: l10n.t('Zoom to Area'),
+        find: {
+          button: l10n.t('Find'),
+          label: l10n.t('Find labels in diagram'),
+          previous: l10n.t('Previous label'),
+          next: l10n.t('Next label'),
+          close: l10n.t('Close search'),
+          count: l10n.t('{0} of {1}', '{0}', '{1}'),
+          none: l10n.t('No matches'),
+          partial: l10n.t('Some labels skipped'),
+          unavailable: l10n.t('No searchable labels'),
+        },
         minimap: {
           label: l10n.t('Minimap'),
           help: l10n.t('Show the whole diagram and the current view. Click the image to move. Tab to the drawing area to pan with the arrow keys.'),
@@ -148,8 +159,7 @@ export function registerViewers(module: ModuleBuilder): void {
           // Blob URLs are how the page shows the SVG, as an image.
           csp: generateCSP(panel.webview, { nonce, imgSrc: ['blob:'] }),
           styles: [panel.webview.asWebviewUri(vscode.Uri.joinPath(media, 'viewer.css')).toString()],
-          // zoom.js first: the page takes its zoom from it.
-          scripts: ['zoom.js', 'viewer.js'].map((file) => panel.webview.asWebviewUri(vscode.Uri.joinPath(media, file)).toString()),
+          scripts: ['zoom.js', 'find.js', 'viewer.js'].map((file) => panel.webview.asWebviewUri(vscode.Uri.joinPath(media, file)).toString()),
           nonce,
           body: viewerBody(toolbar, escapeHtml),
         });
