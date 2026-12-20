@@ -14,6 +14,18 @@ editor's own group (or hold Alt on the button). A panel left open comes back
 when VS Code restarts. It restores a unique diagram ID, or a lone diagram
 named after the file. Otherwise, choose the diagram again from the list.
 
+**Compare two local diagrams.** For a before-and-after review, use two
+self-contained PlantUML files, each with one diagram.
+
+1. Open the first file and run *PlantUML Local: Open Diagram Preview to the Side*.
+2. Click the source editor on the left and open the second file there.
+3. Run *PlantUML Local: Open Diagram Preview* in that group. Check the two
+   file names in the tab titles. Use `/` in either drawing to find a changed label.
+
+Both previews follow edits. They read local includes from the current
+workspace. If the files depend on a shared definition, opening an older
+copy of the source alone cannot show how the diagram looked at that time.
+
 A line being typed is often not yet one PlantUML can read. While the source
 of the diagram has such an error, the panel keeps showing the diagram as it
 was last drawn, under a notice that it is the diagram from before the error,

@@ -154,6 +154,13 @@ how complex the diagram is. With the log at Debug (see
 a line for each render answered: how long it took in all, how much of that it
 waited behind renders asked for before it, and how much its own turn took.
 
+To check a slow edit, let the first preview finish, then change one
+message. In **Output → PlantUML Local**, compare the time spent waiting
+with the time spent drawing. If several diagrams are queued, a long
+wait on the last one can come from earlier drawings. If its own turn
+is slow, try the same diagram on its own. Keep its includes and theme
+the same for the comparison.
+
 If a diagram looks stale, run `PlantUML Local: Clear Render Cache and Re-render`
 from the Command Palette.
 
