@@ -380,11 +380,12 @@ describe('export (dist worker)', () => {
     const blocks = findFileDiagrams([
       '@startuml(id=defined)', '!define BREAK newpage', 'A -> B : first', 'BREAK', 'B -> A : second', '@enduml',
       '@startuml(id=assigned)', '!$cut = "newpage"', 'A -> B : first', '$cut', 'B -> A : second', '@enduml',
+      '@startuml(id=joined)', '!$cut = "new" + "page"', 'A -> B : first', '$cut', 'B -> A : second', '@enduml',
       '@startuml(id=inactive)', 'A -> B : first', '!if 0', 'newpage', '!endif', 'B -> A : second', '@enduml',
     ].join('\n'), 'expanded');
     const outcome = await exportAll(deps, document, 'images', blocks);
-    expect(outcome?.failed.map(({ name }) => name)).toEqual(['defined', 'assigned']);
-    for (const name of ['defined', 'assigned']) {
+    expect(outcome?.failed.map(({ name }) => name)).toEqual(['defined', 'assigned', 'joined']);
+    for (const name of ['defined', 'assigned', 'joined']) {
       expect(existsSync(join(workspace, 'docs/images', name + '.svg'))).toBe(false);
     }
     const svg = readFileSync(join(workspace, 'docs/images/inactive.svg'), 'utf8');

@@ -26,15 +26,16 @@ To keep a sequence diagram on one page, put `ignore newpage` first, just
 after `@startuml` if present. Blank lines and comments may precede it.
 The engine then draws the messages on both sides of each break together.
 The check recognises a break written directly, one supplied by a simple
-`!define BREAK newpage` or `!$cut = "newpage"` when the name starts a command,
+`!define BREAK newpage` or a string assignment such as `!$cut = "newpage"`
+or `!$cut = "new" + "page"` when the name starts a command,
 and one in a local fragment included directly by its path. It skips the
 first branch of `!if 0`. It only relies on `ignore newpage` as the first
 command.
 
 The engine returns the first page without a page count. The check reads the
 source and cannot follow every expansion. In particular, nested includes,
-selected sections, repeated or computed paths and expressions that build a
-command can still hide a break. Other conditions can cause the check to flag
+selected sections, repeated or computed paths and expressions that combine
+variables can still hide a break. Other conditions can cause the check to flag
 a line the engine skips. For a diagram you share, keep page breaks explicit
 and check the last message in the image.
 

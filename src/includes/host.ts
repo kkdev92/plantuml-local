@@ -98,7 +98,7 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
     const fragments = new Map<string, string>();
     const load: IncludeLoader = async (path, from, kind) => {
       const file = await session.load(path, from, kind);
-      if (from === null && kind === 'include' && /newpage/i.test(file.text) && !hasStartLine(file.text)) {
+      if (from === null && kind === 'include' && /newpage|"[ \t]*\+[ \t]*"/i.test(file.text) && !hasStartLine(file.text)) {
         fragments.set(path, file.text);
       }
       return file;
