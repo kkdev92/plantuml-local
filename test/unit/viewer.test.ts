@@ -609,6 +609,11 @@ describe('viewerBody', () => {
     unwritten: 'Not taken.',
   };
 
+  const find = {
+    button: 'Find', label: 'Find labels in diagram', next: 'Next label', previous: 'Previous label',
+    close: 'Close search', none: 'No matches', count: '{0} of {1}', partial: 'Some labels skipped', unavailable: 'No searchable labels',
+  };
+
   it('has a toolbar whose buttons name what they do and the key that does it too', () => {
     const body = viewerBody(
       {
@@ -620,6 +625,7 @@ describe('viewerBody', () => {
         actualSize: 'Actual Size',
         minimap: { label: 'Minimap', help: 'Overview', fits: 'Fits', small: 'Small' },
         zoomToArea: 'Zoom to Area',
+        find,
         zoomLevel: 'Zoom {0}',
         exportPng: 'Export Diagram as PNG',
         copySvgText: 'Copy Diagram as SVG Text',
@@ -647,17 +653,18 @@ describe('viewerBody', () => {
     // Copy, which carries what the page says of a copy, then Copy SVG.
     expect(body).toContain('<div id="bar"><div id="tools" role="toolbar"');
     expect(body).toContain(
-      '</div><div id="actions"><button id="export-png" type="button" aria-label="Export Diagram as PNG" title="Export Diagram as PNG">PNG</button>' +
+      '<div id="actions"><button id="export-png" type="button" aria-label="Export Diagram as PNG" title="Export Diagram as PNG">PNG</button>' +
         '<button id="copy-png" type="button" aria-label="Copy Diagram as PNG" title="Copy Diagram as PNG"' +
         ' data-copying="Copying…" data-copied="Copied." data-failed="Could not copy: {0}" data-unmade="No PNG." data-unwritten="Not taken.">Copy</button>' +
         '<button id="copy-svg" type="button" aria-label="Copy Diagram as SVG Text" title="Copy Diagram as SVG Text">Copy SVG</button></div></div></header>'
     );
     // Over the drawing area, the words that mark a diagram kept from before
     // an error: hidden, and no part of what describes the area, until then.
-    expect(body).toContain('</header><div id="kept" hidden>Before the error</div><main id="stage" tabindex="0" aria-describedby="status">');
+    expect(body).toContain('title="Find labels in diagram (/)"');
+    expect(body).toContain('<div id="kept" hidden>Before the error</div><main id="stage" tabindex="0" aria-describedby="status">');
     // With the outline of an area being marked, over the diagram and hidden until then.
     expect(body).toContain(
-      '<div id="canvas"><img id="diagram" alt="" hidden draggable="false"><div id="marquee" hidden></div></div></main>'
+      '<div id="canvas"><img id="diagram" alt="" hidden draggable="false"><div id="find-hit" hidden></div><div id="marquee" hidden></div></div></main>'
     );
   });
 
@@ -672,6 +679,7 @@ describe('viewerBody', () => {
         actualSize: 'Actual Size',
         minimap: { label: 'Minimap', help: 'Overview', fits: 'Fits', small: 'Small' },
         zoomToArea: 'Zoom to Area',
+        find,
         zoomLevel: 'Zoom {0}',
         exportPng: 'Export Diagram as PNG',
         copySvgText: 'Copy Diagram as SVG Text',
@@ -701,6 +709,7 @@ describe('viewerBody', () => {
         actualSize: 'x',
         minimap: { label: 'Minimap', help: 'Overview', fits: 'Fits', small: 'Small' },
         zoomToArea: '<dfn>',
+        find: { ...find, label: '<dfn>', count: '<kbd>{0}' },
         zoomLevel: '<kbd>{0}',
         exportPng: '<i>',
         copySvgText: '<svg>',

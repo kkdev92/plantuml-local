@@ -57,6 +57,8 @@ describe('viewer (dist)', () => {
     const html = panel?.webview.html ?? '';
     expect(html.indexOf('/media/viewer/zoom.js"')).toBeGreaterThan(-1);
     expect(html.indexOf('/media/viewer/zoom.js"')).toBeLessThan(html.indexOf('/media/viewer/viewer.js"'));
+    expect(html.indexOf('/media/viewer/find.js"')).toBeGreaterThan(-1);
+    expect(html.indexOf('/media/viewer/find.js"')).toBeLessThan(html.indexOf('/media/viewer/viewer.js"'));
     // The zoom toolbar, its buttons named in the display language.
     expect(panel?.webview.html).toContain('<div id="tools" role="toolbar" aria-label="Diagram zoom">');
     for (const label of ['Zoom Out', 'Zoom In', 'Fit to Window', 'Actual Size', 'Zoom to Area']) {

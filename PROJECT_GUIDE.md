@@ -351,10 +351,11 @@ PlantUML draws `sprite` definitions — the mechanism behind icon sets such as A
 
 #### The `.puml` preview panel
 
-The preview of a `.puml` file is a webview of this extension's own, and runs two scripts, `media/viewer/viewer.js` and the zoom it takes from `media/viewer/zoom.js`.
+The preview of a `.puml` file is a webview of this extension's own. It runs `media/viewer/viewer.js` with `zoom.js` and `find.js` from the same directory.
 
 - It receives the same sanitised SVG and shows it through an `<img>` holding a Blob URL, so the SVG is treated as an image: nothing in it can run, even something the sanitiser missed.
 - The minimap shares the displayed image’s Blob URL.
+- On a search, the page reads label text and positions from a separate XML document parsed from the sanitised SVG. It never inserts those nodes into the page. The search term stays in the webview and is excluded from its saved state.
 - The PNG its Copy button puts on the clipboard is drawn the same way: the page reads the SVG as an image from a Blob URL, draws it onto a canvas and writes the PNG to the clipboard.
 - The panel's Content-Security-Policy is `default-src 'none'` with scripts allowed by nonce only and images from the panel's own source, `data:` and `blob:`; it may load files from `media/viewer` only, and has forms disabled.
 - The page acts only on messages carrying its own origin, which is how VS Code's frame around it delivers the extension's messages.

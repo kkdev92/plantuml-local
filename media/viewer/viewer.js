@@ -98,6 +98,118 @@
   let settling = undefined;
   let zooming = undefined;
 
+  const findButton = /** @type {HTMLButtonElement} */ (document.getElementById('find'));
+  const findBar = /** @type {HTMLElement} */ (document.getElementById('find-bar'));
+  const query = /** @type {HTMLInputElement} */ (document.getElementById('find-input'));
+  const count = /** @type {HTMLElement} */ (document.getElementById('find-count'));
+  const previous = /** @type {HTMLButtonElement} */ (document.getElementById('find-previous'));
+  const nextMatch = /** @type {HTMLButtonElement} */ (document.getElementById('find-next'));
+  const hit = /** @type {HTMLElement} */ (document.getElementById('find-hit'));
+  // Never part of the saved state or a message to the extension.
+  let searchable = '';
+  /** @type {ReturnType<typeof viewerLabels> | null} */
+  let index = null;
+  /** @type {ReturnType<typeof viewerLabels>['labels']} */
+  let matches = [];
+  let current = 0;
+
+  function highlight() {
+    const box = matches[current];
+    hit.hidden = !box || size === null;
+    if (box && size !== null) {
+      const width = size.width * zoom;
+      const height = size.height * zoom;
+      hit.style.left = `${at.left + box.left * width}px`;
+      hit.style.top = `${at.top + box.top * height}px`;
+      hit.style.width = `${box.width * width}px`;
+      hit.style.height = `${box.height * height}px`;
+    }
+  }
+
+  function revealMatch(position) {
+    current = matches.length === 0 ? 0 : (position + matches.length) % matches.length;
+    previous.disabled = nextMatch.disabled = matches.length === 0;
+    const box = matches[current];
+    if (box && size !== null) {
+      // A long diagram can fit at just a few percent. Bring the label up
+      // to its natural size, but keep a closer view the user has chosen.
+      view = {
+        fit: false, zoom: Math.max(1, zoom),
+        x: (box.left + box.width / 2) * size.width,
+        y: (box.top + box.height / 2) * size.height,
+      };
+      apply();
+      remember();
+    } else {
+      highlight();
+      scheduleMinimap();
+    }
+    const words = count.dataset;
+    let result;
+    if (index !== null && index.labels.length === 0) {
+      result = words.unavailable;
+    } else if (query.value) {
+      result = !box ? words.none : words.count?.replace('{0}', String(current + 1)).replace('{1}', String(matches.length));
+      if (index?.partial) {
+        result += ' · ' + words.partial;
+      }
+    }
+    count.textContent = result ?? '';
+    if (result) {
+      announce(result);
+    }
+  }
+
+  function findLabels(position = 0) {
+    if (findBar.hidden) {
+      return;
+    }
+    const term = query.value.normalize().toLowerCase();
+    if (term && !index) {
+      index = viewerLabels(searchable);
+    }
+    matches = term && index ? index.labels.filter((label) => label.text.includes(term)) : [];
+    revealMatch(Math.min(position, Math.max(0, matches.length - 1)));
+  }
+
+  function closeFind() {
+    if (findBar.contains(document.activeElement)) {
+      stage.focus({ preventScroll: true });
+    }
+    findButton.setAttribute('aria-expanded', 'false');
+    findBar.hidden = true;
+    query.value = '';
+    count.textContent = '';
+    index = null;
+    matches = [];
+    current = 0;
+    hit.hidden = true;
+    scheduleMinimap();
+  }
+
+  function openFind() {
+    if (findButton.disabled) {
+      return;
+    }
+    setMarking(false);
+    findBar.hidden = false;
+    findButton.setAttribute('aria-expanded', 'true');
+    previous.disabled = nextMatch.disabled = matches.length === 0;
+    query.focus();
+    query.select();
+  }
+
+  findButton.addEventListener('click', () => findBar.hidden ? openFind() : closeFind());
+  document.getElementById('find-close')?.addEventListener('click', closeFind);
+  query.addEventListener('input', (event) => {
+    if (!event.isComposing) {
+      findLabels();
+    }
+  });
+  query.addEventListener('compositionend', () => findLabels());
+  previous.addEventListener('click', () => revealMatch(current - 1));
+  nextMatch.addEventListener('click', () => revealMatch(current + 1));
+
   /**
    * Tells a screen reader `text`. The two regions take turns, so that the
    * same words said again are said again; the one not used is emptied, which
@@ -304,6 +416,11 @@
     miniButton.disabled = size === null || miniEnabled === null;
     scheduleMinimap();
     const disabled = selecting || imageToken === null || imageToken !== targetToken || size === null;
+    findButton.disabled = disabled || !searchable;
+    if (findButton.disabled && !findBar.hidden) {
+      closeFind();
+    }
+    highlight();
     for (const id of ['export-png', 'copy-svg', 'copy-png']) {
       /** @type {HTMLButtonElement} */ (document.getElementById(id)).disabled = disabled;
     }
@@ -367,10 +484,17 @@
     }
     const rect = stage.getBoundingClientRect();
     const px = n => n + 'px';
+    const left = rect.left + stage.clientLeft + stage.clientWidth - box.boxWidth - 8;
+    const top = rect.top + stage.clientTop + stage.clientHeight - box.boxHeight - 8;
+    // At the end of a scroll range the match cannot always be centred.
+    // Leave room for its outline as well as the letters.
+    const match = hit.hidden ? null : hit.getBoundingClientRect();
+    const overlaps = match && match.right + 4 > left && match.left - 4 < left + box.boxWidth &&
+      match.bottom + 4 > top && match.top - 4 < top + box.boxHeight;
     Object.assign(mini.style, {
       width: px(box.boxWidth), height: px(box.boxHeight),
-      left: px(rect.left + stage.clientLeft + stage.clientWidth - box.boxWidth - 8),
-      top: px(rect.top + stage.clientTop + stage.clientHeight - box.boxHeight - 8),
+      left: px(left),
+      top: px(overlaps ? rect.top + stage.clientTop + 8 : top),
     });
     Object.assign(miniImage.style, { width: px(box.iw), height: px(box.ih), background: image.style.background });
     Object.assign(miniView.style, { left: px(box.x), top: px(box.y), width: px(box.width), height: px(box.height) });
@@ -647,7 +771,19 @@
   // not while the list of diagrams has the focus. Shift takes Home and End
   // sideways, as it does the wheel.
   document.addEventListener('keydown', (event) => {
-    if (size === null || event.ctrlKey || event.metaKey || event.altKey || event.target === select) {
+    if (size === null || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.target === select) {
+      return;
+    }
+    if (event.key === 'Escape' && !findBar.hidden && !marking) {
+      closeFind();
+      event.preventDefault();
+      return;
+    }
+    if (event.target === query) {
+      if (event.key === 'Enter') {
+        revealMatch(current + (event.shiftKey ? -1 : 1));
+        event.preventDefault();
+      }
       return;
     }
     // On the toolbar, left and right go to the button before or after,
@@ -660,6 +796,9 @@
     }
     const step = event.shiftKey ? 200 : 40;
     switch (event.key) {
+      case '/':
+        openFind();
+        break;
       case '+':
       case '=':
         zoomBy(STEP);
@@ -871,6 +1010,8 @@
   }
 
   function clearImage() {
+    searchable = '';
+    closeFind();
     hideMinimap();
     failedMiniUrl = null;
     cancelCopies();
@@ -978,6 +1119,8 @@
           image.style.boxShadow = `0 0 0 8px ${message.backdrop}`;
           // Before the view is put in place: the mark takes room from the stage.
           markKept(message.kept === true);
+          searchable = message.kept === true ? '' : message.svg;
+          index = null;
           size = { width: next.naturalWidth || 1, height: next.naturalHeight || 1 };
           // The same diagram drawn again keeps its view; another gets its own.
           if (message.key !== key) {
@@ -985,6 +1128,7 @@
             view = views.get(key) || { fit: true };
           }
           apply();
+          findLabels(current);
           remember();
         }, () => {
           if (latest === url) {

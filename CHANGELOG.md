@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- *Find* in a PlantUML file's preview locates matching labels in the
+  drawing. Press `/` to search and Enter or Shift+Enter to move between
+  them. The highlight stays out of copied and exported images.
 - *Check Export Freshness in Folder* checks recorded images and links
   across a folder without drawing or writing. Pick a result to visit its
   source. Images shared between documents are flagged as conflicts.
