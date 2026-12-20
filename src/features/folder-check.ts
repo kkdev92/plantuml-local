@@ -10,7 +10,8 @@ import { MAX_BULK_DIAGRAMS } from '../export/exporter';
 import { MAX_DOCUMENTS } from '../export/folder';
 import { recheckInputs } from '../export/recheck';
 import { scanText } from '../export/replay';
-import { readingNow } from '../includes/host';
+import type { ThemePalettes } from '../render/palette';
+import { readingNow, type Renderer as DiagramRenderer } from '../includes/host';
 import { ReadSnapshot } from '../includes/snapshot';
 import { chosenFolder, folderDocuments, folderSource, type FolderSource } from './bulk-export';
 import { CheckFolderDiagrams, Settings } from './contracts';
@@ -255,12 +256,11 @@ export function registerFolderCheck(module: ModuleBuilder): void {
         );
         return;
       }
-      const sources = documents.filter((source) => source.blocks.length > 0);
       // A PlantUML file has no diagram when it has no start line: it is
       // checked where it is included, as the Problems panel does.
-      const fragments = documents.filter((source) => source.plantUml && source.blocks.length === 0).map((source) => source.uri);
+      const hasFragments = documents.some((source) => source.plantUml && source.blocks.length === 0);
       // Every diagram is checked, named or not.
-      const total = sources.reduce((sum, source) => sum + source.blocks.length, 0);
+      const total = documents.reduce((sum, source) => sum + source.blocks.length, 0);
       if (total > MAX_BULK_DIAGRAMS) {
         void notifyWith(
           context,
@@ -270,67 +270,91 @@ export function registerFolderCheck(module: ModuleBuilder): void {
         );
         return;
       }
-      if (total === 0 && fragments.length === 0) {
+      if (total === 0 && !hasFragments) {
         void context.notify.info(l10n.t('No diagrams to check in {0}.', where));
         return;
       }
 
-      const uses: IncludeUse[] = [];
-      const found = await context.progress.run({ title: l10n.t('Checking diagrams…'), cancellable: true }, (report, signal) => {
-        // Every diagram of the folder is drawn from the same reads, and
-        // apart from the previews: nothing drawn here is kept or followed.
-        const draw = drawWith(renderer, settings, l10n, undefined, new ReadSnapshot(scanText));
-        return checkDiagrams(
-          {
-            labels: problemLabels(l10n),
-            // In the palette the Problems panel draws in.
-            draw: async (source, document, block) => {
-              const dark = await palettes.resolve(source, isDark(settings.read().values[CONFIG.THEME]));
-              const { svg, failedIncludes, log, inputs } = await draw(source, dark, document);
-              if (inputs !== undefined && log !== undefined) {
-                const read = new Set<string>();
-                for (const { state, file } of log.requests) {
-                  if (state === 'read' && file !== undefined && !read.has(file)) {
-                    read.add(file);
-                    uses.push({ file, document, line: block.openLine, name: block.name, inputs });
-                  }
-                }
-              }
-              return { svg, failedIncludes, requests: log?.requests ?? [] };
-            },
-            stopped: () => signal.aborted,
-            progress: (document, done) => {
-              report.report({
-                message: `${workspace.relativePath(vscode.Uri.parse(document))} (${String(done + 1)}/${String(total)})`,
-                increment: 100 / total,
-              });
-            },
-          },
-          sources.map((source) => ({ document: source.uri.toString(), blocks: source.blocks }))
-        );
-      });
-
-      const summary = summaryOf(context, where, found, fragments.length);
-      logCheck(context, workspace, where, found, fragments, summary);
-      // A message, not the list at once: the check may end while something
-      // else is being typed, and a list would take the keys.
-      const actions: NoticeAction[] = [];
-      if (found.problems.length > 0) {
-        actions.push({
-          title: l10n.t('Go to Problem…'),
-          run: (): Promise<void> => goToProblem(context, workspace, where, sources, found),
-        });
+      const result = await checkFolderSources(context, workspace, settings, renderer, palettes, where, documents);
+      if (result.warn || hasFragments) {
+        result.actions.push(outputButton(context));
       }
-      if (uses.length > 0) {
-        actions.push({
-          title: l10n.t('Diagrams by Include…'),
-          run: () => showUses(context, workspace, settings, sources, uses, summary),
-        });
-      }
-      if (found.problems.length > 0 || fragments.length > 0) {
-        actions.push(outputButton(context));
-      }
-      await notifyWith(context, found.problems.length > 0 ? 'warn' : 'info', summary, actions);
+      await notifyWith(context, result.warn ? 'warn' : 'info', result.summary, result.actions);
     },
   });
+}
+
+/** Results of one read-only check, with navigation bound to that run. */
+export interface DiagramReview {
+  summary: string;
+  actions: NoticeAction[];
+  warn: boolean;
+}
+
+export async function checkFolderSources(
+  context: OperationContext,
+  workspace: WorkspaceService,
+  settings: SettingsReader,
+  renderer: DiagramRenderer,
+  palettes: ThemePalettes,
+  where: string,
+  documents: FolderSource[]
+): Promise<DiagramReview> {
+  const { l10n } = context;
+  const sources = documents.filter((source) => source.blocks.length > 0);
+  const fragments = documents.filter((source) => source.plantUml && source.blocks.length === 0).map((source) => source.uri);
+  const uses: IncludeUse[] = [];
+  const found = await context.progress.run({ title: l10n.t('Checking diagrams…'), cancellable: true }, (report, signal) => {
+    // Every diagram of the folder is drawn from the same reads, and
+    // apart from the previews: nothing drawn here is kept or followed.
+    const draw = drawWith(renderer, settings, l10n, undefined, new ReadSnapshot(scanText));
+    return checkDiagrams(
+      {
+        labels: problemLabels(l10n),
+        // In the palette the Problems panel draws in.
+        draw: async (source, document, block) => {
+          const theme = settings.read().values[CONFIG.THEME];
+          const dark = await palettes.resolve(source, isDark(theme === 'light' || theme === 'dark' ? theme : 'auto'));
+          const { svg, failedIncludes, log, inputs } = await draw(source, dark, document);
+          if (inputs !== undefined && log !== undefined) {
+            const read = new Set<string>();
+            for (const { state, file } of log.requests) {
+              if (state === 'read' && file !== undefined && !read.has(file)) {
+                read.add(file);
+                uses.push({ file, document, line: block.openLine, name: block.name, inputs });
+              }
+            }
+          }
+          return { svg, failedIncludes, requests: log?.requests ?? [] };
+        },
+        stopped: () => signal.aborted,
+        progress: (document, done, total) => {
+          report.report({
+            message: `${workspace.relativePath(vscode.Uri.parse(document))} (${String(done + 1)}/${String(total)})`,
+            increment: 100 / total,
+          });
+        },
+      },
+      sources.map((source) => ({ document: source.uri.toString(), blocks: source.blocks }))
+    );
+  });
+
+  const summary = summaryOf(context, where, found, fragments.length);
+  logCheck(context, workspace, where, found, fragments, summary);
+  // A message, not the list at once: the check may end while something
+  // else is being typed, and a list would take the keys.
+  const actions: NoticeAction[] = [];
+  if (found.problems.length > 0) {
+    actions.push({
+      title: l10n.t('Go to Problem…'),
+      run: (): Promise<void> => goToProblem(context, workspace, where, sources, found),
+    });
+  }
+  if (uses.length > 0) {
+    actions.push({
+      title: l10n.t('Diagrams by Include…'),
+      run: () => showUses(context, workspace, settings, sources, uses, summary),
+    });
+  }
+  return { summary, actions, warn: found.problems.length > 0 || found.checked < found.total };
 }

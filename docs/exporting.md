@@ -34,6 +34,7 @@ reference whose target is `images/orders-api.svg#plantuml-local`.
 | `PlantUML Local: Export All Diagrams in Folder as PNG` | The same, as PNGs |
 | `PlantUML Local: Check Export Freshness` | Lists the images exported from the file, and whether each is still what an export would write, without writing anything (below) |
 | `PlantUML Local: Check Export Freshness in Folder` | Checks images across a folder and its subfolders. Select a result to go to its source. |
+| `PlantUML Local: Review Diagrams and Exports in Folder` | Checks the diagrams as well as the images and offers both results together. |
 | `PlantUML Local: Enable SVG Auto Export for Diagram` | Allows the SVG file of the diagram under the cursor to be exported again each time its files are saved ([below](#exporting-a-diagram-again-on-save)) |
 | `PlantUML Local: Disable SVG Auto Export for Diagram` | Takes that back, for the diagram under the cursor or for those picked from a list |
 

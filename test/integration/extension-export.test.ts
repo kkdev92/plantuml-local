@@ -2815,6 +2815,82 @@ describe('export (dist)', () => {
       }
     });
 
+    it('reviews the same unsaved source, its errors and its image without treating a manual image as an export', async () => {
+      const doc = `${folder}/review.md`;
+      const svg = `${folder}/images/reviewed.svg`;
+      const text = NAMED_BLOCK.replace('orders', 'reviewed');
+      const editor = makeEditor(doc, text.replace('hi', 'hi\nnewpage\nB -> A'), 1);
+      Object.assign(editor.document, { isDirty: true });
+      const hooks = vscodeStub._test;
+      hooks.writtenFiles.set(doc, text);
+      hooks.writtenFiles.set(svg, 'by hand');
+      hooks.openDocument(editor.document);
+      const writes = hooks.fileWrites.length;
+      const calls = hooks.commandCalls.length;
+      const create = vscodeStub.window.createQuickPick;
+      const replies = ['$(circle-outline) reviewed.svg', 'Open Image File'];
+      vscodeStub.window.createQuickPick = () => {
+        hooks.quickPickReply = replies.shift() ?? null;
+        return create();
+      };
+      try {
+        hooks.notificationReply = 'Review Images…';
+        await hooks.registeredCommands.get('plantumlLocal.reviewFolder')?.(vscodeStub.Uri.parse(folder));
+        const summary = hooks.notifications.warn.at(-1);
+        expect(summary).toContain('With errors: 1');
+        expect(summary).toContain('Images checked: 1');
+        expect(hooks.quickPicksShown.at(-1)?.labels).toEqual(['Go to Diagram', 'Open Image File']);
+        expect(hooks.commandCalls.slice(calls).find((call) => call.id === 'vscode.open')?.args[0]?.toString()).toBe(svg);
+        expect(hooks.fileWrites).toHaveLength(writes);
+        expect(hooks.writtenFiles.get(svg)).toBe('by hand');
+      } finally {
+        hooks.notificationReply = null;
+        hooks.quickPickReply = null;
+        vscodeStub.window.createQuickPick = create;
+        hooks.closeDocument(editor.document);
+        hooks.writtenFiles.delete(doc);
+        hooks.writtenFiles.delete(svg);
+      }
+    });
+
+    it('offers a separate export action only after selecting an outdated image', async () => {
+      const doc = `${folder}/update.md`;
+      const svg = `${folder}/images/orders.svg`;
+      const editor = makeEditor(doc, NAMED_BLOCK, 1);
+      const hooks = vscodeStub._test;
+      hooks.writtenFiles.set(doc, NAMED_BLOCK);
+      hooks.setActiveEditor(editor);
+      hooks.openDocument(editor.document);
+      const create = vscodeStub.window.createQuickPick;
+      try {
+        await hooks.registeredCommands.get('plantumlLocal.exportSvg')?.();
+        expect(hooks.writtenFiles.get(svg)).toContain('hi');
+        editor.document.setText(NAMED_BLOCK.replace('hi', 'changed'));
+        const writes = hooks.fileWrites.length;
+        hooks.notificationReply = 'Review Images…';
+        const replies = ['$(sync) orders.svg', null, '$(sync) orders.svg', 'Export Diagram as SVG…'];
+        vscodeStub.window.createQuickPick = () => {
+          hooks.quickPickReply = replies.shift() ?? null;
+          return create();
+        };
+        const review = hooks.registeredCommands.get('plantumlLocal.reviewFolder');
+        await review?.(vscodeStub.Uri.parse(folder));
+        expect(hooks.quickPicksShown.at(-1)?.labels).toContain('Export Diagram as SVG…');
+        expect(hooks.fileWrites).toHaveLength(writes);
+        const before = hooks.commandCalls.length;
+        await review?.(vscodeStub.Uri.parse(folder));
+        expect(hooks.commandCalls.slice(before)).toContainEqual({ id: 'plantumlLocal.exportSvg', args: [{ uri: doc, line: 0 }] });
+      } finally {
+        hooks.notificationReply = null;
+        hooks.quickPickReply = null;
+        vscodeStub.window.createQuickPick = create;
+        hooks.closeDocument(editor.document);
+        hooks.writtenFiles.delete(doc);
+        hooks.writtenFiles.delete(svg);
+        hooks.writtenBytes.delete(svg);
+      }
+    });
+
     it('only navigates to an image source and refuses the old position after an edit', async () => {
       const doc = `${folder}/nested/review.md`;
       const svg = `${folder}/nested/images/orders.svg`;

@@ -1,17 +1,20 @@
-/** Check a folder without opening editors, drawing diagrams or changing files. */
+/** Check folder exports, optionally reviewing the diagrams from the same source snapshots. */
 import { Workspace, type ModuleBuilder, type OperationContext, type WorkspaceService } from '@kkdev92/vscode-ext-kit';
 import * as vscode from 'vscode';
 
+import { COMMANDS } from '../core/constants';
 import { sha256 } from '../core/digest';
 import { MAX_BULK_DIAGRAMS } from '../export/exporter';
 import { MAX_DOCUMENTS } from '../export/folder';
-import { checkFreshness, type FreshnessReport, type FreshnessRow } from '../export/freshness';
-import { chosenFolder, folderFiles, readFolderSource } from './bulk-export';
-import { CheckFolderExportFreshness, Settings } from './contracts';
+import { checkFreshness, FRESHNESS_LIMITS, type FreshnessReport, type FreshnessRow } from '../export/freshness';
+import { chosenFolder, folderFiles, readFolderSource, type FolderSource } from './bulk-export';
+import { CheckFolderExportFreshness, ReviewFolder, Settings } from './contracts';
+import { readOutputFile } from './exporting';
+import { checkFolderSources, type DiagramReview } from './folder-check';
 import { FRESHNESS_ICONS, freshnessDeps, freshnessNotes, freshnessStates, logFreshness, referenceProblemText } from './freshness';
 import { notifyWith, outputButton } from './notices';
-import { Exports } from './services';
-import { exportDirectory } from './settings';
+import { Exports, Palettes, Renderer } from './services';
+import { exportDirectory, type SettingsReader } from './settings';
 
 interface CheckedFile {
   uri: vscode.Uri;
@@ -33,26 +36,57 @@ function withConflicts(file: CheckedFile, owners: Map<string, Set<string>>, work
   return { ...file.found, rows };
 }
 
-type ReviewItem = vscode.QuickPickItem & { file: CheckedFile; line: number; current: boolean };
+type ReviewItem = vscode.QuickPickItem & { file: CheckedFile; line: number; current: boolean; row?: FreshnessRow };
 
-/** Selecting a result only goes to its source, and only if the checked text is still there. */
-async function review(context: OperationContext, title: string, items: ReviewItem[]): Promise<void> {
-  const picked = await context.ask.one(items, {
-    title,
-    placeHolder: context.l10n.t('Select an image or link to go to its source'),
-    matchOnDescription: true,
-    matchOnDetail: true,
-  });
-  if (picked === undefined) {
-    return;
+/** The ordinary check goes straight to the source. The combined review also
+ * offers the existing export command for an unambiguous outdated image. */
+async function visit(context: OperationContext, picked: ReviewItem, settings?: SettingsReader): Promise<void> {
+  const { file, line, row } = picked;
+  const { l10n } = context;
+  let action = 'source';
+  if (settings && row) {
+    const choices = [{ label: l10n.t('Go to Diagram'), action: 'source' }];
+    if (row.state !== 'missing' && row.state !== 'unsupported') {
+      choices.push({ label: l10n.t('Open Image File'), action: 'open' });
+    }
+    if (row.state === 'stale' || row.state === 'missing') {
+      choices.push({ label: l10n.t('Export Diagram as {0}…', row.format.toUpperCase()), action: 'export' });
+    }
+    const choice = await context.ask.one(choices, { title: picked.label, placeHolder: picked.detail ?? picked.label });
+    if (!choice) {
+      return;
+    }
+    action = choice.action;
   }
-  const { file, line } = picked;
   const document = await vscode.workspace.openTextDocument(file.uri).then((opened) => opened, () => undefined);
-  if (document === undefined || sha256(Buffer.from(document.getText())) !== file.digest) {
-    void context.notify.warn(context.l10n.t('The file changed after its exported images were checked. Check them again.'));
+  if (!vscode.workspace.isTrusted || document === undefined || sha256(Buffer.from(document.getText())) !== file.digest) {
+    void context.notify.warn(l10n.t('The file changed after its exported images were checked. Check them again.'));
     return;
   }
-  await vscode.window.showTextDocument(document, { selection: new vscode.Range(line, 0, line, 0) });
+  if (action === 'source' || !row || !settings) {
+    await vscode.window.showTextDocument(document, { selection: new vscode.Range(line, 0, line, 0) });
+    return;
+  }
+  const directory = exportDirectory(context, settings, file.uri);
+  if (directory === null) {
+    return;
+  }
+  const output = vscode.Uri.joinPath(file.uri, '..', `${directory}/${row.name}.${row.format}`);
+  if (output.toString() !== row.output) {
+    void context.notify.warn(l10n.t('The export destination changed. Check the folder again.'));
+    return;
+  }
+  if (action === 'open') {
+    if (output.scheme !== 'file' || (await readOutputFile(row.output, FRESHNESS_LIMITS.bytes)).kind !== 'bytes') {
+      void context.notify.warn(l10n.t('The image could not be opened. Check the folder again.'));
+      return;
+    }
+    await context.commands.execute('vscode.open', output);
+    return;
+  }
+  await context.commands.execute(row.format === 'svg' ? COMMANDS.EXPORT_SVG : COMMANDS.EXPORT_PNG, {
+    uri: file.uri.toString(), line,
+  });
 }
 
 /** Keep image states, link issues, leftover records and skipped diagrams separate. */
@@ -62,7 +96,9 @@ async function reportFolder(
   where: string,
   files: CheckedFile[],
   owners: Map<string, Set<string>>,
-  unreadable: string[]
+  unreadable: string[],
+  settings: SettingsReader,
+  diagrams?: DiagramReview
 ): Promise<void> {
   const { l10n, logger } = context;
   const states = freshnessStates(l10n);
@@ -91,7 +127,7 @@ async function reportFolder(
         label: `$(${FRESHNESS_ICONS[row.state]}) ${row.name}.${row.format}`,
         description: `${states[row.state]} · ${path}:${String(row.line + 1)}`,
         detail: [workspace.relativePath(vscode.Uri.parse(row.output)), ...freshnessNotes(l10n, workspace, row)].join(' '),
-        file, line: row.line, current,
+        file, line: row.line, current, row,
       });
     }
     for (const problem of found.references) {
@@ -106,7 +142,7 @@ async function reportFolder(
   for (const path of unreadable) {
     logger.info(l10n.t('Could not read {0}. Its images were not checked.', path));
   }
-  const parts = [where, l10n.t('Images checked: {0}', String(images)), l10n.t('Need review: {0}', String(images - matches))];
+  const parts = [diagrams?.summary ?? where, l10n.t('Images checked: {0}', String(images)), l10n.t('Need review: {0}', String(images - matches))];
   if (links > 0) {
     parts.push(l10n.t('Broken image links: {0}', String(links)));
   }
@@ -124,15 +160,35 @@ async function reportFolder(
   const actions = [outputButton(context)];
   if (items.length > 0) {
     items.sort((a, b) => Number(a.current) - Number(b.current));
-    actions.unshift({ title: l10n.t('Review Images…'), run: () => review(context, summary, items) });
+    actions.unshift({
+      title: l10n.t('Review Images…'),
+      run: async () => {
+        const picked = await context.ask.one(items, {
+          title: summary,
+          placeHolder: diagrams ? l10n.t('Choose a diagram, image or link to review') : l10n.t('Select an image or link to go to its source'),
+          matchOnDescription: true,
+          matchOnDetail: true,
+        });
+        if (picked) {
+          await visit(context, picked, diagrams ? settings : undefined);
+        }
+      },
+    });
   }
-  await notifyWith(context, images > matches || links + orphans + unreadable.length > 0 ? 'warn' : 'info', summary, actions);
+  const warn = diagrams?.warn === true || images > matches || links + orphans + unreadable.length > 0;
+  await notifyWith(context, warn ? 'warn' : 'info', summary, [...(diagrams?.actions ?? []), ...actions]);
 }
 
 export function registerFolderFreshness(module: ModuleBuilder): void {
-  module.commands.handle(CheckFolderExportFreshness, {
-    inject: { settings: Settings.token, exports: Exports, workspace: Workspace },
-    execute: async (context: OperationContext, args, { settings, exports, workspace }): Promise<void> => {
+  registerCheck(module, CheckFolderExportFreshness);
+  registerCheck(module, ReviewFolder);
+}
+
+function registerCheck(module: ModuleBuilder, command: typeof CheckFolderExportFreshness): void {
+  const combined = command === ReviewFolder;
+  module.commands.handle(command, {
+    inject: { settings: Settings.token, exports: Exports, workspace: Workspace, renderer: Renderer, palettes: Palettes },
+    execute: async (context: OperationContext, args, { settings, exports, workspace, renderer, palettes }): Promise<void> => {
       const { l10n } = context;
       if (!vscode.workspace.isTrusted) {
         await notifyWith(context, 'warn', l10n.t('Checking exported images is unavailable in Restricted Mode. Trust this workspace to check them.'), [
@@ -140,7 +196,8 @@ export function registerFolderFreshness(module: ModuleBuilder): void {
         ]);
         return;
       }
-      const folder = await chosenFolder(context, workspace, args[0], l10n.t('Check Export Freshness in Folder'));
+      const title = combined ? l10n.t('Review Diagrams and Exports in Folder') : l10n.t('Check Export Freshness in Folder');
+      const folder = await chosenFolder(context, workspace, args[0], title);
       if (folder === null) {
         return;
       }
@@ -149,6 +206,7 @@ export function registerFolderFreshness(module: ModuleBuilder): void {
         return;
       }
       const where = workspace.relativePath(folder);
+      const documentsToCheck: FolderSource[] = [];
       const files: CheckedFile[] = [];
       const owners = new Map<string, Set<string>>();
       const unreadable: string[] = [];
@@ -191,12 +249,18 @@ export function registerFolderFreshness(module: ModuleBuilder): void {
           if (found === 'cancelled') {
             return 'cancelled';
           }
+          if (combined) {
+            documentsToCheck.push({ uri, plantUml, blocks: source.blocks });
+          }
           files.push({ uri, isDirty: source.isDirty, digest: sha256(Buffer.from(source.text)), found });
         }
         return signal.aborted ? 'cancelled' : 'done';
       });
       if (status === 'done') {
-        await reportFolder(context, workspace, where, files, owners, unreadable);
+        const review = combined
+          ? await checkFolderSources(context, workspace, settings, renderer, palettes, where, documentsToCheck)
+          : undefined;
+        await reportFolder(context, workspace, where, files, owners, unreadable, settings, review);
       } else if (status === 'cancelled') {
         void context.notify.info(l10n.t('The check of exported images was cancelled.'));
       } else if (status !== 'invalid') {
@@ -204,7 +268,7 @@ export function registerFolderFreshness(module: ModuleBuilder): void {
           ? l10n.t('{0} has more than {1} Markdown and PlantUML files, too many to check at once. Choose a smaller folder.', where, String(MAX_DOCUMENTS))
           : l10n.t('{0} has more than {1} diagrams, too many to check at once. Choose a smaller folder.', where, String(MAX_BULK_DIAGRAMS));
         await notifyWith(context, 'warn', message, [
-          { title: l10n.t('Choose Folder…'), run: (): Promise<unknown> => context.commands.execute(CheckFolderExportFreshness.descriptor.id) },
+          { title: l10n.t('Choose Folder…'), run: (): Promise<unknown> => context.commands.execute(command.descriptor.id) },
         ]);
       }
     },

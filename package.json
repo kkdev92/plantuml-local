@@ -195,6 +195,11 @@
         "category": "PlantUML Local"
       },
       {
+        "command": "plantumlLocal.reviewFolder",
+        "title": "%command.reviewFolder.title%",
+        "category": "PlantUML Local"
+      },
+      {
         "command": "plantumlLocal.checkFolderExportFreshness",
         "title": "%command.checkFolderExportFreshness.title%",
         "category": "PlantUML Local"
@@ -355,6 +360,11 @@
           "command": "plantumlLocal.checkFolderDiagrams",
           "when": "explorerResourceIsFolder",
           "group": "7_plantuml@3"
+        },
+        {
+          "command": "plantumlLocal.reviewFolder",
+          "when": "explorerResourceIsFolder",
+          "group": "7_plantuml@5"
         },
         {
           "command": "plantumlLocal.checkFolderExportFreshness",
