@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- *Wrap Sequence Messages* groups selected messages in an `alt` or
+  `loop` block. Type the condition in place. One Undo removes the group.
 - *Review Diagrams and Exports in Folder* checks the diagrams and their
   images together. Visit problems, see which diagrams read a shared file,
   or open an image. Re-exporting takes a separate choice.

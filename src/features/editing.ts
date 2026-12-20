@@ -16,6 +16,7 @@ import { splitLines } from '../core/lines';
 import { documentColumnOf, documentLineOf } from '../core/positions';
 import { TEMPLATES } from '../language/completion';
 import { templatePlace } from '../language/templates';
+import { selectedMessages } from '../language/wrap';
 import { missingEndAt, namesDiagram, unnamedAt, withName } from '../language/code-actions';
 import { diagramLenses, type DiagramAction, type DiagramTarget } from '../language/code-lens';
 import { listDiagrams } from '../language/diagram-list';
@@ -26,7 +27,7 @@ import { WorkspaceSymbolSearch } from '../language/workspace-symbol-provider';
 import { AliasRename } from '../language/alias-rename-provider';
 import { PROBLEM_CODES } from '../diagnostics/problems';
 import { includeCompletions, includeDefinitions, libraryPathCompletions } from '../includes/editor';
-import { AddMissingEnd, AssignDiagramName, GoToDiagram, InsertTemplate, Settings } from './contracts';
+import { AddMissingEnd, AssignDiagramName, GoToDiagram, InsertTemplate, Settings, WrapMessages } from './contracts';
 import { diagramsOf, fileNameOf, isDiagramFile, withoutExtension } from './documents';
 import { Declarations } from './services';
 import { includePathsOf, workspaceSymbolsExcludeOf } from './settings';
@@ -348,6 +349,41 @@ export function registerEditing(module: ModuleBuilder): void {
       );
       return undefined;
     },
+  });
+
+  module.commands.handle(WrapMessages, async (context: OperationContext): Promise<void> => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.selections.length !== 1 || editor.selection.isEmpty || !isDiagramFile(editor.document)) {
+      return;
+    }
+    const { document, selection } = editor;
+    const version = document.version;
+    const text = document.getText();
+    const group = pastAnalysisLimits(text) ? null : selectedMessages(text, diagramsOf(document, text), selection.start, selection.end);
+    if (!group) {
+      void context.notify.warn(context.l10n.t('Select complete messages in one sequence diagram in a PlantUML file or a top-level Markdown block.'));
+      return;
+    }
+    const choice = await context.ask.one([
+      { label: 'alt', description: context.l10n.t('Run these messages when a condition holds') },
+      { label: 'loop', description: context.l10n.t('Repeat these messages') },
+    ], { title: context.l10n.t('Wrap Sequence Messages') });
+    if (!choice) {
+      return;
+    }
+    const { indent, first, last, lines } = group;
+    const range = new vscode.Range(first, 0, last, lines.at(-1)?.length ?? 0);
+    const step = editor.options.insertSpaces === false ? '\t' : '  ';
+    const snippet = new vscode.SnippetString().appendText(indent + choice.label + ' ').appendPlaceholder('condition');
+    for (const line of lines) {
+      snippet.appendText('\n' + indent + step + line.slice(indent.length));
+    }
+    snippet.appendText('\n' + indent + 'end');
+    if (editor !== vscode.window.activeTextEditor || document.version !== version || editor.selections.length !== 1 ||
+        !selection.isEqual(editor.selection) ||
+        !await editor.insertSnippet(snippet, range, { undoStopBefore: true, undoStopAfter: true, keepWhitespace: true })) {
+      void context.notify.warn(context.l10n.t('The selection or document changed. Select the messages again.'));
+    }
   });
 
   module.commands.handle(InsertTemplate, async (context: OperationContext): Promise<void> => {

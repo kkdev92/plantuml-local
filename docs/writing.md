@@ -114,6 +114,26 @@ inline suggestions are on there, which an extension cannot tell; so in a
 `.puml` file the diagram's words come only beside its aliases, snippets or
 definitions, and where they would come alone, the list is left to VS Code.
 
+**Group messages you have already written.** Select whole message lines,
+run *PlantUML Local: Wrap Sequence Messages* and choose `alt` or `loop`.
+Type a condition in the selected placeholder. For example, select the
+two messages below, choose `loop` and type `until paid`.
+
+```plantuml
+@startuml
+participant Customer
+Customer -> Shop : pay
+Shop --> Customer : receipt
+@enduml
+```
+
+The command indents the messages and inserts the matching `end` in
+one edit. It accepts ordinary arrows between simple participant names
+in a recognisable sequence diagram, such as one with a `participant`
+line. Use a PlantUML file or a top-level Markdown block. Quoted and
+list blocks, partial messages, notes and selections spanning several
+diagrams are left alone.
+
 In a `<style>` block, a few rules offer their properties, and each property
 its values, with help on each name in the details of the list:
 

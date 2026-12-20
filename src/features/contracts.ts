@@ -224,6 +224,11 @@ export const InsertTemplate = defineCommandContract<readonly [], void>({
   id: COMMANDS.INSERT_TEMPLATE,
 });
 
+/** Wrap a selection of sequence messages in one group. */
+export const WrapMessages = defineCommandContract<readonly [], void>({
+  id: `${EXTENSION_ID}.wrapMessages`,
+});
+
 /**
  * Exports every named diagram, then inserts or updates the marked image
  * reference after each block. The only command that edits the document.

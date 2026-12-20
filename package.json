@@ -230,6 +230,11 @@
         "category": "PlantUML Local"
       },
       {
+        "command": "plantumlLocal.wrapMessages",
+        "title": "%command.wrapMessages.title%",
+        "category": "PlantUML Local"
+      },
+      {
         "command": "plantumlLocal.insertTemplate",
         "title": "%command.insertTemplate.title%",
         "category": "PlantUML Local"
@@ -459,6 +464,10 @@
         {
           "command": "plantumlLocal.diagramAction",
           "when": "false"
+        },
+        {
+          "command": "plantumlLocal.wrapMessages",
+          "when": "(editorLangId == markdown || editorLangId == plantuml) && editorHasSelection && !editorReadonly && !notebookEditorFocused"
         },
         {
           "command": "plantumlLocal.insertTemplate",
