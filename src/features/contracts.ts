@@ -142,6 +142,11 @@ export const CheckFolderExportFreshness = defineCommandContract<readonly unknown
   id: `${EXTENSION_ID}.checkFolderExportFreshness`,
 });
 
+/** Check diagrams and exported images against one reading of the folder. */
+export const ReviewFolder = defineCommandContract<readonly unknown[], void>({
+  id: `${EXTENSION_ID}.reviewFolder`,
+});
+
 /**
  * Allows the SVG file of the diagram under the cursor to be exported again
  * when the diagram's files are saved, once it is shown to be one that can

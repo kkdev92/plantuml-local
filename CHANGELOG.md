@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- *Review Diagrams and Exports in Folder* checks the diagrams and their
+  images together. Visit problems, see which diagrams read a shared file,
+  or open an image. Re-exporting takes a separate choice.
 - *Find* in a PlantUML file's preview locates matching labels in the
   drawing. Press `/` to search and Enter or Shift+Enter to move between
   them. The highlight stays out of copied and exported images.

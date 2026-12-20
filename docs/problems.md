@@ -99,6 +99,19 @@ no entry. A cancelled check covers only the diagrams checked so far.
 To check previously exported images separately, use
 [*Check Export Freshness in Folder*](exporting.md).
 
+Before sharing a folder, choose **Review Diagrams and Exports in Folder**
+in the Explorer. The two checks use the same source text, including
+unsaved edits. The counts are separate. A diagram with an error can
+also have an outdated image. Files the check could not read are listed
+in Output. If you stop the diagram check, the image counts still cover
+the completed image check.
+
+Choose **Go to Problem…**, **Diagrams by Include…** or **Review Images…**
+when there are results. From an image, go to its diagram or open the
+file. For an outdated or missing image, you can explicitly choose to
+export it again with the usual overwrite checks. The review itself writes
+nothing. Run it again after edits, including changes to shared files.
+
 As *Export All Diagrams in Folder as SVG* does ([Exporting](exporting.md)),
 the check skips `.git`, `.hg`, `.svn`, `node_modules`, `dist` and `build`
 folders, follows no symbolic link or junction, and refuses a folder of more
