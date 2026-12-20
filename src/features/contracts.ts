@@ -137,6 +137,11 @@ export const CheckFolderDiagrams = defineCommandContract<readonly unknown[], voi
   id: `${EXTENSION_ID}.checkFolderDiagrams`,
 });
 
+/** Compares exported images in a folder with the inputs on record, without drawing or writing. */
+export const CheckFolderExportFreshness = defineCommandContract<readonly unknown[], void>({
+  id: `${EXTENSION_ID}.checkFolderExportFreshness`,
+});
+
 /**
  * Allows the SVG file of the diagram under the cursor to be exported again
  * when the diagram's files are saved, once it is shown to be one that can

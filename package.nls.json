@@ -11,6 +11,7 @@
   "command.exportFolderPng.title": "Export All Diagrams in Folder as PNG",
   "command.checkExportFreshness.title": "Check Export Freshness",
   "command.checkFolderDiagrams.title": "Check All Diagrams in Folder",
+  "command.checkFolderExportFreshness.title": "Check Export Freshness in Folder",
   "command.enableSvgAutoExport.title": "Enable SVG Auto Export for Diagram",
   "command.disableSvgAutoExport.title": "Disable SVG Auto Export for Diagram",
   "command.assignDiagramName.title": "Name Diagram for Export",

@@ -41,7 +41,7 @@ import {
  * named by its path as VS Code knows it. `signal` says the check was
  * cancelled.
  */
-function freshnessDeps(
+export function freshnessDeps(
   settings: SettingsReader,
   exports: ExportLedger,
   document: vscode.Uri,
@@ -76,7 +76,7 @@ function freshnessDeps(
 }
 
 /** What each state of an exported image is called, in the display language. */
-function freshnessStates(l10n: L10n): Record<FreshnessState, string> {
+export function freshnessStates(l10n: L10n): Record<FreshnessState, string> {
   return {
     current: l10n.t('Recorded inputs and output match'),
     stale: l10n.t('Out of date'),
@@ -89,7 +89,7 @@ function freshnessStates(l10n: L10n): Record<FreshnessState, string> {
 }
 
 /** The icon of each state in the list of exported images. */
-const FRESHNESS_ICONS: Record<FreshnessState, string> = {
+export const FRESHNESS_ICONS: Record<FreshnessState, string> = {
   current: 'check',
   stale: 'sync',
   missing: 'error',
@@ -162,7 +162,7 @@ function freshnessReasonText(l10n: L10n, workspace: WorkspaceService, reason: Fr
 }
 
 /** All that is said of an exported image besides its state: its reasons, and how far they go. */
-function freshnessNotes(l10n: L10n, workspace: WorkspaceService, row: FreshnessRow): string[] {
+export function freshnessNotes(l10n: L10n, workspace: WorkspaceService, row: FreshnessRow): string[] {
   const notes = row.reasons.map((reason) => freshnessReasonText(l10n, workspace, reason));
   // Unknown, but nothing it was drawn from changed: said apart, as no
   // promise that drawing it now draws the same.
@@ -176,7 +176,7 @@ function freshnessNotes(l10n: L10n, workspace: WorkspaceService, row: FreshnessR
 }
 
 /** What is wrong with a marked image link, in the display language. */
-function referenceProblemText(l10n: L10n, problem: ReferenceProblem): string {
+export function referenceProblemText(l10n: L10n, problem: ReferenceProblem): string {
   switch (problem.problem) {
     case 'invalid':
       return l10n.t('The link {0} is not a path relative to this file.', problem.target);
@@ -188,10 +188,10 @@ function referenceProblemText(l10n: L10n, problem: ReferenceProblem): string {
 }
 
 /** Writes what a check found to the output channel: each image, each link, each record left, and what was not checked. */
-function logFreshness(
+export function logFreshness(
   context: OperationContext,
   workspace: WorkspaceService,
-  document: vscode.TextDocument,
+  document: Pick<vscode.TextDocument, 'uri' | 'isDirty'>,
   found: FreshnessReport
 ): void {
   const { l10n, logger } = context;

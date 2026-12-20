@@ -17,7 +17,7 @@ import {
   type ExportFormat,
   type ExportOutcome,
 } from '../export/exporter';
-import { MAX_DOCUMENTS, findDocuments } from '../export/folder';
+import { MAX_DOCUMENTS, findDocuments, type FoundDocument } from '../export/folder';
 import type { ExportLedger } from '../export/history';
 import { hasStartLine } from '../core/shape';
 import { lineAfterEdits, planReferenceEdits, unreadReferences, type ReferenceEdit } from '../export/references';
@@ -253,11 +253,17 @@ export async function chosenFolder(
  * open. A PlantUML file with no start line has none: it is lines for other
  * files to include.
  */
-export async function folderSource(uri: vscode.Uri, plantUml: boolean): Promise<FolderSource> {
+export async function readFolderSource(uri: vscode.Uri, plantUml: boolean): Promise<FolderSource & { text: string; isDirty: boolean }> {
   const open = vscode.workspace.textDocuments.find((candidate) => candidate.uri.toString() === uri.toString());
   const text = open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
   const name = withoutExtension(uri.path.slice(uri.path.lastIndexOf('/') + 1));
   const blocks = !plantUml ? findPlantUmlBlocks(text) : hasStartLine(text) ? findFileDiagrams(text, name) : [];
+  return { uri, blocks, plantUml, text, isDirty: open?.isDirty ?? false };
+}
+
+/** Keep only the diagrams when collecting many documents. */
+export async function folderSource(uri: vscode.Uri, plantUml: boolean): Promise<FolderSource> {
+  const { blocks } = await readFolderSource(uri, plantUml);
   return { uri, blocks, plantUml };
 }
 
@@ -265,7 +271,7 @@ export async function folderSource(uri: vscode.Uri, plantUml: boolean): Promise<
  * The Markdown and PlantUML documents under `folder`, with or without
  * diagrams; null when there are too many, undefined once cancelled.
  */
-export async function folderDocuments(folder: vscode.Uri, signal: AbortSignal): Promise<FolderSource[] | null | undefined> {
+export async function folderFiles(folder: vscode.Uri, signal: AbortSignal): Promise<FoundDocument[] | null | undefined> {
   const documents = await findDocuments(
     {
       readDirectory: async (path) => vscode.workspace.fs.readDirectory(vscode.Uri.parse(path)),
@@ -274,8 +280,14 @@ export async function folderDocuments(folder: vscode.Uri, signal: AbortSignal): 
     folder.toString(),
     () => signal.aborted
   );
-  if (documents === null) {
-    return null;
+  return signal.aborted ? undefined : documents;
+}
+
+/** Collect the diagrams in the files under the same limits as folderFiles. */
+export async function folderDocuments(folder: vscode.Uri, signal: AbortSignal): Promise<FolderSource[] | null | undefined> {
+  const documents = await folderFiles(folder, signal);
+  if (documents === null || documents === undefined) {
+    return documents;
   }
   const sources: FolderSource[] = [];
   for (const document of documents) {

@@ -2737,6 +2737,170 @@ describe('export (dist)', () => {
     });
   });
 
+  describe('checking the exported images of a folder', () => {
+    const folder = 'file:///c/image-check';
+    const check = async (): Promise<string> => {
+      const log = vscodeStub._test.logs.length;
+      const command = vscodeStub._test.registeredCommands.get('plantumlLocal.checkFolderExportFreshness');
+      expect(command).toBeDefined();
+      await command?.(vscodeStub.Uri.parse(folder));
+      return vscodeStub._test.logs.slice(log).join('\n');
+    };
+
+    it('reports old and unrecorded images of closed documents without drawing or writing', async () => {
+      const doc = `${folder}/doc.md`;
+      const path = `${folder}/sub/flow.puml`;
+      const svg = `${folder}/sub/images/flow.svg`;
+      const files = vscodeStub._test.writtenFiles;
+      try {
+        files.set(doc, NAMED_BLOCK);
+        vscodeStub._test.setActiveEditor(makeEditor(doc, NAMED_BLOCK, 1));
+        await vscodeStub._test.registeredCommands.get('plantumlLocal.exportSvg')?.();
+        expect(files.get(`${folder}/images/orders.svg`)).toContain('hi');
+        vscodeStub._test.setActiveEditor(makeEditor('file:///c/other.md', '# Other', 0));
+        files.set(doc, NAMED_BLOCK.replace('hi', 'changed'));
+        files.set(path, '@startuml\nA -> B\n@enduml');
+        files.set(svg, 'by hand');
+        const writes = vscodeStub._test.fileWrites.length;
+        const render = vi.spyOn(Worker.prototype, 'postMessage');
+        try {
+          const logged = await check();
+          expect(logged).toContain('Out of date');
+          expect(logged).toContain('Not managed by the export');
+          expect(logged).toContain('Images checked: 2');
+          expect(render).not.toHaveBeenCalled();
+          expect(vscodeStub._test.fileWrites).toHaveLength(writes);
+          expect(files.get(svg)).toBe('by hand');
+        } finally {
+          render.mockRestore();
+        }
+      } finally {
+        for (const file of [doc, path, svg, `${folder}/images/orders.svg`]) {
+          files.delete(file);
+          vscodeStub._test.writtenBytes.delete(file);
+        }
+      }
+    });
+
+    it('checks unsaved edits, a missing export and an edited image without changing any of them', async () => {
+      const doc = `${folder}/edits.md`;
+      const svg = `${folder}/images/orders.svg`;
+      const editor = makeEditor(doc, NAMED_BLOCK, 1);
+      const files = vscodeStub._test.writtenFiles;
+      files.set(doc, NAMED_BLOCK);
+      vscodeStub._test.setActiveEditor(editor);
+      vscodeStub._test.openDocument(editor.document);
+      try {
+        await vscodeStub._test.registeredCommands.get('plantumlLocal.exportSvg')?.();
+        expect(await check()).toContain('Recorded inputs and output match');
+        editor.document.setText(NAMED_BLOCK.replace(': hi', ': changed'));
+        Object.assign(editor.document, { isDirty: true });
+        const writes = vscodeStub._test.fileWrites.length;
+        const log = await check();
+        expect(log).toContain('checked against its unsaved changes');
+        expect(log).toContain('Out of date');
+        files.set(svg, 'manual edit');
+        vscodeStub._test.writtenBytes.delete(svg);
+        expect(await check()).toContain('The file changed after it was exported.');
+        files.delete(svg);
+        expect(await check()).toContain('Missing');
+        expect(files.has(svg)).toBe(false);
+        expect(files.get(doc)).toBe(NAMED_BLOCK);
+        expect(vscodeStub._test.fileWrites).toHaveLength(writes);
+      } finally {
+        vscodeStub._test.closeDocument(editor.document);
+        files.delete(doc);
+        files.delete(svg);
+        vscodeStub._test.writtenBytes.delete(svg);
+      }
+    });
+
+    it('only navigates to an image source and refuses the old position after an edit', async () => {
+      const doc = `${folder}/nested/review.md`;
+      const svg = `${folder}/nested/images/orders.svg`;
+      const editor = makeEditor(doc, `# Review\n\n${NAMED_BLOCK}`, 3);
+      const files = vscodeStub._test.writtenFiles;
+      files.set(doc, editor.document.getText());
+      files.set(svg, 'by hand');
+      vscodeStub._test.openDocument(editor.document);
+      const createQuickPick = vscodeStub.window.createQuickPick;
+      const writes = vscodeStub._test.fileWrites.length;
+      try {
+        vscodeStub._test.notificationReply = 'Review Images…';
+        vscodeStub._test.quickPickReply = '$(circle-outline) orders.svg';
+        await check();
+        expect(vscodeStub._test.shownDocuments.at(-1)).toMatchObject({ uri: doc, line: 2 });
+        const shown = vscodeStub._test.shownDocuments.length;
+        vscodeStub.window.createQuickPick = () => {
+          const pick = createQuickPick();
+          const show = pick.show;
+          pick.show = () => {
+            editor.document.setText(NAMED_BLOCK);
+            show();
+          };
+          return pick;
+        };
+        await check();
+        expect(vscodeStub._test.shownDocuments).toHaveLength(shown);
+        expect(vscodeStub._test.notifications.warn.at(-1)).toContain('The file changed after its exported images were checked.');
+        expect(vscodeStub._test.fileWrites).toHaveLength(writes);
+        expect(files.get(svg)).toBe('by hand');
+      } finally {
+        vscodeStub._test.notificationReply = null;
+        vscodeStub._test.quickPickReply = null;
+        vscodeStub.window.createQuickPick = createQuickPick;
+        vscodeStub._test.closeDocument(editor.document);
+        files.delete(doc);
+        files.delete(svg);
+      }
+    });
+
+    it('does not read the folder in Restricted Mode or report partial results over the document limit', async () => {
+      const read = vi.spyOn(vscodeStub.workspace.fs, 'readDirectory');
+      vscodeStub.workspace.isTrusted = false;
+      try {
+        expect(await check()).toBe('');
+        expect(read).not.toHaveBeenCalled();
+      } finally {
+        vscodeStub.workspace.isTrusted = true;
+        read.mockRestore();
+      }
+      const files = vscodeStub._test.writtenFiles;
+      const docs = Array.from({ length: 501 }, (_, i) => `${folder}/${String(i)}.md`);
+      try {
+        for (const doc of docs) {
+          files.set(doc, NAMED_BLOCK);
+        }
+        expect(await check()).toBe('');
+        expect(vscodeStub._test.notifications.warn.at(-1)).toContain('more than 500 Markdown and PlantUML files');
+      } finally {
+        for (const doc of docs) {
+          files.delete(doc);
+        }
+      }
+    });
+
+    it('does not report a shared destination as current', async () => {
+      const files = vscodeStub._test.writtenFiles;
+      const a = `${folder}/shared/a.md`;
+      const b = `${folder}/shared/b.md`;
+      const output = `${folder}/shared/images/orders.svg`;
+      try {
+        files.set(a, NAMED_BLOCK);
+        files.set(b, NAMED_BLOCK);
+        files.set(output, 'by hand');
+        const log = await check();
+        expect(log).toContain('Conflict');
+        expect(log).toContain('Other diagrams are exported to the same file: image-check/shared/b.md.');
+        expect(log).toContain('Other diagrams are exported to the same file: image-check/shared/a.md.');
+      } finally {
+        for (const path of [a, b, output]) {
+          files.delete(path);
+        }
+      }
+    });
+  });
+
   describe('checking the diagrams of a folder', () => {
     /**
      * Checks the diagrams of `folder`, answering the message it ends with by

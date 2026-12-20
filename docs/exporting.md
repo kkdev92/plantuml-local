@@ -33,6 +33,7 @@ reference whose target is `images/orders-api.svg#plantuml-local`.
 | `PlantUML Local: Export All Diagrams in Folder as SVG` | Writes every **named** block of the Markdown and PlantUML files in a folder (below) |
 | `PlantUML Local: Export All Diagrams in Folder as PNG` | The same, as PNGs |
 | `PlantUML Local: Check Export Freshness` | Lists the images exported from the file, and whether each is still what an export would write, without writing anything (below) |
+| `PlantUML Local: Check Export Freshness in Folder` | Checks images across a folder and its subfolders. Select a result to go to its source. |
 | `PlantUML Local: Enable SVG Auto Export for Diagram` | Allows the SVG file of the diagram under the cursor to be exported again each time its files are saved ([below](#exporting-a-diagram-again-on-save)) |
 | `PlantUML Local: Disable SVG Auto Export for Diagram` | Takes that back, for the diagram under the cursor or for those picked from a list |
 
@@ -238,6 +239,19 @@ export would find them now, with the unsaved changes of open files, which it
 then says. It needs a trusted workspace and a saved file on disk. A diagram
 without a name is not checked, since an export under a name you type is not
 recorded.
+
+For a whole folder, right-click it in the Explorer and choose *Check Export
+Freshness in Folder*. It uses the same checks, including unsaved edits, and
+also reports conflicts when diagrams in different files target the same
+image. The [folder limits](problems.md) apply. Cancelling discards the
+results. A file that could not be read is counted separately.
+
+*Review Images…* lists images that need attention first. Filter by file,
+diagram name or state and select a result to go to its source. This list
+only navigates. Use the export command at the diagram to update an image.
+The Output panel also lists records left behind and diagrams without a
+usable name. An image with neither a file nor an export record does not
+count as checked.
 
 Two things to keep in mind. The SVG is a snapshot: after editing a block,
 re-run the command, or let [saving do it](#exporting-a-diagram-again-on-save)

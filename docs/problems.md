@@ -96,6 +96,8 @@ or the answers to its include requests have changed, run the check again.
 This list lasts for that notification only. A missing file, a branch the
 engine skipped or a diagram whose drawing returned no reads contributes
 no entry. A cancelled check covers only the diagrams checked so far.
+To check previously exported images separately, use
+[*Check Export Freshness in Folder*](exporting.md).
 
 As *Export All Diagrams in Folder as SVG* does ([Exporting](exporting.md)),
 the check skips `.git`, `.hg`, `.svn`, `node_modules`, `dist` and `build`
