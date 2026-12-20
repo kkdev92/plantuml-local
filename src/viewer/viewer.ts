@@ -21,16 +21,24 @@
  * named after the diagram, by the title it draws, else by its name, else by
  * its place in the file.
  *
+ * What the drawing shows of an element, a link or a title leads to the line
+ * of the file it is written on (element-lines.ts). The page is told where
+ * such places are, as rectangles, and nothing of what they are; it says
+ * which one was chosen and of which drawing, and the line is looked up
+ * here, in the text as it is by then.
+ *
  * Like the exporter, this has no dependency on the `vscode` module: the
  * panel and the renderer arrive as ports, and the caller hands over the
  * file's text.
  */
 
+import { elementLines } from './element-lines';
 import { ViewerSelection, type TextChange } from './selection';
 import { DIAGRAM_BACKDROP, EMOJI_UNAVAILABLE, hasRemoteReference } from '../core/constants';
+import { splitLines } from '../core/lines';
 import { notationLabel, unsupportedKinds } from '../core/notation';
 import { diagramShape } from '../core/shape';
-import type { DiagramRender, IncludedStyle } from '../core/types';
+import type { DiagramCalls, DiagramRender, IncludedStyle } from '../core/types';
 import { blockAtLine, type PlantUmlBlock } from '../document/blocks';
 import type { PngSource } from '../export/exporter';
 import { withIncludeReason } from '../includes/describe';
@@ -99,6 +107,19 @@ export interface ViewerDeps {
    * there is none.
    */
   copyPng(uri: string, diagram: PlantUmlBlock): Promise<PngSource | { error: string }>;
+  /**
+   * Shows the file in an editor at `line`, a line of the file counted from
+   * 0, which a place chosen in the drawing leads to; with null, says that
+   * the file has changed since the diagram was drawn.
+   */
+  showLine(line: number | null): Promise<void>;
+  /**
+   * What the calls of `source`, a diagram of the file at `document`, a URI,
+   * declare and make, by its lines counted from 0
+   * (src/language/diagram-calls.ts); null for none to tell. It stops
+   * reading once `stale` says the answer is no longer wanted.
+   */
+  calls(source: string, document: string, stale: () => boolean): Promise<DiagramCalls | null>;
   labels: ViewerLabels;
 }
 
@@ -109,20 +130,43 @@ export interface ViewerSnapshot {
   targetToken: number;
 }
 
+/**
+ * A place of a drawing that leads to a line, as the page names it: which
+ * diagram was shown, which drawing of it, and which of the rectangles the
+ * page was sent with that drawing, counted from 0.
+ */
+export interface ElementPlace {
+  targetToken: number;
+  generation: number;
+  area: number;
+}
+
 type ViewerRequest =
   | { type: 'ready' }
   | { type: 'select'; index: number; listRevision: number }
   | { type: 'exportPng' | 'copySvg'; targetToken: number }
-  | { type: 'copyPng'; targetToken: number; id: number };
+  | { type: 'copyPng'; targetToken: number; id: number }
+  | ({ type: 'source' } & ElementPlace);
 
 const positive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+/**
+ * The place the page put in the context of its menu, as
+ * `targetToken:generation:area`: null for anything else, as what the page
+ * says is no more trusted than the page.
+ */
+export function parsePlace(value: unknown): ElementPlace | null {
+  const numbers = typeof value === 'string' && /^\d{1,15}:\d{1,15}:\d{1,15}$/.test(value) ? value.split(':').map(Number) : [];
+  const [targetToken, generation, area] = numbers;
+  return positive(targetToken) && positive(generation) && area !== undefined ? { targetToken, generation, area } : null;
+}
 
 export function parseRequest(message: unknown): ViewerRequest | null {
   if (typeof message !== 'object' || message === null || Array.isArray(message)) {
     return null;
   }
-  const { type, index, id, listRevision, targetToken } = message as Record<string, unknown>;
+  const { type, index, id, listRevision, targetToken, generation, area } = message as Record<string, unknown>;
   if (type === 'ready') {return { type };}
   if (type === 'select' && positive(listRevision) && typeof index === 'number' && Number.isSafeInteger(index) && index >= 0) {
     return { type, listRevision, index };
@@ -132,6 +176,9 @@ export function parseRequest(message: unknown): ViewerRequest | null {
   }
   if (type === 'exportPng' || type === 'copySvg') {return { type, targetToken };}
   if (type === 'copyPng' && positive(id)) {return { type, targetToken, id };}
+  if (type === 'source' && positive(generation) && typeof area === 'number' && Number.isSafeInteger(area) && area >= 0) {
+    return { type, targetToken, generation, area };
+  }
   return null;
 }
 
@@ -157,6 +204,7 @@ export interface ToolbarLabels {
     label: string;
     previous: string;
     next: string;
+    source: string;
     close: string;
     count: string;
     none: string;
@@ -235,6 +283,7 @@ export function viewerBody(labels: ToolbarLabels, escape: (text: string) => stri
       `data-partial="${escape(find.partial)}" data-unavailable="${escape(find.unavailable)}"></span>`,
     button('find-previous', '↑', find.previous, 'Shift+Enter'),
     button('find-next', '↓', find.next, 'Enter'),
+    button('find-source', '↗', find.source, 'Ctrl+Enter / ⌘+Enter', ' hidden'),
     button('find-close', '×', find.close, 'Esc'),
     '</div>',
     // Shown over a diagram kept from before an error, which it then
@@ -268,6 +317,13 @@ export class DiagramViewer {
    * is kept.
    */
   private kept: { key: string; svg: string; backdrop: string; label: string } | null = null;
+  /**
+   * Where the drawing the page was sent last leads to a line: which drawing
+   * it is, the line of its source each rectangle sent with it is for, and
+   * the lines of that source as it was drawn. Null for a drawing that leads
+   * nowhere, and while none is shown.
+   */
+  private places: { targetToken: number; generation: number; lines: readonly number[]; text: readonly string[] } | null = null;
   /** Set once the panel is closed: there is no page to send to. */
   private closed = false;
 
@@ -294,6 +350,7 @@ export class DiagramViewer {
     this.generation++;
     this.dependencies = [];
     this.renderedToken = -1;
+    this.places = null;
   }
 
   /** The panel is closed: what is under way is dropped, and nothing more is sent. */
@@ -375,6 +432,40 @@ export class DiagramViewer {
     return current === undefined ? null : (this.selection.diagrams[current.index]?.openLine ?? null);
   }
 
+  /**
+   * The line of the file that `place` of the drawing leads to, counted from
+   * 0, in the text read last: the line it was drawn from where that still
+   * reads the same, or else the one line of the diagram that does, as lines
+   * may have come or gone above it since. Null when the place is not of the
+   * drawing sent last, or the line is no longer told.
+   */
+  elementLine(place: ElementPlace): number | null {
+    const places = this.places;
+    const current = this.selection.current;
+    const diagram = current === undefined ? undefined : this.selection.diagrams[current.index];
+    if (
+      places === null ||
+      diagram === undefined ||
+      place.targetToken !== this.targetToken ||
+      place.targetToken !== places.targetToken ||
+      place.generation !== places.generation
+    ) {
+      return null;
+    }
+    const line = places.lines[place.area];
+    const drawn = line === undefined ? undefined : places.text[line];
+    const shape = diagramShape(diagram.source);
+    if (line === undefined || drawn === undefined || shape.kind !== 'drawable') {
+      return null;
+    }
+    const now = splitLines(shape.source);
+    if (now[line] === drawn) {
+      return diagram.sourceLine + line;
+    }
+    const same = now.flatMap((written, index) => (written === drawn ? [index] : []));
+    return same.length === 1 && same[0] !== undefined ? diagram.sourceLine + same[0] : null;
+  }
+
   snapshot(token: number): ViewerSnapshot | null {
     const current = this.selection.current;
     if (token !== this.targetToken || token !== this.renderedToken || !current) {
@@ -414,6 +505,10 @@ export class DiagramViewer {
         if (!this.selection.current) {
           void this.noSelection();
         }
+      }
+      if (request.type === 'source') {
+        await this.deps.showLine(this.elementLine(request));
+        return;
       }
       const snapshot = this.snapshot(request.targetToken);
       if (request.type === 'copyPng') {
@@ -503,6 +598,9 @@ export class DiagramViewer {
     if (generation !== this.generation) {
       return;
     }
+    // What the calls of its lines declare and make is read while it is drawn
+    // (element-lines.ts); a reading that fails leaves them untold.
+    const calls = this.deps.calls(shape.source, this.uri, () => generation !== this.generation).catch(() => null);
     try {
       const asked = this.deps.isDark();
       const { result, palette: dark } = await drawReadable(
@@ -511,7 +609,7 @@ export class DiagramViewer {
         (source, palette, included) => this.deps.resolvePalette(source, palette, included),
         (palette) => this.deps.render(shape.source, palette, this.uri)
       );
-      const { svg, failedIncludes, dependencies } = result;
+      const { svg, failedIncludes, dependencies, elements } = result;
       if (generation !== this.generation) {
         return;
       }
@@ -535,7 +633,16 @@ export class DiagramViewer {
       const before =
         failure !== null && failedIncludes.size === 0 && blamesSource(failure) && this.kept?.key === current.key ? this.kept : null;
       const { label } = before ?? drawn;
+      // A diagram kept from before an error was drawn from another text:
+      // it leads nowhere.
+      const read = before === null && elements !== undefined ? await calls : null;
+      if (generation !== this.generation) {
+        return;
+      }
       this.renderedToken = this.targetToken;
+      const places = before === null ? elementLines(elements, shape.source, read) : null;
+      this.places =
+        places === null ? null : { targetToken: this.targetToken, generation, lines: places.lines, text: splitLines(shape.source) };
       await this.send({
         type: 'render',
         targetToken: this.targetToken,
@@ -548,6 +655,8 @@ export class DiagramViewer {
         label,
         // Whether it is the diagram from before an error, which the page marks.
         kept: before !== null,
+        // Where it leads to a line: rectangles, and no word of what is there.
+        ...(places === null ? {} : { areas: { width: places.width, height: places.height, boxes: places.boxes } }),
       });
       if (generation !== this.generation) {
         return;
@@ -607,6 +716,7 @@ export class DiagramViewer {
   private async status(text: string, error: boolean, clear: boolean, spoken: string | null = text): Promise<void> {
     if (clear) {
       this.renderedToken = -1;
+      this.places = null;
     }
     await this.send({ type: 'status', targetToken: this.targetToken, generation: this.generation, text, error, clear, spoken });
   }

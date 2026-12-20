@@ -10,6 +10,7 @@ import { drawReadable, ThemePalettes } from '../../src/render/palette';
 import { includeDirectives, includedFileOf, includeLineOf, includePathOf } from '../../src/includes/directives';
 import { IncludeSession, type IncludeAccess } from '../../src/includes/session';
 import { withIncludeReason } from '../../src/includes/describe';
+import { elementLines } from '../../src/viewer/element-lines';
 
 /**
  * Local includes through the built worker and the bundled engine: the
@@ -41,6 +42,7 @@ describe('local includes through the built worker', () => {
     await mkdir(join(root, 'styles'), { recursive: true });
     await mkdir(join(temp, 'outside'), { recursive: true });
     await writeFile(join(docs, 'common.puml'), 'Alice -> Bob : fromCommon\n');
+    await writeFile(join(docs, 'shapes.puml'), "' shared\nclass 明細\n明細 --> 注文\n");
     await writeFile(join(docs, 'parts', 'outer.puml'), '!include ./inner.puml\n');
     await writeFile(join(docs, 'parts', 'inner.puml'), 'Carol -> Dave : fromInner\n');
     await writeFile(join(docs, 'whole.puml'), "' a whole diagram\n@startuml\nEve -> Frank : fromWhole\n@enduml\n");
@@ -72,6 +74,26 @@ describe('local includes through the built worker', () => {
     expect(recognizeEngineError(svg)).toBeNull();
     expect(labels(svg)).toContain('fromCommon');
     expect(session.failures).toEqual([]);
+  });
+
+  it('leads from the drawing to the lines of the diagram, and to none for what an included file draws', async () => {
+    // The engine counts the lines of an included file from that file's start,
+    // and tells only the shape of these names: the class the file declares on
+    // its second line is not the one the diagram declares on its own.
+    const source = ['@startuml', 'class 注文', '!include shapes.puml', 'class 部品', '部品 --> 注文', '@enduml'].join('\n');
+    const session = new IncludeSession(access, () => undefined);
+
+    const { svg, elements } = await client.draw(source, false, session.load);
+
+    expect(session.failures).toEqual([]);
+    expect(labels(svg)).toEqual(expect.arrayContaining(['注文', '明細', '部品']));
+    // The three classes and the two links are all read from the drawing.
+    expect(elements?.elements.map((element) => element.line).sort()).toEqual([1, 1, 2, 3, 4]);
+    const places = elementLines(elements, source);
+    expect([...new Set(places?.lines)].sort()).toEqual([1, 3, 4]);
+    // One class leads to the second line, not two; the link of the file leads nowhere.
+    expect(places?.lines.filter((line) => line === 1)).toHaveLength(1);
+    expect(places?.lines.filter((line) => line === 3)).toHaveLength(1);
   });
 
   it('follows an include written in an included file, next to that file', async () => {

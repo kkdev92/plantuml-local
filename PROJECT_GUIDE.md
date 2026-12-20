@@ -92,9 +92,11 @@ src/
 │                    (dependency-injected, no `vscode` import — unit-testable)
 ├── render/          extension-host side of the worker (request/response,
 │                    restart), shared renders, engine errors, the palette
-├── viewer/          the .puml preview panel; its page is in media/viewer/
+├── viewer/          the .puml preview panel, and the lines its drawing leads
+│                    to; its page is in media/viewer/
 ├── worker/          render worker: DOM shims, engine loading, serial queue,
-│                    SVG sanitiser, approximate text metrics, include loader,
+│                    SVG sanitiser, what is drawn where and from which line,
+│                    approximate text metrics, include loader,
 │                    network guard, bundled libraries
 └── extension.ts     the entry point: the features, in the order they are
                      declared
@@ -329,7 +331,7 @@ The Markdown preview webview runs none of this extension's code — no `previewS
 - event handler attributes (`on*`) — on every element including the root `<svg>`
 - `href` / `xlink:href` / `src` values that are not in-document fragment references (`#…`) — this covers `javascript:` and `data:` URIs, and the `<a href>` / `<image href>` output of PlantUML's `[[url]]` hyperlink and `<img:url>` creole syntax
 - processing instructions and comments. The engine appends a `plantuml-src` processing instruction to every SVG, holding the diagram source compressed but not encrypted: comments, preprocessor variables and the names of elements hidden with `hide` all decode back out of it. PlantUML's command line leaves it out with `-nometadata`; the browser engine this extension bundles has no such option
-- `data-*` attributes, in which the engine records element names — aliases and elements hidden with `hide` among them — and the source line each element came from. Nothing draws them
+- `data-*` attributes, in which the engine records element names — aliases and elements hidden with `hide` among them — and the source line each element came from. Nothing draws them. Before they are stripped, the worker reads from them which line each thing drawn came from, with where it is drawn (`src/worker/elements.ts`), and gives that to the extension host beside the SVG, for the `.puml` preview panel (below): it is in no SVG, and goes to no page and no file
 - the `<a>` element of a `[[url]]` link that leads out of the diagram, whose `title` repeats the target, which `[[url label]]` does not draw. What the link draws stays
 - markup that loads or navigates with no link attribute: `<style>`, `<meta>` (a refresh), `<link>` and `<base>`, and the value of `style` or of a presentation attribute that takes a URL (`fill`, `stroke`, `filter`, `clip-path`, `mask`, `marker-*`, `cursor`) when it calls any CSS function but `url(#…)`. Every way CSS has of loading something is a function, and a function needs a `(` as written, so this holds however the value is escaped. The engine writes none of these: it is here for an engine that one day passes markup through
 
@@ -359,7 +361,9 @@ The preview of a `.puml` file is a webview of this extension's own. It runs `med
 - The PNG its Copy button puts on the clipboard is drawn the same way: the page reads the SVG as an image from a Blob URL, draws it onto a canvas and writes the PNG to the clipboard.
 - The panel's Content-Security-Policy is `default-src 'none'` with scripts allowed by nonce only and images from the panel's own source, `data:` and `blob:`; it may load files from `media/viewer` only, and has forms disabled.
 - The page acts only on messages carrying its own origin, which is how VS Code's frame around it delivers the extension's messages.
-- The messages it sends back are untrusted input: only a ready notice, a choice among the file's diagrams, a boolean that toggles the panel's minimap, and the requests of its PNG, Copy and Copy SVG buttons are acted on; a request names no file and no path, and acts on the diagram the panel shows.
+- With a drawing, the page is told where it leads to a line of the file, as rectangles in the units of the drawing: nothing of the names, the texts or the lines, which stay in the extension host. Of what the worker read, the extension keeps only what a line of the diagram's own source is seen to write (`src/viewer/element-lines.ts`), since the engine's line numbers do not say which file they count.
+- The messages it sends back are untrusted input: only a ready notice, a choice among the file's diagrams, a boolean that toggles the panel's minimap, the number of a rectangle of the drawing shown, and the requests of its PNG, Copy and Copy SVG buttons are acted on; a request names no file and no path, and acts on the diagram the panel shows.
+- A rectangle is named with the numbers of the drawing it is of, in a message for a click and in the context the page gives the panel's menu for *Go to Element Source*. The extension reads three whole numbers and nothing else, takes the line from what it kept for the drawing shown — none for another drawing —, and shows the file the panel is of, at that line if the line still reads as it did when it was drawn.
 - A list revision guards diagram selection.
 - Copy and export requests carry the displayed image’s target token. The extension resolves the token against the current document and captures the selected source before rendering.
 - So is the state it keeps for a restart — the file's URI, the diagram's name and the origin of that name, which the extension reads, and each diagram's zoom, which only the page does: a panel whose state does not hold a URI that opens is closed rather than restored, and a restored panel's options are set again rather than taken from the saved session.

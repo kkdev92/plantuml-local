@@ -20,6 +20,104 @@ export interface RenderResponseMessage {
   error?: string;
   /** The files of the bundled libraries the engine read, in the order first read. */
   libraries?: LibraryRead[];
+  /** Where the engine drew what it names a line for, when it names any (src/worker/elements.ts). */
+  elements?: DrawnElements;
+}
+
+/**
+ * Something the engine drew and names a line for: an element, a link, a
+ * message, a title. It stays in the extension, next to the SVG and never in
+ * it (src/worker/sanitize.ts).
+ */
+export interface DrawnElement {
+  /**
+   * The line the engine names, counted from 0: a line of the source it was
+   * given, or of a file that source included, which it does not tell apart.
+   */
+  line: number;
+  /** What the engine draws it as: `entity`, `cluster`, `link`, `message`, `title`… */
+  kind: string;
+  /**
+   * The name of an element, as the engine writes it: after the names of
+   * what holds it, each followed by `.`, and with every character but ASCII
+   * letters, digits, `_`, `-` and the space written as `.`. Null for what
+   * has none.
+   */
+  name: string | null;
+  /** What a link names it by, or null. */
+  uid: string | null;
+  /** The two elements a link or a message joins, as it names them, or null. */
+  ends: readonly [string, string] | null;
+  /** The first texts drawn in it, each cut short. */
+  texts: readonly string[];
+  /**
+   * Where it is drawn: rectangles, each as its left, its top, its width
+   * and its height, one after another, in the units of {@link DrawnElements}.
+   */
+  boxes: readonly number[];
+}
+
+/** What a drawing shows that the engine names a line for. */
+export interface DrawnElements {
+  /** The width of the drawing, in the units the rectangles are in. */
+  width: number;
+  /** Its height. */
+  height: number;
+  elements: readonly DrawnElement[];
+}
+
+/**
+ * A call that starts a line, of a procedure the diagram itself defines
+ * (src/language/called-elements.ts). The engine names a line of the
+ * procedure's body for what that line declares (src/viewer/element-lines.ts),
+ * and the name is given where it is called.
+ */
+export interface ProcedureCall {
+  /** The line the call is on, counted from 0 in the text read. */
+  line: number;
+  /** The first and the last line of the body it runs, counted the same way. */
+  from: number;
+  last: number;
+  /**
+   * The text each parameter stands for in the body, by its name, `$` and
+   * all: what the call gives it, or else its default, when written as a
+   * plain name or as one string, without the quotes; for an `!unquoted`
+   * procedure, as written. A parameter given a text put together when the
+   * text runs has none.
+   */
+  values: ReadonlyMap<string, string>;
+}
+
+/**
+ * A call that starts a line and draws a link, of a bundled library
+ * (src/language/called-elements.ts): `Rel(customer, shop, "orders")` of C4.
+ * The engine names a line of the library for the link
+ * (src/viewer/element-lines.ts).
+ */
+export interface LinkCall {
+  /** The line the call is on, counted from 0 in the text read. */
+  line: number;
+  /** The two elements the link joins, as the call names them. */
+  from: string;
+  to: string;
+  /**
+   * The label the call gives the link, as written, without the quotes
+   * around it. Null for none, and for one put together when the text runs.
+   */
+  label: string | null;
+}
+
+/**
+ * What the calls of a diagram tell of what is drawn, which the engine names
+ * a line of a library or of a procedure for (src/language/diagram-calls.ts).
+ */
+export interface DiagramCalls {
+  /** The elements calls of a bundled library declare: the alias, and the line of the call, counted from 0 in the text drawn. */
+  declared: readonly { name: string; line: number }[];
+  /** The links calls of a bundled library draw, in the order of their lines. */
+  linked: readonly LinkCall[];
+  /** The calls of the procedures the diagram defines, in their order. */
+  procedures: readonly ProcedureCall[];
 }
 
 /** A file of a bundled library the engine read, by the key it looked up. */
@@ -70,6 +168,8 @@ export type IncludeLoader = (path: string, from: string | null, kind?: IncludeKi
 /** A diagram drawn for the document it is written in. */
 export interface DiagramRender {
   svg: string;
+  /** Where the engine drew what it names a line for, when it names any. */
+  elements?: DrawnElements;
   /**
    * Each local include that failed, by the path it named, with why, in the
    * order the engine asked. The engine itself only says "cannot include".

@@ -39,6 +39,37 @@ the file holds no diagram, or the one that was shown can no longer be told
 from another, it brings the file to the front and leaves its cursor where it
 was.
 
+What the diagram draws leads to its own line. Ctrl+click (Cmd+click on macOS)
+on an element, a package, a link, a note or the title shows the file at the
+line that writes it, in the editor group *Go to Diagram Source* would pick;
+while the key is held, the pointer is a hand over what leads to a line. *Go to
+Element Source* does the same for what the panel's context menu was opened on,
+and is in the menu only there. This works where PlantUML says which line it
+drew something from: for the participants and the messages of a sequence
+diagram, and for the elements, the packages, the links and the notes of a
+class, object, use case, component, deployment, state or entity-relationship
+diagram. A note of several lines leads to the line that starts it. The title,
+the header, the footer, the caption and the legend lead to their lines there
+and in most other diagram types, whose elements — the actions of an activity
+diagram, the nodes of a mind map, the tasks of a Gantt chart — lead nowhere,
+and neither do the notes and the groups of a sequence diagram. An element that
+a call of a bundled library declares, such as `Person(customer, "Customer")`
+of C4 or an Azure icon, leads to the call, and so does one that a procedure
+the diagram defines makes, where one call can be seen to make it. The link or
+the message such a call draws leads to it as well: a `Rel` of C4 is found by
+the two elements it names and by its label, and a call of a procedure of the
+diagram by the line of the procedure that draws the link, which names both
+ends once the texts of the call are in their place. Where that does not find
+one call, the link leads nowhere: two calls that join the same two elements
+with the same label, a label with markup in it, or one put together from a
+variable when another call joins the same two elements. Nor does what an
+included file draws lead anywhere, or what a procedure makes when another
+procedure calls it. A diagram kept from before an error leads nowhere until it
+is drawn again.
+When the file has changed since the diagram was drawn, the line is found where
+it still reads as it did, and a notice says that the file has changed when it
+does not.
+
 ![A .puml file beside its diagram preview, with the Outline view listing its diagrams](../images/puml-preview.png)
 
 The diagram is first fitted to the panel, never past 100% — the size the
@@ -72,6 +103,11 @@ beside the count. Both directions wrap. Esc closes the search and leaves
 you at the match. The first match brings a zoomed-out diagram up to 100%.
 The highlight stays in place as you zoom. If the minimap would cover
 the match, it moves to the top right.
+
+When the centre of the highlighted label falls on a single source
+target, choose **↗** or press Ctrl+Enter (Cmd+Enter on macOS) in the
+search field to open its line. If targets overlap, use Ctrl+click
+(Cmd+click on macOS) on the part of the drawing you want.
 
 The count is per label, ignoring case. Search reads horizontal text in
 the displayed diagram. It can join adjacent characters on the same line,

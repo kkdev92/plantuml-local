@@ -487,6 +487,147 @@ describe('viewer (dist)', () => {
     });
   });
 
+  describe('the line a place of the drawing is written on', () => {
+    const CLASSES = ["' orders", '@startuml(id=orders)', 'class Order', 'class Line', 'Order --> Line', '@enduml'].join('\n');
+    const CHANGED = 'The file has changed. Check the diagram again.';
+    interface Drawn {
+      targetToken: number;
+      generation: number;
+      areas?: { width: number; height: number; boxes: number[] };
+    }
+    const goToElement = (...args: unknown[]): unknown => vscodeStub._test.registeredCommands.get('plantumlLocal.goToElementSource')!(...args);
+    const lastDrawn = (panel: WebviewPanelStub): Drawn => posted(panel, 'render').at(-1) as unknown as Drawn;
+    const shownSince = (count: number): (number | undefined)[] => vscodeStub._test.shownDocuments.slice(count).map((shown) => shown.line);
+    const warnedSince = (count: number): unknown[] => vscodeStub._test.notifications.warn.slice(count);
+    const kept: unknown[] = [];
+    afterEach(() => {
+      const documents: unknown[] = vscodeStub._test.openDocuments;
+      for (const document of kept.splice(0)) {
+        if (documents.includes(document)) {
+          documents.splice(documents.indexOf(document), 1);
+        }
+      }
+    });
+    /** Opens the viewer of a new file of two classes and a link, and has its page run. */
+    const open = async (path: string): Promise<{ panel: WebviewPanelStub; editor: ReturnType<typeof makeEditor>; drawn: Drawn; count: number }> => {
+      const before = vscodeStub._test.webviewPanels.length;
+      const editor = makeEditor(path, CLASSES, 2, { languageId: 'plantuml' });
+      vscodeStub._test.setActiveEditor(editor);
+      vscodeStub._test.openDocuments.push(editor.document);
+      kept.push(editor.document);
+      await run('plantumlLocal.openPreviewToSide');
+      const panel = vscodeStub._test.webviewPanels[before]!;
+      panel.receive({ type: 'ready' });
+      await waitFor(() => posted(panel, 'render').length > 0);
+      const drawn = lastDrawn(panel);
+      return { panel, editor, drawn, count: (drawn.areas?.boxes.length ?? 0) / 4 };
+    };
+    /** What the panel's context menu passes for the place `area` of the drawing `drawn`. */
+    const menu = (path: string, drawn: Drawn, area: number | string): Record<string, unknown> => ({
+      'plantumlLocal.viewerUri': path,
+      'plantumlLocal.viewerElement': `${String(drawn.targetToken)}:${String(drawn.generation)}:${String(area)}`,
+      webview: 'plantumlLocal.viewer',
+    });
+
+    it('is shown for the place the page names, clicked or chosen from the context menu', async () => {
+      const path = 'file:///c/element/orders.puml';
+      const { panel, drawn, count } = await open(path);
+      // The page is told rectangles, and nothing of what is drawn in them.
+      expect(Object.keys(drawn.areas ?? {}).sort()).toEqual(['boxes', 'height', 'width']);
+      expect(count).toBeGreaterThanOrEqual(3);
+      const shown = vscodeStub._test.shownDocuments.length;
+
+      // A click with the key held, on each place in turn.
+      for (let area = 0; area < count; area++) {
+        panel.receive({ type: 'source', targetToken: drawn.targetToken, generation: drawn.generation, area });
+        await waitFor(() => shownSince(shown).length === area + 1);
+      }
+      const clicked = shownSince(shown);
+      // The two classes and the link, on the third, fourth and fifth lines of the file.
+      expect([...new Set(clicked)].sort()).toEqual([2, 3, 4]);
+      expect(vscodeStub._test.shownDocuments.slice(shown).every((document) => document.uri === path)).toBe(true);
+
+      // The context menu, with what the page set where it was opened.
+      for (let area = 0; area < count; area++) {
+        await goToElement(menu(path, drawn, area));
+      }
+      expect(shownSince(shown).slice(count)).toEqual(clicked);
+    });
+
+    it('is found again in a file that has changed, and said to have changed where it is not', async () => {
+      const path = 'file:///c/element/typed.puml';
+      const { panel, editor, drawn, count } = await open(path);
+      const shown = vscodeStub._test.shownDocuments.length;
+      const warned = vscodeStub._test.notifications.warn.length;
+      const renders = posted(panel, 'render').length;
+      for (let area = 0; area < count; area++) {
+        await goToElement(menu(path, drawn, area));
+      }
+      const before = shownSince(shown);
+      const order = before.indexOf(2);
+      expect(order).not.toBe(-1);
+
+      // A line typed above the diagram: the same places, a line further down, before it is drawn again.
+      const above = "' typed\n";
+      editor.document.setText(above + CLASSES);
+      editor.document.version++;
+      vscodeStub._test.changeDocument(editor.document, [{ rangeOffset: 0, rangeLength: 0, text: above }]);
+      for (let area = 0; area < count; area++) {
+        await goToElement(menu(path, drawn, area));
+      }
+      expect(shownSince(shown).slice(count)).toEqual(before.map((line) => (line ?? 0) + 1));
+      expect(warnedSince(warned)).toEqual([]);
+
+      // Drawn again: the places are those of the new drawing, and the old ones are of none.
+      await waitFor(() => posted(panel, 'render').length > renders);
+      const again = lastDrawn(panel);
+      expect(again.generation).toBeGreaterThan(drawn.generation);
+      const count2 = vscodeStub._test.shownDocuments.length;
+      await goToElement(menu(path, drawn, order));
+      expect(warnedSince(warned)).toEqual([CHANGED]);
+      await goToElement(menu(path, again, order));
+      expect(shownSince(count2)).toEqual([3]);
+
+      // The line rewritten: it is not told where what was drawn from it is written now.
+      const rewritten = (above + CLASSES).replace('class Order', 'class Purchase');
+      editor.document.setText(rewritten);
+      editor.document.version++;
+      vscodeStub._test.changeDocument(editor.document, [{ rangeOffset: rewritten.indexOf('Purchase'), rangeLength: 5, text: 'Purchase' }]);
+      await goToElement(menu(path, again, order));
+      expect(warnedSince(warned)).toEqual([CHANGED, CHANGED]);
+      expect(shownSince(count2)).toEqual([3]);
+    });
+
+    it('does nothing for what is not a place of an open viewer', async () => {
+      const path = 'file:///c/element/none.puml';
+      const { drawn, count } = await open(path);
+      const shown = vscodeStub._test.shownDocuments.length;
+      const warned = vscodeStub._test.notifications.warn.length;
+      const place = `${String(drawn.targetToken)}:${String(drawn.generation)}:0`;
+
+      for (const context of [
+        undefined,
+        null,
+        place,
+        {},
+        { 'plantumlLocal.viewerUri': path },
+        { 'plantumlLocal.viewerElement': place },
+        { 'plantumlLocal.viewerUri': 'file:///c/element/closed.puml', 'plantumlLocal.viewerElement': place },
+        { 'plantumlLocal.viewerUri': 42, 'plantumlLocal.viewerElement': place },
+        ...[7, '', '1:2', 'x:y:z', `${place}:0`, ` ${place}`, { area: 0 }].map((odd) => ({ 'plantumlLocal.viewerUri': path, 'plantumlLocal.viewerElement': odd })),
+      ]) {
+        await goToElement(context);
+      }
+      expect(shownSince(shown)).toEqual([]);
+      expect(warnedSince(warned)).toEqual([]);
+
+      // A place the drawing does not have is said, as one of an older drawing is.
+      await goToElement(menu(path, drawn, count));
+      expect(shownSince(shown)).toEqual([]);
+      expect(warnedSince(warned)).toEqual([CHANGED]);
+    });
+  });
+
   it('draws the file again once it stops changing', async () => {
     const editor = makeEditor('file:///c/view/edit.puml', FLOWS, 5, { languageId: 'plantuml' });
     vscodeStub._test.setActiveEditor(editor);

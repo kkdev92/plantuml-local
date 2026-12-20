@@ -143,6 +143,7 @@
   "Find labels in diagram": "図の中の文字を検索",
   "Previous label": "前の一致箇所",
   "Next label": "次の一致箇所",
+  "Go to source of match": "一致箇所のソースへ移動",
   "Close search": "検索を閉じる",
   "{0} of {1}": "{1} 件中 {0} 件目",
   "No matches": "一致する文字はありません",

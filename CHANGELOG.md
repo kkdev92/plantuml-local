@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *Find* in a PlantUML file's preview locates matching labels in the
   drawing. Press `/` to search and Enter or Shift+Enter to move between
   them. The highlight stays out of copied and exported images.
+- *Go to Element Source* opens the line behind an element, link or
+  message in a PlantUML file's preview. Ctrl+click (Cmd+click on macOS),
+  use the context menu or press Ctrl+Enter (Cmd+Enter on macOS) on a
+  search match. This includes calls such as C4 relations when the
+  preview can identify the call. See [Previewing](docs/previewing.md)
+  for supported diagrams and limits.
 - *Check Export Freshness in Folder* checks recorded images and links
   across a folder without drawing or writing. Pick a result to visit its
   source. Images shared between documents are flagged as conflicts.
@@ -21,6 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The words of a bold label no longer run together.** Bold text was
+  measured with the widths of regular text, so a bold word was given less
+  room than its letters take, by more than the space after it makes up for.
+  In a C4 diagram, whose names are bold, "Online shop" read "Onlineshop",
+  and regular text after bold text in a message started inside it. Bold text
+  is now measured with the widths of a bold face, those Helvetica Bold and
+  Arial Bold share. A diagram with bold text — a C4 diagram, or one with a
+  title — is laid out slightly differently. As after an update of the engine,
+  the renderer is not the one earlier exports were drawn by: *Check Export
+  Freshness* lists them as *Out of date*, and SVG auto export has to be
+  enabled again for a diagram.
 - A page break supplied by a simple definition, variable or directly
   included local fragment could leave only the first page in the preview
   and the exported image. The check now reports these breaks and skips
