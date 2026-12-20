@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- *Check All Diagrams in Folder* groups repeated problems in the Output
+  panel. Its *Diagrams by Include…* list leads from a local file read
+  during that check to the diagrams that used it.
+
 ### Fixed
 
 - A page break supplied by a simple definition, variable or directly

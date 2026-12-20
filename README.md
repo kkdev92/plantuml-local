@@ -94,19 +94,21 @@ npm run install-local
 
 ## Quick Start
 
-1. Open any Markdown file
-2. Add a fenced code block with the `plantuml` language (`puml` works too):
+**Draw in a design document.** In a Markdown file, run **PlantUML Local: Insert Diagram Template** from the Command Palette and choose a sequence diagram. Use Tab to move between fields. You can also paste this example and change Alice to your name.
 
-   ````markdown
-   ```plantuml
-   @startuml
-   Alice -> Bob : Hello
-   @enduml
-   ```
-   ````
+````markdown
+```plantuml
+@startuml
+Alice -> Bob : Hello
+@enduml
+```
+````
 
-3. Open the preview: the preview button at the top right of the editor, or **Markdown: Open Preview** (`Ctrl+Shift+V` by default)
-4. The block renders as a diagram — edit it, and the diagram follows as you type
+Open **Markdown: Open Preview** (`Ctrl+Shift+V` by default). The diagram follows your edits.
+
+**View an existing diagram.** In a `.puml` file, run **PlantUML Local: Open Diagram Preview to the Side**. For the example above, keep just the lines from `@startuml` to `@enduml`. To check a whole project in a trusted workspace, right-click its folder and choose **Check All Diagrams in Folder**. The Output panel groups repeated problems and links to their lines.
+
+**Share the image.** Put the cursor in the diagram, run **PlantUML Local: Copy Diagram as PNG** and use the button in the panel. Paste it into a slide or message. The image uses a light palette by default. Set `plantumlLocal.exportTheme` to `preview` to keep the preview colours.
 
 See [sample.md](sample.md) for a tour of diagram types, including error handling, and [sample.puml](sample.puml) for a PlantUML file of its own.
 
