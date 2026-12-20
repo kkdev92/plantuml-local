@@ -201,6 +201,19 @@ two names to tab through, and in `Person(customer, ` the hints show
 `Person($alias, $label, $descr = "", $sprite = "", $tags = "", $link = "",
 $type = "")` with `$label` marked.
 
+To check a long call without editing it, place the cursor inside a
+value and run *Trigger Parameter Hints*. In the example below, put
+the cursor on `returns` to highlight `$descr`. The comma inside the
+quotes belongs to that value. Move to `external` and run the
+command again to highlight `$tags`, even though the call skips `$sprite`.
+
+```plantuml
+@startuml
+!include <C4/C4_Context>
+Person(buyer, "Customer", "Orders, returns", $tags="external")
+@enduml
+```
+
 As in the bundled engine, which reads a diagram from the top, a definition
 counts from its line on, and one in an included file from the line of the
 include. A name is offered once for each number of parameters, which the
