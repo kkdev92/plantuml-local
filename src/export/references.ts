@@ -258,18 +258,21 @@ function insideContainer(container: string): (line: string) => string | null {
  * no such line, the line the container ends before and null.
  */
 function slotOf(lines: readonly string[], block: PlantUmlBlock): { slot: number; occupant: string | null } {
-  const inside = insideContainer(block.container);
-  let slot = block.closeLine + 1;
-  for (; slot < lines.length; slot++) {
-    const body = inside(lines[slot] ?? '');
-    if (body === null) {
-      break;
-    }
-    if (body.trim() !== '') {
-      return { slot, occupant: body };
+  const first = block.closeLine + 1;
+  const slot = block.followingParagraph?.[0];
+  if (slot === undefined) {
+    return { slot: first, occupant: null };
+  }
+  // A link definition can disappear from the token stream. Never reach
+  // past it, or any other non-blank text, to take a later image.
+  for (let at = first; at < slot; at++) {
+    if (!/^[ \t>]*$/.test(lines[at] ?? '')) {
+      return { slot: first, occupant: null };
     }
   }
-  return { slot, occupant: null };
+  // The parser has already established the container. Its quote markers
+  // can be indented differently on each line, especially within lists.
+  return { slot, occupant: (lines[slot] ?? '').replace(/^[ \t>]+/, '') };
 }
 
 /** A marked image reference: the line it is on (counting from 0), its alt text, and its target as written. */
@@ -307,13 +310,9 @@ function unreadIn(lines: readonly string[], block: PlantUmlBlock, slot: number, 
   if (occupant === null || !/^\s*!\[/.test(occupant) || readImageLine(occupant) !== null) {
     return false;
   }
-  const inside = insideContainer(block.container);
-  for (let at = slot; at < lines.length; at++) {
-    const body = inside(lines[at] ?? '');
-    if (body === null || body.trim() === '') {
-      break;
-    }
-    if (body.includes(EXPORT_FRAGMENT)) {
+  const end = block.followingParagraph?.[1] ?? slot;
+  for (let at = slot; at < end; at++) {
+    if (lines[at]?.includes(EXPORT_FRAGMENT) === true) {
       return true;
     }
   }

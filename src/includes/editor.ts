@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 
 import { maskLeadingComment } from '../core/lines';
 import { lineContext } from '../core/shape';
-import { cachedBlocks, findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
+import { cachedBlocks, findFileDiagrams, findPlantUmlBlocks, markdownBody, type PlantUmlBlock } from '../document/blocks';
 import { includeDirectives, includePathOf, themeFolderOf } from './directives';
 import { accessFor, asOpened, type IncludeHost } from './host';
 import { libraryEntries, libraryPathAt, type LibraryEntry } from './library-paths';
@@ -52,15 +52,7 @@ function diagramAt(
   if (block === undefined) {
     return null;
   }
-  const last = block.closed ? block.closeLine - 1 : block.closeLine;
-  const lines: string[] = [];
-  const offsets: number[] = [];
-  for (let at = block.openLine + 1; at <= last; at++) {
-    const body = document.lineAt(at).text;
-    const offset = body.startsWith(block.container) ? block.container.length : 0;
-    lines.push(body.slice(offset));
-    offsets.push(offset);
-  }
+  const { lines, offsets } = markdownBody(block, (at) => document.lineAt(at).text);
   return { text: lines.join('\n'), firstLine: block.openLine + 1, offsets };
 }
 

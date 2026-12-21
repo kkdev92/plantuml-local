@@ -236,6 +236,19 @@ describe('export (dist)', () => {
       throw new Error(`no problems for ${uri}: ${JSON.stringify(vscodeStub._test.diagnostics.get(uri))}`);
     }
 
+    it('starts a problem past its per-line quote markers', async () => {
+      const uri = 'file:///c/diag/mixed.md';
+      const text = ['> ~~~plantuml', '> @startuml', '>A -> B', '>newpage', '>B -> A', '>@enduml', '> ~~~'].join('\n');
+      const document = makeEditor(uri, text, 0).document;
+      vscodeStub._test.openDocument(document);
+      try {
+        const found = await problemsOf(uri, (items) => items.length > 0);
+        expect(found).toMatchObject([{ code: 'PLLOCAL-CAP001', line: 3, character: 1 }]);
+      } finally {
+        vscodeStub._test.closeDocument(document);
+      }
+    });
+
     it('puts each problem on its line: engine errors and warnings, and what the engine drops', async () => {
       const uri = 'file:///c/diag/doc.md';
       const document = makeEditor(uri, DOCUMENT, 0).document;

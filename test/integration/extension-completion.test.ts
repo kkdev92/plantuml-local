@@ -156,6 +156,20 @@ describe('completion (dist)', () => {
     expect(icons?.find((item) => item.label === 'heart')?.insertText).toBe('heart>');
   });
 
+  it('keeps per-line quote spacing outside a completion', async () => {
+    const document = makeEditor(
+      'file:///c/complete/mixed.md',
+      ['> ~~~plantuml', '>@startuml', '>@en', '> ~~~'].join('\n'),
+      0
+    ).document;
+    const items = await complete(document, 2, 4);
+    expect(items?.map((item) => item.label)).toEqual(['@enduml']);
+    expect(items?.[0]?.range?.replacing).toEqual({
+      start: { line: 2, character: 1 },
+      end: { line: 2, character: 4 },
+    });
+  });
+
   it('leaves the quote markers of a block in a quote outside what it replaces', async () => {
     const document = makeEditor(
       'file:///c/complete/quote.md',

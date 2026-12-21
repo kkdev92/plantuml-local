@@ -10,7 +10,7 @@ import { basename, join, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
 
 import { ANALYSIS_LIMITS, CONFIG, INCLUDE_LIMITS, remoteReferenceIn } from '../core/constants';
-import { blockAtLine, cachedBlocks, findFileDiagrams, findPlantUmlBlocks, isProseLine, type PlantUmlBlock } from '../document/blocks';
+import { blockAtLine, cachedBlocks, findFileDiagrams, findPlantUmlBlocks, isProseLine, markdownBody, type PlantUmlBlock } from '../document/blocks';
 import { maskLeadingComment, splitLines } from '../core/lines';
 import { lineContext } from '../core/shape';
 import { libraryNotBundled } from '../core/messages';
@@ -234,14 +234,9 @@ export function registerCompletion(module: ModuleBuilder): void {
         }
 
         // The block's lines up to the cursor, without its quote markers.
-        const container = block.container;
-        const lines: string[] = [];
-        for (let at = block.openLine + 1; at <= position.line; at++) {
-          const body = document.lineAt(at).text;
-          lines.push(body.startsWith(container) ? body.slice(container.length) : body);
-        }
+        const { lines, offsets } = markdownBody(block, (at) => document.lineAt(at).text, position.line);
         const where = lineContext(lines.join('\n'), lines.length - 1);
-        const offset = text.startsWith(container) ? container.length : 0;
+        const offset = offsets[lines.length - 1] ?? 0;
         const before = text.slice(offset, position.character);
         return { found: where === null ? null : inDiagram(before, after, where.open), offset };
       };
@@ -286,14 +281,9 @@ export function registerCompletion(module: ModuleBuilder): void {
         if (block === undefined) {
           return null;
         }
-        const container = block.container;
-        const lines: string[] = [];
-        for (let at = block.openLine + 1; at <= (block.closed ? block.closeLine - 1 : block.closeLine); at++) {
-          const body = document.lineAt(at).text;
-          lines.push(body.startsWith(container) ? body.slice(container.length) : body);
-        }
-        const offset = text.startsWith(container) ? container.length : 0;
-        return { source: lines.join('\n'), line: position.line - block.openLine - 1, offset, bare: true };
+        const { lines, offsets } = markdownBody(block, (at) => at === position.line ? text : document.lineAt(at).text);
+        const line = position.line - block.openLine - 1;
+        return { source: lines.join('\n'), line, offset: offsets[line] ?? 0, bare: true };
       };
 
       // What the diagram and the files it includes define where the cursor is

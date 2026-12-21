@@ -59,6 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Image links point to folders with names such as `Fig#1` and `100%20`.
   Updating links again inside a deeply nested quote no longer adds a
   second link. An unclosed fence cannot take a link inside its code.
+- In indented or quoted Markdown diagrams, changing a colour now
+  replaces just the colour. Navigation, diagnostics, completion and
+  renaming also account for spaces and tabs on each line.
+- Exporting Markdown diagrams keeps existing image captions and titles
+  when the indentation varies. It leaves image examples in indented
+  code and images in separate quotes alone.
 - Reopening a file no longer reuses its old diagram positions for
   completions or the export menu. Edits and closed documents invalidate
   pending actions. The PNG copy button stays disabled for an outdated

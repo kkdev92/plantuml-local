@@ -23,9 +23,9 @@ import { problemLabels } from './words';
  * columns, so the whole line is underlined, from its first character past
  * the quote markers and indentation of the block's container.
  */
-function toDiagnostic(problem: BlockProblem, lines: readonly string[], container: string): vscode.Diagnostic {
+function toDiagnostic(problem: BlockProblem, lines: readonly string[], container: string, sourceLine?: string): vscode.Diagnostic {
   const text = lines[problem.line] ?? '';
-  const inside = documentColumnOf(text, container, 0);
+  const inside = documentColumnOf(text, container, 0, sourceLine);
   const rest = text.slice(inside);
   const start = inside + rest.length - rest.trimStart().length;
   const diagnostic = new vscode.Diagnostic(
@@ -117,7 +117,12 @@ export function registerDiagnostics(module: ModuleBuilder): void {
             reads.push(...read);
             problems.push(...renderProblems(block, check, outcome, labels));
           }
-          found.push(...problems.map((problem) => toDiagnostic(problem, lines, block.container)));
+          if (problems.length > 0) {
+            const source = splitLines(block.source);
+            for (const problem of problems) {
+              found.push(toDiagnostic(problem, lines, block.container, source[problem.line - block.sourceLine]));
+            }
+          }
         }
         if (generations.get(key) === generation) {
           if (reads.some((path) => changed.has(path))) {

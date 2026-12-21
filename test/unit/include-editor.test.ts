@@ -152,6 +152,12 @@ describe('includeDefinitions', () => {
     await expect(goTo(document, 0, 3)).resolves.toBeUndefined();
   });
 
+  it('uses the per-line quote width for an include target', async () => {
+    const text = ['> ~~~plantuml', '> @startuml', '>!include common.puml', '>@enduml', '> ~~~'].join('\n');
+    const document = documentOf('design.md', text, 'markdown');
+    await expect(goTo(document, 2, 11)).resolves.toEqual({ target: join(docs, 'common.puml'), from: [2, 10, 21] });
+  });
+
   it('goes from the diagram blocks of a Markdown document, past their quote markers', async () => {
     const document = documentOf(
       'design.md',

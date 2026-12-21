@@ -280,6 +280,61 @@ describe('planReferenceEdits', () => {
       expect(planReferenceEdits(once, exported(name), 'images')).toEqual([]);
     });
 
+    it.each([5, 6, 7, 8])('finds an existing image with %i spaces before a nested quote', (width) => {
+      const prefix = ' '.repeat(width) + '> ';
+      const fence = md('100. > ~~~plantuml q', '     > A -> B', '     > ~~~', '     >');
+      const text = md(fence, prefix + '![Caption](images/q.svg#plantuml-local "Title")');
+      expect(containersOfImage(text, 'q')).toEqual(['list_item_open', 'blockquote_open']);
+      const [block] = findPlantUmlBlocks(text);
+      expect(managedReferenceOf(text.split('\n'), block!)).toEqual({
+        line: 4, alt: 'Caption', target: 'images/q.svg#plantuml-local',
+      });
+      expect(planReferenceEdits(text, exported('q'), 'images')).toEqual([]);
+      const moved = apply(text, planReferenceEdits(text, exported('q'), 'pictures'));
+      expect(moved).toBe(text.replace('images/q.svg', 'pictures/q.svg'));
+      expect(planReferenceEdits(moved, exported('q'), 'pictures')).toEqual([]);
+      const manual = md(fence, prefix + '![Caption](images/q.svg "Title")');
+      expect(planReferenceEdits(manual, exported('q'), 'images')).toEqual([]);
+      const split = md(fence, prefix + '![Caption', '       > continued](images/q.svg#plantuml-local)');
+      expect(planReferenceEdits(split, exported('q'), 'images')).toEqual([]);
+      expect(unreadReferences(split, exported('q'))).toEqual([4]);
+    });
+
+    it('does not reach across a reference definition omitted from the paragraph tokens', () => {
+      const example = '![Example](other/example.svg#plantuml-local)';
+      const text = md(...BLOCK, '', '[manual]: ./manual.md', '', example);
+      const [block] = findPlantUmlBlocks(text);
+      expect(managedReferenceOf(text.split('\n'), block!)).toBeNull();
+      const once = apply(text, planReferenceEdits(text, exported('orders'), 'images'));
+      expect(once.endsWith(md('[manual]: ./manual.md', '', example))).toBe(true);
+      expect(planReferenceEdits(once, exported('orders'), 'images')).toEqual([]);
+    });
+
+    it('leaves an image in a separate quote outside the list alone', () => {
+      const outside = '> ![Example](other/example.svg#plantuml-local)';
+      const text = md('100. > ~~~plantuml q', '     > A -> B', '     > ~~~', '     >', outside);
+      expect(containersOfImage(text, 'example')).toEqual(['blockquote_open']);
+      const [block] = findPlantUmlBlocks(text);
+      expect(managedReferenceOf(text.split('\n'), block!)).toBeNull();
+      const once = apply(text, planReferenceEdits(text, exported('q'), 'images'));
+      expect(once.endsWith(outside)).toBe(true);
+      expect(containersOfImage(once, 'q')).toEqual(['list_item_open', 'blockquote_open']);
+      expect(containersOfImage(once, 'example')).toEqual(['blockquote_open']);
+      expect(planReferenceEdits(once, exported('q'), 'images')).toEqual([]);
+    });
+
+    it.each(['    ', '\t'])('preserves an image example in indented code starting with %j', (prefix) => {
+      const example = prefix + '![Example](other/example.svg#plantuml-local)';
+      const text = md(...BLOCK, '', example);
+      expect(new MarkdownIt().parse(text, {}).some((token) => token.type === 'code_block')).toBe(true);
+      const [block] = findPlantUmlBlocks(text);
+      expect(managedReferenceOf(text.split('\n'), block!)).toBeNull();
+      const once = apply(text, planReferenceEdits(text, exported('orders'), 'images'));
+      expect(once.endsWith(example)).toBe(true);
+      expect(containersOfImage(once, 'orders')).toEqual([]);
+      expect(planReferenceEdits(once, exported('orders'), 'images')).toEqual([]);
+    });
+
     it('updates a link exactly once in a quote inside a deeply indented list', () => {
       const text = md('100. item', '', '     > ~~~plantuml nested', '     > A -> B', '     > ~~~');
       const once = apply(text, planReferenceEdits(text, exported('nested'), 'images'));

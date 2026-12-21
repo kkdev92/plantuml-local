@@ -73,22 +73,23 @@ export function registerDiagramLenses(module: ModuleBuilder): void {
           provideDocumentColors: (document) => {
             const text = document.getText();
             const lines = splitLines(text);
-            return diagramsOf(document, text).flatMap((block) =>
-              findColors(block.source).map((use) => {
+            return diagramsOf(document, text).flatMap((block) => {
+              const source = splitLines(block.source);
+              return findColors(block.source).map((use) => {
                 const line = documentLineOf(block.sourceLine, use.line);
                 const documentLine = lines[line] ?? '';
                 const { red, green, blue } = rgbOf(use.hex);
                 return new vscode.ColorInformation(
                   new vscode.Range(
                     line,
-                    documentColumnOf(documentLine, block.container, use.start),
+                    documentColumnOf(documentLine, block.container, use.start, source[use.line]),
                     line,
-                    documentColumnOf(documentLine, block.container, use.end)
+                    documentColumnOf(documentLine, block.container, use.end, source[use.line])
                   ),
                   new vscode.Color(red, green, blue, 1)
                 );
-              })
-            );
+              });
+            });
           },
           provideColorPresentations: (color) => (color.alpha === 1 ? [new vscode.ColorPresentation(hexOf(color))] : []),
         })

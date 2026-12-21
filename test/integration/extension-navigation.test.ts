@@ -531,6 +531,13 @@ describe('Find All References (dist)', () => {
     expect(await references(document, 3, 0)).toHaveLength(2);
   });
 
+  it('uses the per-line quote width for the declaration and both references', async () => {
+    const uri = 'file:///c/refs/mixed.md';
+    const text = ['> ~~~plantuml', '>@startuml', '>participant A', '> A -> A', '>@enduml', '> ~~~'].join('\n');
+    const document = makeEditor(uri, text, 0).document;
+    expect(await references(document, 3, 2)).toEqual([`${uri}#2:13-2:14`, `${uri}#3:2-3:3`, `${uri}#3:7-3:8`]);
+  });
+
   it('counts the quote markers before the lines of a Markdown block', async () => {
     const doc = 'file:///c/refs/doc.md';
     const markdown = makeEditor(

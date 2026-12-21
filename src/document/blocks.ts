@@ -16,6 +16,7 @@ import MarkdownIt from 'markdown-it';
 
 import { isDiagramFence } from '../core/constants';
 import { lineBreaks, splitLines } from '../core/lines';
+import { documentColumnOf } from '../core/positions';
 import { END, START, forEachShapeLine } from '../core/shape';
 
 /** A reopened document can have the same URI and version as its predecessor. */
@@ -84,6 +85,8 @@ export interface PlantUmlBlock {
    * a block at the top level of the document.
    */
   container: string;
+  /** Line range (end exclusive) of the next paragraph in the fence's container, if any. */
+  followingParagraph?: readonly [number, number];
   /** Whether the block ends with a closing fence, rather than running on. */
   closed: boolean;
 }
@@ -206,7 +209,8 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
   const breaks = lineBreaks(text);
   const blocks: PlantUmlBlock[] = [];
 
-  for (const token of parser.parse(lines.join('\n'), {})) {
+  const tokens = parser.parse(lines.join('\n'), {});
+  for (const [index, token] of tokens.entries()) {
     if (token.type !== 'fence' || token.map === null || !isDiagramFence(token.info)) {
       continue;
     }
@@ -218,6 +222,14 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
     // The parser gives the lines the fences hold, one after another from the
     // line below the opening one, without their containers, each ended by LF.
     const held = token.content === '' ? [] : token.content.replace(/\n$/, '').split('\n');
+    // Only a paragraph can hold the image written after the fence. A
+    // quote ending here, or an indented code example, is a boundary.
+    // Older exports can also have the image just outside a list item.
+    let next = index + 1;
+    while (['list_item_close', 'bullet_list_close', 'ordered_list_close'].includes(tokens[next]?.type ?? '')) {
+      next++;
+    }
+    const following = tokens[next];
     blocks.push({
       name: named ? name : null,
       nameBasis: named ? 'fence' : null,
@@ -226,6 +238,9 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
       sourceLine: openLine + 1 + Math.max(leadingBlank, 0),
       openLine,
       closeLine: end - 1,
+      ...(following?.type === 'paragraph_open' && following.map !== null
+        ? { followingParagraph: following.map }
+        : {}),
       container: token.level === 0 ? '' : containerOf(opening.slice(0, Math.max(opening.indexOf(token.markup), 0))),
       // The parser counts the opening and any closing line in its map,
       // but neither in the content. A fence indented as code is content.
@@ -234,6 +249,31 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
   }
 
   return blocks;
+}
+
+/**
+ * The editable lines of a Markdown block and their actual starting
+ * columns. Keep the editor's tabs and trailing spaces, including on the
+ * line being typed. The parsed lines tell us how much Markdown removed.
+ */
+export function markdownBody(
+  block: PlantUmlBlock,
+  lineAt: (line: number) => string,
+  last = block.closed ? block.closeLine - 1 : block.closeLine
+): { lines: string[]; offsets: number[] } {
+  const held = splitLines(block.raw);
+  const lines: string[] = [];
+  const offsets: number[] = [];
+  for (let at = block.openLine + 1; at <= last; at++) {
+    const written = lineAt(at);
+    const source = held[at - block.openLine - 1] ?? '';
+    const offset = written.endsWith(source)
+      ? written.length - source.length
+      : documentColumnOf(written, block.container, 0, source);
+    lines.push(written.slice(offset));
+    offsets.push(offset);
+  }
+  return { lines, offsets };
 }
 
 /** The block containing `line`, or null when the cursor is outside one. */

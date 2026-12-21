@@ -142,6 +142,27 @@ describe('findColors', () => {
 });
 
 describe('document positions', () => {
+  it('keeps the start of an expanded tab past the quote marker', () => {
+    const line = '  > \tclass Foo #pink';
+    const source = '   class Foo #pink';
+    const start = documentColumnOf(line, '>  ', 0, source);
+    expect(line.slice(start).trimStart()).toBe('class Foo #pink');
+    expect(documentColumnOf(line, '>  ', 3, source)).toBe(line.indexOf('class'));
+  });
+
+  it('counts UTF-16 columns after trimming, optional quote spaces and partially expanded tabs', () => {
+    for (const [line, source] of [
+      ['  class Foo #pink  ', 'class Foo #pink'],
+      ['>class Foo #pink', 'class Foo #pink'],
+      ['>>  class Foo #pink', ' class Foo #pink'],
+      ['\tclass Foo #pink', '   class Foo #pink'],
+      ['> class "🛒" #pink', 'class "🛒" #pink'],
+    ] as const) {
+      const start = documentColumnOf(line, '> ', source.indexOf('#'), source);
+      expect(line.slice(start, start + 5)).toBe('#pink');
+    }
+  });
+
   it('put a source line and column where they are in the document, past the container the line carries', () => {
     expect(documentLineOf(4, 2)).toBe(6);
     expect(documentColumnOf('> class Foo #pink', '> ', 10)).toBe(12);
