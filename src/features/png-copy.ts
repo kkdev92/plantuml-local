@@ -51,7 +51,7 @@ interface Picture {
  * picture and says which copy it asks about, and nothing it sends names a
  * file or a diagram.
  */
-function copyPanel(l10n: L10n, done: () => void): { show(picture: Omit<Picture, 'token' | 'stale' | 'allowed'>): void } {
+function copyPanel(l10n: L10n, done: () => void): { show(picture: Omit<Picture, 'token' | 'allowed'>): void } {
   let panel: vscode.WebviewPanel | null = null;
   let ready = false;
   let picture: Picture | null = null;
@@ -63,6 +63,9 @@ function copyPanel(l10n: L10n, done: () => void): { show(picture: Omit<Picture, 
   const showNow = (): void => {
     if (ready && picture !== null) {
       post({ type: 'show', token: picture.token, ...picture.show });
+      if (picture.stale) {
+        post({ type: 'stale', token: picture.token });
+      }
     }
   };
   const setStale = (stale: boolean): void => {
@@ -159,7 +162,7 @@ function copyPanel(l10n: L10n, done: () => void): { show(picture: Omit<Picture, 
 
   return {
     show: (next): void => {
-      picture = { ...next, token: ++tokens, stale: false, allowed: new Set() };
+      picture = { ...next, token: ++tokens, allowed: new Set() };
       if (panel === null) {
         panel = open();
       } else {
@@ -207,6 +210,9 @@ export function registerPngCopy(module: ModuleBuilder): void {
       panel.show({
         uri: document.textDocument.uri.toString(),
         raw: block.raw,
+        // A change or close while preparing the picture predates its listeners.
+        stale: document.textDocument.isClosed ||
+          !diagramsOf(document.textDocument, document.textDocument.getText()).some((each) => each.raw === block.raw),
         show: {
           name: block.name ?? l10n.t('Diagram {0} of {1}', String(position), fileNameOf(document.textDocument)),
           size: l10n.t('{0} × {1} pixels', String(prepared.width), String(prepared.height)),

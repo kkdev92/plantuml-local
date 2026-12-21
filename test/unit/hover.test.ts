@@ -3,7 +3,7 @@ import MarkdownIt from 'markdown-it';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 
-import { remoteReferenceIn } from '../../src/core/constants';
+import { remoteReferenceIn, remoteReferenceLine } from '../../src/core/constants';
 import { englishMessages, type MessageLocalizer } from '../../src/core/messages';
 import { SUPPORTED_DIAGRAMS } from '../../src/grammar/plantuml';
 import { DIRECTIVES, type CompletionData } from '../../src/language/completion';
@@ -393,6 +393,13 @@ describe('elementSections', () => {
 });
 
 describe('remoteReferenceIn', () => {
+  it('keeps the URL position when a comment precedes the directive', () => {
+    const line = "/' local only '/ !include https://example.com/shared";
+    expect(remoteReferenceIn(line)).toEqual({ start: line.indexOf('https:'), end: line.length });
+    expect(remoteReferenceLine(line)).toBe(0);
+    expect(remoteReferenceLine("/' first '/ A -> B\n!include https://example.com/shared")).toBe(1);
+  });
+
   it.each([
     ['!include https://example.com/x.puml', 9],
     ['  !include http://example.com/x.puml  ', 11],

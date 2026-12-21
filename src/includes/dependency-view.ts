@@ -75,7 +75,7 @@ export interface DependencyViewHost extends Pick<IncludeHost, 'includePaths'> {
 
 /** A document, at the version an item was made from, and the line the text of its diagram begins on. */
 interface Place {
-  document: vscode.Uri;
+  document: vscode.TextDocument;
   version: number;
   sourceLine: number;
 }
@@ -204,7 +204,7 @@ export class DependencyView implements vscode.TreeDataProvider<Item>, vscode.Dis
         if (request.state !== 'read' || request.id === undefined) {
           return this.goToInclude(item);
         }
-        const found = await this.findAgain(item.diagram.place.document, request.id, request.path);
+        const found = await this.findAgain(item.diagram.place.document.uri, request.id, request.path);
         if ('refused' in found) {
           return found.refused;
         }
@@ -260,7 +260,7 @@ export class DependencyView implements vscode.TreeDataProvider<Item>, vscode.Dis
     if (asker === undefined) {
       return unknown;
     }
-    const found = await this.findAgain(place.document, request.from, asker);
+    const found = await this.findAgain(place.document.uri, request.from, asker);
     if ('refused' in found) {
       return found.refused;
     }
@@ -480,7 +480,7 @@ export class DependencyView implements vscode.TreeDataProvider<Item>, vscode.Dis
   }
 
   private diagramItem(document: vscode.TextDocument, diagram: ViewDiagram): DiagramItem {
-    const place: Place = { document: document.uri, version: document.version, sourceLine: diagram.sourceLine };
+    const place: Place = { document, version: document.version, sourceLine: diagram.sourceLine };
     const item = this.issue<DiagramItem>({ type: 'diagram', place, diagram, children: [] });
     if (typeof diagram.render !== 'string') {
       return item;
@@ -725,8 +725,8 @@ export class DependencyView implements vscode.TreeDataProvider<Item>, vscode.Dis
 
   /** Goes to document line `line` of the item's document at `place`, while the document is as it was. */
   private async goTo(place: Place, line: number): Promise<string | undefined> {
-    const document = await vscode.workspace.openTextDocument(place.document);
-    if (document.version !== place.version) {
+    const document = await vscode.workspace.openTextDocument(place.document.uri);
+    if (document !== place.document || document.version !== place.version) {
       this.refresh();
       return this.host.l10n.t('The document has changed. The list has been updated; choose the item again.');
     }

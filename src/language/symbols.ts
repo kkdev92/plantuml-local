@@ -17,7 +17,7 @@
  * dependency on the `vscode` module. Lines are counted from 0.
  */
 
-import { splitLines } from '../core/lines';
+import { maskLeadingComment, splitLines } from '../core/lines';
 import { DATA, END, PROCEDURE, START, textEnd } from '../core/shape';
 import { DECLARED_ID, findFileDiagrams } from '../document/blocks';
 import { declarationsOf, hasBody, type Definition, type DefinitionKind } from './declarations';
@@ -172,6 +172,9 @@ export function declarations(source: string): Declaration[] {
   };
 
   lines.forEach((line, index) => {
+    if (!comment) {
+      line = maskLeadingComment(line);
+    }
     const trimmed = line.trim();
     if (comment) {
       comment = !trimmed.endsWith("'/");

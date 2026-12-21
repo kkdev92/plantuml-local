@@ -20,8 +20,8 @@
  * Lines are counted from 0.
  */
 
-import { splitLines } from '../core/lines';
-import { DATA, END, FLOATING_TEXT, LABEL_COLON, NOTE, PROCEDURE, START, textEnd } from '../core/shape';
+import { maskLeadingComment, splitLines } from '../core/lines';
+import { DATA, END, PROCEDURE, START, textEnd } from '../core/shape';
 
 /** A range to fold: the lines after `start`, up to and including `end`. */
 export interface Fold {
@@ -54,17 +54,6 @@ const SECTIONS: readonly { open: RegExp; close: RegExp }[] = [
   },
 ];
 
-/** The column of the colon the text of the one-line note `line` follows, or null. */
-export function noteText(line: string): number | null {
-  const note = NOTE.exec(line);
-  const rest = note?.[1] ?? '';
-  const colon = LABEL_COLON.exec(rest);
-  if (note === null || colon === null || FLOATING_TEXT.test(rest)) {
-    return null;
-  }
-  return line.length - rest.length + colon.index;
-}
-
 export function foldingRanges(source: string): Fold[] {
   const folds: Fold[] = [];
   const add = (start: number, end: number, comment = false): void => {
@@ -78,6 +67,9 @@ export function foldingRanges(source: string): Fold[] {
   let text: { start: number; close: RegExp | null } | null = null;
 
   splitLines(source).forEach((line, index) => {
+    if (text?.close !== null) {
+      line = maskLeadingComment(line);
+    }
     const trimmed = line.trim();
     if (text?.close === null) {
       if (trimmed.endsWith("'/")) {

@@ -65,6 +65,14 @@ describe('findPlantUmlBlocks', () => {
     expect(blocks[0]?.source).toBe('@startuml\nA -> B');
   });
 
+  it.each(['    ~~~', '\t~~~', '> ~~~'])('keeps %s as content when the parser has not closed the fence', (last) => {
+    for (const eol of ['\n', '\r\n', '\r']) {
+      const text = ['~~~plantuml open', 'A -> B', last].join(eol);
+      expect(findPlantUmlBlocks(text)[0]).toMatchObject({ closed: false, closeLine: 2 });
+      expect(findPlantUmlBlocks(text + eol + '~~~')[0]).toMatchObject({ closed: true, closeLine: 3 });
+    }
+  });
+
   it('runs an unclosed fence to the end of the document', () => {
     const blocks = findPlantUmlBlocks(md('```plantuml', '@startuml', 'A -> B'));
     expect(blocks).toHaveLength(1);

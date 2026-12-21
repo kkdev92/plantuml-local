@@ -89,6 +89,7 @@ export function registerViewers(module: ModuleBuilder): void {
           entry: (name, line) => l10n.t('{0} (line {1})', name, String(line)),
           rendering: l10n.t('Rendering diagram…'),
           rendered: (name) => l10n.t('Rendered {0}.', name),
+          unreadable: l10n.t('Could not render the diagram'),
           gone: l10n.t('The selected diagram could not be identified. Select it again from the list.'),
           choose: l10n.t('Select a diagram from the list.'),
           empty: l10n.t('No diagrams found in this file.'),
@@ -423,16 +424,14 @@ export function registerViewers(module: ModuleBuilder): void {
         },
         filesChanged: (changes): void => {
           for (const entry of open.values()) {
-            const change = entry.viewer.dependsOn(changes);
-            if (change === 'none') {
-              continue;
-            }
-            const mode = updateModeOf(settings, entry.document.uri);
-            if (mode === 'onChange' || (mode === 'onSave' && change === 'saved')) {
-              void entry.viewer.update(entry.document.getText());
-            } else {
-              void entry.viewer.stale(notUpdatedNote(l10n, mode));
-            }
+            entry.viewer.filesChanged(changes, (change) => {
+              const mode = updateModeOf(settings, entry.document.uri);
+              if (mode === 'onChange' || (mode === 'onSave' && change === 'saved')) {
+                void entry.viewer.update(entry.document.getText());
+              } else {
+                void entry.viewer.stale(notUpdatedNote(l10n, mode));
+              }
+            });
           }
         },
         act: (context, action): void => {

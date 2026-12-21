@@ -4,8 +4,9 @@ import * as vscode from 'vscode';
 
 import { INCLUDE_LIMITS } from '../core/constants';
 import { hasLocalInclude } from '../core/local-files';
-import { splitLines } from '../core/lines';
+import { codeLines, splitLines } from '../core/lines';
 import { INCLUDED_PAGES } from '../core/messages';
+import { MAY_SUPPLY_PAGE } from '../core/page-breaks';
 import { diagramShape, hasStartLine } from '../core/shape';
 import type {
   DeliveredFile,
@@ -13,6 +14,7 @@ import type {
   DrawnInputs,
   DrawnRequest,
   DrawnRequestState,
+  IncludedFile,
   IncludeLoader,
   LibraryRead,
 } from '../core/types';
@@ -93,13 +95,28 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
     const { session, opened, access } = await openSession(vscode.Uri.parse(document), host, snapshot);
     const requests = (): DrawnRequest[] => drawnRequests(session, opened, describe);
     const looked = (): string[] => [...session.dependencies].map((path) => pathKey(opened(path)));
-    // Only files this drawing actually obtained, never additional reads.
-    // Keep each fragment once, even if the diagram names it many times.
-    const fragments = new Map<string, string>();
+    // Only the fragments actually delivered to this render. A fragment
+    // can use a name defined by its caller without containing "newpage".
+    const fragments = new Map<string | null, Map<string, IncludedFile>>();
+    let mayBreak = MAY_SUPPLY_PAGE.test(source);
+    let watched = 0;
     const load: IncludeLoader = async (path, from, kind) => {
-      const file = await session.load(path, from, kind);
-      if (from === null && kind === 'include' && /newpage|"[ \t]*\+[ \t]*"/i.test(file.text) && !hasStartLine(file.text)) {
-        fragments.set(path, file.text);
+      let file: IncludedFile;
+      try {
+        file = await session.load(path, from, kind);
+      } finally {
+        // A repair can arrive before the engine finishes, even on its
+        // first drawing. Watch missing files as well as successful reads.
+        if (session.dependencies.size !== watched) {
+          watched = session.dependencies.size;
+          host.remember?.(`${document}\n${source}`, looked());
+        }
+      }
+      if (kind === 'include') {
+        mayBreak ||= MAY_SUPPLY_PAGE.test(file.text);
+        const children = fragments.get(from) ?? new Map<string, IncludedFile>();
+        children.set(path, file);
+        fragments.set(from, children);
       }
       return file;
     };
@@ -107,6 +124,9 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
     try {
       drawing = await draw(source, dark, load, requests, looked);
     } finally {
+      if (watched === 0) {
+        host.remember?.(`${document}\n${source}`, []);
+      }
       // Drawn from saved files alone, a drawing that looked at a file open
       // with unsaved changes — one read, or a place found empty that an
       // editor has a file for — is not what the saved files draw.
@@ -116,8 +136,7 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
     }
     const { svg, libraries, elements } = drawing;
     const dependencies = looked();
-    host.remember?.(`${document}\n${source}`, dependencies);
-    if (fragments.size > 0 && fragmentBreaksPage(source, fragments)) {
+    if (mayBreak && fragments.has(null) && fragmentBreaksPage(source, fragments)) {
       throw new DrawingFailure(INCLUDED_PAGES, { requests: requests(), libraries }, dependencies);
     }
     const styled = session.themes.length > 0 || session.whitePageLibrary;
@@ -133,26 +152,49 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
   };
 }
 
-/** Check unambiguous, direct includes in their surrounding diagram. The
- * engine alone selects sections, numbered diagrams and computed paths. */
-function fragmentBreaksPage(source: string, fragments: ReadonlyMap<string, string>): boolean {
-  const lines = splitLines(source);
-  const positions = new Map<string, number>();
-  for (const [index, line] of lines.entries()) {
-    const include = includePathOf(line);
-    if (include === null || !fragments.has(include.path)) {
-      continue;
+/**
+ * Check literal includes in source order, indexed by their caller so two
+ * folders can both have a "common.iuml". Keep names and notes in context.
+ * Never read another file or expand one file more than once, even in a
+ * cycle. Leave section selection and repeated paths to the engine.
+ */
+function fragmentBreaksPage(source: string, fragments: ReadonlyMap<string | null, ReadonlyMap<string, IncludedFile>>): boolean {
+  const used = new Set<string>();
+  const combined: string[] = [];
+  const append = (text: string, from: string | null, depth: number): void => {
+    const children = fragments.get(from);
+    if (children === undefined || depth >= INCLUDE_LIMITS.depth) {
+      combined.push(text);
+      return;
     }
-    const selected = line[include.end] === '!' || line.trimStart().startsWith('!includesub');
-    positions.set(include.path, selected || positions.has(include.path) ? -1 : index);
-  }
-  for (const [path, text] of fragments) {
-    const index = positions.get(path);
-    if (index !== undefined && index >= 0) {
-      lines[index] = text;
+    const lines = splitLines(text);
+    const positions = new Map<string, number>();
+    for (const [index, line] of codeLines(text)) {
+      const include = includePathOf(line);
+      if (include !== null && children.has(include.path)) {
+        const selected = line[include.end] === '!' || line.trimStart().startsWith('!includesub');
+        positions.set(include.path, selected || positions.has(include.path) ? -1 : index);
+      }
     }
-  }
-  return diagramShape(lines.join('\n')).kind === 'pages';
+    let start = 0;
+    for (const [path, index] of positions) {
+      const child = children.get(path);
+      if (index < 0 || child === undefined || used.has(child.id) || hasStartLine(child.text)) {
+        continue;
+      }
+      used.add(child.id);
+      if (index > start) {
+        combined.push(lines.slice(start, index).join('\n'));
+      }
+      append(child.text, child.id, depth + 1);
+      start = index + 1;
+    }
+    if (start < lines.length) {
+      combined.push(lines.slice(start).join('\n'));
+    }
+  };
+  append(source, null, 0);
+  return used.size > 0 && diagramShape(combined.join('\n')).kind === 'pages';
 }
 
 /** What a drawing of `session` was drawn from: where it looked, what it asked for and the files `snapshot` delivered. */

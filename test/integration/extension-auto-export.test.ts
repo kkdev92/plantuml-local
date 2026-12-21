@@ -362,6 +362,27 @@ describe('allowing SVG auto export (dist)', () => {
     expect(stored()).toBeUndefined();
   });
 
+  it('does not grant permission if the source was closed while asking', async () => {
+    const editor = makeEditor('file:///c/closed-permit/doc.md', diagram('orders'), 1);
+    await exportSvg(editor);
+    const show = vscodeStub.window.showWarningMessage;
+    vscodeStub.window.showWarningMessage = async (...args: unknown[]): Promise<unknown> => {
+      const answer = await show(...args);
+      if ((args[1] as { modal?: boolean } | undefined)?.modal === true) {
+        Object.defineProperty(editor.document, 'isClosed', { value: true });
+      }
+      return answer;
+    };
+    try {
+      const { modals, warn } = await enable(editor);
+      expect(modals).toHaveLength(1);
+      expect(warn).toEqual(['orders or its SVG file changed while asking, so SVG auto export was not allowed. Run the command again.']);
+    } finally {
+      vscodeStub.window.showWarningMessage = show;
+    }
+    expect(stored()).toBeUndefined();
+  });
+
   it('gives none when the SVG file changed while asking', async () => {
     const editor = makeEditor('file:///c/auto-meanwhile/doc.md', diagram('orders'), 1);
     const target = 'file:///c/auto-meanwhile/images/orders.svg';
@@ -863,6 +884,35 @@ describe('allowing SVG auto export (dist)', () => {
       await until(() => warnedSince(warns).length > 0, 'told');
 
       expect(warnedSince(warns)).toEqual(['SVG auto export stopped for 6 diagrams: n1, n2, n3, n4, n5, …. See the Output panel for why.']);
+    });
+
+    it('does not transfer permission to a diagram renamed only in case', async () => {
+      const editor = await allowedAt('sync-renamed-case', diagram('orders', 'before'));
+      const target = 'file:///c/sync-renamed-case/images/orders.svg';
+      const original = bytesOf(target);
+      const warns = vscodeStub._test.notifications.warn.length;
+      turnOn();
+      editor.document.setText(diagram('Orders', 'after'));
+      vscodeStub._test.saveDocument(editor.document);
+      await until(() => warnedSince(warns).length > 0, 'ended the previous permission');
+      expect(warnedSince(warns).join(' ')).toContain('no longer in');
+      expect(stored()?.permits).toEqual([]);
+      expect(bytesOf(target)).toBe(original);
+      expect(vscodeStub._test.writtenFiles.has('file:///c/sync-renamed-case/images/Orders.svg')).toBe(false);
+    });
+
+    it('ends permission for a second diagram with the same output ignoring case', async () => {
+      const editor = await allowedAt('sync-case', diagram('orders', 'before'));
+      const target = 'file:///c/sync-case/images/orders.svg';
+      const original = bytesOf(target);
+      const warns = vscodeStub._test.notifications.warn.length;
+      turnOn();
+      editor.document.setText([diagram('orders', 'after'), diagram('Orders', 'other')].join('\n\n'));
+      vscodeStub._test.saveDocument(editor.document);
+      await until(() => warnedSince(warns).length > 0 || bytesOf(target) !== original, 'handled the saved document');
+      expect(bytesOf(target)).toBe(original);
+      expect(stored()?.permits).toEqual([]);
+      expect(warnedSince(warns).join(' ')).toContain('More than one diagram');
     });
 
     it('ends the permission of a diagram taken out of its document, automatic export on or not, and of one given its name twice, in Restricted Mode too', async () => {

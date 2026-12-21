@@ -224,8 +224,9 @@ The guides say how each part works, with examples:
   message because the engine would draw only the first diagram or page.
   To draw a sequence diagram as one long page, put `ignore newpage` before
   its first command. The [page check](docs/problems.md#problems) recognises
-  simple replacements and direct includes. A break computed by an expression
-  or brought in by a nested include can still leave out later pages.
+  simple variables, macros and nested local includes. If a more complex
+  expression or a selected section hides a break, the image can still
+  lose later pages. Check the last message before sharing the image.
   In a multi-line note or legend these lines
   are text, unless an `@enduml` line is followed by a `@startuml` line,
   which starts the next diagram

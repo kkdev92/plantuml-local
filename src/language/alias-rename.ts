@@ -1,6 +1,6 @@
 import { RENAME_LIMITS } from '../core/constants';
 import { splitLines } from '../core/lines';
-import { blockAtLine, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
+import { blockAtLine, findPlantUmlBlocks, markdownBody, type PlantUmlBlock } from '../document/blocks';
 
 /**
  * Renaming the alias of a sequence diagram's participant in a Markdown
@@ -451,27 +451,24 @@ interface DiagramReading {
 /** Reads the diagram of `block`, a Markdown block of the document `lines`. */
 function readDiagram(lines: readonly string[], block: PlantUmlBlock): DiagramReading {
   const first = block.openLine + 1;
-  const last = block.closed ? block.closeLine - 1 : block.closeLine;
   // Each line of the block without the quote markers and indentation of the
   // container it is in, and where it starts in its line of the document.
-  const code: { line: number; text: string; offset: number }[] = [];
-  for (let line = first; line <= last; line++) {
-    const whole = lines[line] ?? '';
-    const offset = whole.startsWith(block.container)
-      ? block.container.length
-      : block.container.startsWith(whole)
-        ? whole.length
-        : 0;
-    code.push({ line, text: whole.slice(offset), offset });
-  }
-
+  const body = markdownBody(block, (line) => lines[line] ?? '');
+  const code = body.lines.map((text, index) => ({ line: first + index, text, offset: body.offsets[index] ?? 0 }));
   const problems: RenameRefusal[] = [];
+
   if (!block.closed) {
     problems.push({ reason: 'unclosed' });
   }
   // The lines read here must be what the diagram is given, line by line.
   const source = splitLines(block.source);
   const mapped = code.every(({ line, text }) => {
+    // A tab replacing the space of a quote can straddle the boundary
+    // between Markdown and source. Keep refusing ambiguous edits.
+    const whole = lines[line] ?? '';
+    if (!whole.startsWith(block.container) && /^[ >]*\t/.test(whole)) {
+      return false;
+    }
     const index = line - block.sourceLine;
     return trimmed(text) === trimmed(index >= 0 && index < source.length ? (source[index] ?? '') : '');
   });

@@ -104,6 +104,9 @@
   let placed = { width: 0, height: 0, left: NaN, top: NaN };
   let shown = null;
   let latest = null;
+  // A successful render can arrive before the image is usable.
+  let afterDecode = null;
+  let unreadable = false;
   let drag = null;
   /** Whether a drag marks an area to zoom to, rather than moving the view. */
   let marking = false;
@@ -1144,6 +1147,8 @@
   }
 
   function discardPendingImage() {
+    afterDecode = null;
+    unreadable = false;
     if (latest !== null && latest !== shown) {
       URL.revokeObjectURL(latest);
     }
@@ -1254,6 +1259,10 @@
             URL.revokeObjectURL(shown);
           }
           shown = url;
+          if (afterDecode !== null) {
+            settle(afterDecode);
+            afterDecode = null;
+          }
           imageToken = message.targetToken;
           imageGeneration = message.generation;
           // With the image they are of, and no sooner: until it is decoded the last drawing stays.
@@ -1281,6 +1290,12 @@
         }, () => {
           if (latest === url) {
             clearImage();
+            unreadable = true;
+            clearTimeout(restoring);
+            said = { text: message.unreadable, error: true };
+            status.textContent = said.text;
+            status.classList.add('error');
+            settle(said.text);
           }
         });
     } else if (message.type === 'copy' || message.type === 'copyFailed') {
@@ -1297,11 +1312,19 @@
       if (message.targetToken !== targetToken || message.generation !== generation) {
         return;
       }
+      if (unreadable && message.clear !== true && message.error !== true) {
+        return;
+      }
       clearTimeout(restoring);
       said = { text: message.text, error: message.error === true };
       status.textContent = message.text;
       status.classList.toggle('error', message.error === true);
-      settle(message.spoken);
+      if (latest !== shown && message.clear !== true && message.error !== true) {
+        afterDecode = message.spoken;
+        settle(null);
+      } else {
+        settle(message.spoken);
+      }
       if (message.clear === true) {
         clearImage();
       }

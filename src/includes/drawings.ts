@@ -29,6 +29,11 @@ export class DrawingFailure extends Error {
   }
 }
 
+/** The files whose repair can turn a failed drawing into a diagram. */
+export function failedDependencies(error: unknown): readonly string[] {
+  return error instanceof DrawingFailure ? error.dependencies : [];
+}
+
 /** A drawing of a diagram for a document. */
 export interface DrawingRecord {
   /** The document, as a URI. */

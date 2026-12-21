@@ -9,6 +9,7 @@ import { documentColumnOf } from '../core/positions';
 import { hasStartLine } from '../core/shape';
 import { errorMessage } from '../core/messages';
 import { checkSource, renderProblems, type BlockProblem, type RenderOutcome } from '../diagnostics/problems';
+import { failedDependencies } from '../includes/drawings';
 import { changeTo } from '../includes/tracking';
 import type { Render } from '../render/memo';
 import { Settings } from './contracts';
@@ -22,9 +23,9 @@ import { problemLabels } from './words';
  * columns, so the whole line is underlined, from its first character past
  * the quote markers and indentation of the block's container.
  */
-function toDiagnostic(problem: BlockProblem, lines: readonly string[], container: string): vscode.Diagnostic {
+function toDiagnostic(problem: BlockProblem, lines: readonly string[], container: string, sourceLine?: string): vscode.Diagnostic {
   const text = lines[problem.line] ?? '';
-  const inside = documentColumnOf(text, container, 0);
+  const inside = documentColumnOf(text, container, 0, sourceLine);
   const rest = text.slice(inside);
   const start = inside + rest.length - rest.trimStart().length;
   const diagnostic = new vscode.Diagnostic(
@@ -68,9 +69,10 @@ export function registerDiagnostics(module: ModuleBuilder): void {
       const collection = registrations.own(vscode.languages.createDiagnosticCollection(EXTENSION_ID));
       const labels = problemLabels(l10n);
       const timers = new Map<string, NodeJS.Timeout>();
-      // Bumped on every change, so a check that finishes after the text moved
-      // on does not bring back what it found in the old text.
-      const generations = new Map<string, number>();
+      // Even reopening the same path cannot reuse a check's identity.
+      const generations = new Map<string, symbol>();
+      // Files changed while a check was still discovering its dependencies.
+      const checking = new Map<string, Set<string>>();
 
       const enabled = (document: vscode.TextDocument): boolean =>
         settings.read({ resource: document.uri }).values[CONFIG.DIAGNOSTICS_ENABLED] !== false;
@@ -88,11 +90,11 @@ export function registerDiagnostics(module: ModuleBuilder): void {
           const { svg, failedIncludes, dependencies: read, log } = await draw(source, dark, document.toString());
           return { outcome: { svg, failedIncludes, requests: log?.requests ?? [] }, read };
         } catch (error: unknown) {
-          return { outcome: { error: error instanceof Error ? error.message : String(error) }, read: [] };
+          return { outcome: { error: error instanceof Error ? error.message : String(error) }, read: failedDependencies(error) };
         }
       };
 
-      const diagnose = async (document: vscode.TextDocument, generation: number): Promise<void> => {
+      const diagnose = async (document: vscode.TextDocument, generation: symbol, changed: Set<string>): Promise<void> => {
         const key = document.uri.toString();
         const text = document.getText();
         const lines = splitLines(text);
@@ -115,9 +117,18 @@ export function registerDiagnostics(module: ModuleBuilder): void {
             reads.push(...read);
             problems.push(...renderProblems(block, check, outcome, labels));
           }
-          found.push(...problems.map((problem) => toDiagnostic(problem, lines, block.container)));
+          if (problems.length > 0) {
+            const source = splitLines(block.source);
+            for (const problem of problems) {
+              found.push(toDiagnostic(problem, lines, block.container, source[problem.line - block.sourceLine]));
+            }
+          }
         }
         if (generations.get(key) === generation) {
+          if (reads.some((path) => changed.has(path))) {
+            schedule(document, 0);
+            return;
+          }
           hold.finish();
           collection.set(document.uri, found);
           if (reads.length > 0) {
@@ -134,8 +145,9 @@ export function registerDiagnostics(module: ModuleBuilder): void {
         }
         const key = document.uri.toString();
         clearTimeout(timers.get(key));
-        const generation = (generations.get(key) ?? 0) + 1;
+        const generation = Symbol();
         generations.set(key, generation);
+        checking.delete(key);
         if (!enabled(document)) {
           timers.delete(key);
           collection.delete(document.uri);
@@ -146,8 +158,14 @@ export function registerDiagnostics(module: ModuleBuilder): void {
           key,
           setTimeout(() => {
             timers.delete(key);
-            diagnose(document, generation).catch((error: unknown) => {
+            const changed = new Set<string>();
+            checking.set(key, changed);
+            diagnose(document, generation, changed).catch((error: unknown) => {
               logger.warn(l10n.t('Could not check the diagrams in {0}: {1}', key, errorMessage(error instanceof Error ? error.message : String(error), l10n)));
+            }).finally(() => {
+              if (checking.get(key) === changed) {
+                checking.delete(key);
+              }
             });
           }, delay)
         );
@@ -158,6 +176,7 @@ export function registerDiagnostics(module: ModuleBuilder): void {
         clearTimeout(timers.get(key));
         timers.delete(key);
         generations.delete(key);
+        checking.delete(key);
         collection.delete(document.uri);
         dependencies.delete(key);
         renders.release(key);
@@ -171,6 +190,11 @@ export function registerDiagnostics(module: ModuleBuilder): void {
       // A document whose diagrams include a file that changed is checked again.
       registrations.own(
         watch.onDidChange((changes) => {
+          for (const changed of checking.values()) {
+            for (const path of changes.keys()) {
+              changed.add(path);
+            }
+          }
           for (const [key, read] of dependencies) {
             if (changeTo(read, changes) === 'none') {
               continue;
@@ -227,6 +251,8 @@ export function registerDiagnostics(module: ModuleBuilder): void {
       checkAll();
 
       registrations.defer(() => {
+        generations.clear();
+        checking.clear();
         for (const timer of timers.values()) {
           clearTimeout(timer);
         }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { findPlantUmlBlocks } from '../../src/document/blocks';
 import { missingEndAt, namesDiagram, unnamedAt, withName } from '../../src/language/code-actions';
 
 const md = (...lines: string[]): string => lines.join(String.fromCharCode(10));
@@ -19,6 +20,18 @@ describe('namesDiagram', () => {
 });
 
 describe('unnamedAt', () => {
+  it.each(['\u3000', '\u00a0', '\t', ' '])('can name a rendered block with separator %j', (space) => {
+    const opening = '~~~' + space + 'puml' + space + 'a.svg' + space + 'extra';
+    const block = (line: string) => md(line, '@startuml', 'A -> B', '@enduml', '~~~');
+    expect(findPlantUmlBlocks(block(opening))[0]?.name).toBe('a.svg');
+    expect(namesDiagram(opening, false)).toBe(true);
+    expect(unnamedAt(block(opening), 0, false, 'doc')).toEqual({ current: 'a.svg' });
+    const named = withName(opening, 'orders', false)!;
+    expect(named.endsWith(space + 'extra')).toBe(true);
+    expect(findPlantUmlBlocks(block(named))[0]?.name).toBe('orders');
+    expect(unnamedAt(block(named), 0, false, 'doc')).toBeUndefined();
+  });
+
   const markdown = [
     '```plantuml',
     'A -> B',

@@ -19,27 +19,42 @@ export const MARKDOWN_INJECTION_SCOPE = 'markdown.plantuml-local.codeblock';
 /** Scope of the diagram source inside the fence. */
 export const EMBEDDED_SCOPE = 'meta.embedded.block.plantuml';
 
+// The info string is split on JavaScript whitespace in the preview.
+const space = re`[\t\v\f \p{Z}\x{FEFF}]`;
+const language = re`${space}*(plantuml|puml)`;
+const backtick = re`\x{60}`;
+
+// Remember the opening indent and marker for the while condition: a
+// shorter or different marker in a note must not reset the diagram.
+function embedded(run: string, info: string, claimed = false): Rule {
+  // An earlier injection may have consumed the marker and some whitespace.
+  // Only look back at the end of that match, and bound the work there.
+  const opening = claimed
+    ? re`(?<=(?:^|[^ \t${run}])([ \t]{0,32})(${run}{3,1024})${space}{0,128})`
+    : re`([ \t]*)(${run}{3,})`;
+  return {
+    begin: re`\G${opening}${language}(?:(${space}+${info}))?$`,
+    beginCaptures: {
+      ...(!claimed && { 2: { name: 'punctuation.definition.markdown' } }),
+      3: { name: 'fenced_code.block.language.markdown' },
+      4: { name: 'fenced_code.block.language.attributes.markdown' },
+    },
+    while: re`(^|\G)(?!(?:\1| {0,3})\2${run}*[ \t]*$)`,
+    contentName: EMBEDDED_SCOPE,
+    patterns: [{ include: PLANTUML_SCOPE }],
+  };
+}
+
 function fence(marker: '`' | '~'): Rule {
   const info = marker === '`' ? re`[^\x{60}]*` : re`.*`;
-  const run = marker === '`' ? re`\x{60}` : '~';
+  const run = marker === '`' ? backtick : '~';
   return {
     name: 'markup.fenced_code.block.markdown',
-    begin: re`(^|\G)(\s*)(${run}{3,})[ \t]*(plantuml|puml)(?:([ \t]+${info}))?$`,
-    beginCaptures: {
-      3: { name: 'punctuation.definition.markdown' },
-      4: { name: 'fenced_code.block.language.markdown' },
-      5: { name: 'fenced_code.block.language.attributes.markdown' },
-    },
-    end: re`(^|\G)(\2|\s{0,3})(\3${run}*)\s*$`,
+    // Let the child consume the opening so both rules capture the same run.
+    begin: re`(^|\G)(?=([ \t]*)(${run}{3,})${language}(?:${space}+${info})?$)`,
+    end: re`(^|\G)(\2| {0,3})(\3${run}*)[ \t]*$`,
     endCaptures: { 3: { name: 'punctuation.definition.markdown' } },
-    patterns: [
-      {
-        begin: re`(^|\G)(\s*)(.*)`,
-        while: re`(^|\G)(?!\s*([\x{60}~]{3,})\s*$)`,
-        contentName: EMBEDDED_SCOPE,
-        patterns: [{ include: PLANTUML_SCOPE }],
-      },
-    ],
+    patterns: [embedded(run, info)],
   };
 }
 
@@ -79,8 +94,12 @@ export const markdownFallbackGrammar: Grammar = {
     `L:markup.fenced_code.block.markdown -${EMBEDDED_SCOPE} ` +
     '-markup.fenced_code markup.fenced_code -markup.raw -comment',
   patterns: [
+    embedded(backtick, re`[^\x{60}]*`, true),
+    embedded('~', re`.*`, true),
+    // If the earlier match is too long to recover the opening, retain
+    // highlighting up to the next potential closing fence.
     {
-      begin: re`\G[ \t]*(plantuml|puml)(?=[ \t]|$).*$`,
+      begin: re`\G${language}(?=${space}|$).*$`,
       beginCaptures: { 1: { name: 'fenced_code.block.language.markdown' } },
       while: re`(^|\G)(?![ \t]*([\x{60}~]{3,})[ \t]*$)`,
       contentName: EMBEDDED_SCOPE,

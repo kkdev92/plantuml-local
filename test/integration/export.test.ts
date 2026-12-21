@@ -393,6 +393,28 @@ describe('export (dist worker)', () => {
     expect(svg).toContain('second');
   });
 
+  it('keeps the last complete image when a replacement starts a second page', async () => {
+    const document = join(workspace, 'docs/orders.puml');
+    const image = join(workspace, 'docs/images/order.svg');
+    const replacing = { ...deps, confirmReplace: () => Promise.resolve('replace' as const) };
+    const exportWith = (command: string) => exportAll(replacing, document, 'images', findFileDiagrams(
+      ['@startuml(id=order)', 'A -> B : first', command, 'B -> A : second', '@enduml'].join('\n'), 'orders'
+    ));
+    expect((await exportWith(''))?.written).toHaveLength(1);
+    const complete = readFileSync(image, 'utf8');
+    expect(complete).toContain('second');
+    for (const command of [
+      "!$cut = 'newpage'\n$cut", '!$cut ?= "newpage"\n$cut', '!define CUT() newpage\nCUT()',
+      "! $cut = 'newpage'\n$cut", "! global $cut ?= 'newpage'\n$cut",
+    ]) {
+      const outcome = await exportWith(command);
+      expect(outcome?.failed.map(({ name }) => name)).toEqual(['order']);
+      expect(outcome?.written).toHaveLength(0);
+      expect(readFileSync(image, 'utf8')).toEqual(complete);
+    }
+    expect((await exportWith('!if 1\n!else\nnewpage\n!endif'))?.unchanged).toHaveLength(1);
+  });
+
   it('writes each diagram of a PlantUML file to a file of its own', async () => {
     const document = join(workspace, 'docs/flows.puml');
     const text = [

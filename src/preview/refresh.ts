@@ -10,9 +10,10 @@
  * diagram that has been drawn still on "Rendering…", until something
  * refreshes the preview again.
  *
- * Which content a preview shows cannot be seen from here. So a refresh that
- * runs soon after another is followed by one more, late enough for the
- * content it may have been lost behind to have loaded.
+ * The first frame with a loading placeholder comes from opening the
+ * document, before we have asked for any refresh. Count that frame too:
+ * even if the renderer returns the finished HTML, we cannot tell whether
+ * the preview actually displayed it.
  */
 
 /** When a refresh is followed by one more. */
@@ -25,16 +26,19 @@ export interface RefreshOnceMore {
   readonly now?: () => number;
 }
 
-/** Refreshes now; `cancel` drops the one more that is still to run. */
-export type Refresh = (() => void) & { cancel(): void };
+export type Refresh = (() => void) & {
+  /** The document preview is loading a frame with a placeholder. */
+  loading(): void;
+  cancel(): void;
+};
 
 /**
- * Wraps `run`, the refresh itself: a call that comes within `within` of the
- * call before it runs `run` once more `after` later, unless another call
- * comes first.
+ * Retry once after a loading frame or two close refreshes. A newer
+ * request takes the place of the scheduled retry.
  */
 export function refreshOnceMore(run: () => void, { within, after, now = Date.now }: RefreshOnceMore): Refresh {
   let last: number | undefined;
+  let loading = false;
   let more: ReturnType<typeof setTimeout> | undefined;
 
   const drop = (): void => {
@@ -45,10 +49,11 @@ export function refreshOnceMore(run: () => void, { within, after, now = Date.now
     // This refresh takes the place of the one more that was waiting.
     drop();
     const at = now();
-    const close = last !== undefined && at - last < within;
+    const retry = loading || (last !== undefined && at - last < within);
+    loading = false;
     last = at;
     run();
-    if (close) {
+    if (retry) {
       more = setTimeout(() => {
         more = undefined;
         // To the refresh that comes next this was one like any other. It is
@@ -58,5 +63,13 @@ export function refreshOnceMore(run: () => void, { within, after, now = Date.now
       }, after);
     }
   };
-  return Object.assign(refresh, { cancel: drop });
+  return Object.assign(refresh, {
+    loading(): void {
+      loading = true;
+    },
+    cancel(): void {
+      loading = false;
+      drop();
+    },
+  });
 }

@@ -76,8 +76,10 @@ one call, the link leads nowhere: two calls that join the same two elements
 with the same label, a label with markup in it, or one put together from a
 variable when another call joins the same two elements. Nor does what an
 included file draws lead anywhere, or what a procedure makes when another
-procedure calls it. A diagram kept from before an error leads nowhere until it
-is drawn again.
+procedure calls it. With local includes, a message or link must also match
+the label on its line. If two match the same line, neither opens it.
+Formatting and computed labels can prevent a match.
+A diagram kept from before an error leads nowhere until it is drawn again.
 When the file has changed since the diagram was drawn, the line is found where
 it still reads as it did, and a notice says that the file has changed when it
 does not.

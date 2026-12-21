@@ -265,6 +265,27 @@ describe('diagram dependencies (dist)', () => {
     });
   });
 
+  it('does not navigate to the old include line after the same file was reopened', async () => {
+    const editor = onDisk('docs/doc.md', DOCUMENT);
+    await withView([editor], async () => {
+      await drawn();
+      const item = (await itemAt('deps', 'skin.iuml')).element;
+      const reopened = onDisk('docs/doc.md', ['# replacement']);
+      expect(reopened.document.version).toBe(editor.document.version);
+      const shown = vscodeStub._test.shownDocuments.length;
+      const infos = vscodeStub._test.notifications.info.length;
+      const open = vscodeStub.workspace.openTextDocument;
+      vscodeStub.workspace.openTextDocument = () => Promise.resolve(reopened.document);
+      try {
+        await run('plantumlLocal.goToIncludeLine', item);
+      } finally {
+        vscodeStub.workspace.openTextDocument = open;
+      }
+      expect(vscodeStub._test.shownDocuments).toHaveLength(shown);
+      expect(vscodeStub._test.notifications.info.slice(infos).join(' ')).toContain('The document has changed.');
+    });
+  });
+
   it('opens a file read once found again where a drawing reads it, and goes to the line that asked', async () => {
     await withView([onDisk('docs/doc.md', DOCUMENT), onDisk('shared/common.puml', SHARED, 0, 'plantuml')], async () => {
       await drawn();

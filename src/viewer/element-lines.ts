@@ -16,8 +16,9 @@
  *   drawn with.
  * - A link or a message, when the line names both its ends: as the engine
  *   names them, or, for a name it gives the shape of, as the line of that
- *   element spells it. A `return` names neither, and counts by its word and
- *   its label.
+ *   element spells it. With local includes, the label must also match and
+ *   only one link may claim that line. A `return` names neither, and counts
+ *   by its word and its label.
  * - A note the engine named itself, when the line is a note of one line
  *   that shows its text. A note of several lines, which the engine names by
  *   the line after the one that starts it, when the line before starts a
@@ -58,7 +59,8 @@
  */
 
 import { splitLines } from '../core/lines';
-import { NOTE, textEnd } from '../core/shape';
+import { hasLocalInclude } from '../core/local-files';
+import { labelColon, NOTE, textEnd } from '../core/shape';
 import type { DiagramCalls, DrawnElement, DrawnElements, LinkCall } from '../core/types';
 
 /** Where a drawing leads to a line of its source. */
@@ -131,6 +133,20 @@ const GENERATED_NOTE = /^GMN\d+$/;
 /** How many lines of a note its text is looked for in. */
 const NOTE_REACH = 50;
 const RETURN = /^\s*return\b/i;
+
+/** An included file can have the same line number and the same two ends.
+ * Compare the whole label, even when the drawing splits it across words.
+ * A word in a longer label does not identify the line. */
+function sameLabel(label: string, texts: readonly string[], numbered: boolean): boolean {
+  const expected = squeezed(label);
+  const plain = expected.replaceAll('**', '').replaceAll('""', '');
+  const matches = (shown: string): boolean => shown === expected || shown === plain;
+  if (matches(squeezed(texts.join('')))) {
+    return true;
+  }
+  return numbered && /^\d+$/.test(texts[0] ?? '') && matches(squeezed(texts.slice(1).join('')));
+}
+
 const START_OR_END = '[*]';
 /** What is drawn from a line that starts with its word, after where it is put. */
 const WORDED = new Set(['title', 'header', 'footer', 'caption', 'legend']);
@@ -391,6 +407,9 @@ export function elementLines(drawn: DrawnElements | undefined, source: string, c
 
   /** What a call draws once, with the line of the call and each link or message found to be that. */
   const called = new Map<string, { line: number; found: DrawnElement[] }>();
+  const includes = hasLocalInclude(source);
+  const numbered = includes && text.some((line) => /^\s*autonumber\b/i.test(line));
+  const direct = new Map<number, DrawnElement | null>();
   for (const element of drawn.elements) {
     if (element.name !== null) {
       continue;
@@ -398,13 +417,22 @@ export function elementLines(drawn: DrawnElements | undefined, source: string, c
     const line = text[element.line];
     if (element.ends !== null) {
       const [from, to] = element.ends;
-      if (
-        line !== undefined &&
-        ((namesEnd(line, wordsAt(element.line), from) && namesEnd(line, wordsAt(element.line), to)) ||
-          (RETURN.test(line) && (element.texts.length === 0 || shows(line, element.texts))))
-      ) {
-        held.set(element, element.line);
-        continue;
+      if (line !== undefined) {
+        const colon = includes ? labelColon(line) : null;
+        const ends = colon === null ? line : line.slice(0, colon);
+        const on = colon === null ? wordsAt(element.line) : wordsOf(ends);
+        const returns = RETURN.test(line);
+        if ((namesEnd(ends, on, from) && namesEnd(ends, on, to)) || (returns && (element.texts.length === 0 || shows(line, element.texts)))) {
+          if (!includes) {
+            held.set(element, element.line);
+          } else {
+            const label = returns ? line.replace(RETURN, '') : colon === null ? '' : line.slice(colon + 1);
+            if (!/^\s*['!]/.test(line) && sameLabel(label, element.texts, numbered && element.kind === 'message')) {
+              direct.set(element.line, direct.has(element.line) ? null : element);
+            }
+          }
+          continue;
+        }
       }
       const call = drawnBy(element, from, to);
       if (call !== null) {
@@ -421,6 +449,11 @@ export function elementLines(drawn: DrawnElements | undefined, source: string, c
       new RegExp(`^\\s*(?:(?:left|right|center)\\s+)?${element.kind}\\b`, 'i').test(line)
     ) {
       held.set(element, element.line);
+    }
+  }
+  for (const [line, only] of direct) {
+    if (only !== null) {
+      held.set(only, line);
     }
   }
   // One call draws one link from one line: two found for it are not told apart.

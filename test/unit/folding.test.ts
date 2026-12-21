@@ -10,6 +10,19 @@ function folds(lines: readonly string[]): (readonly [number, number] | readonly 
 }
 
 describe('foldingRanges', () => {
+  it.each([
+    ['ref over "A:B", B', 'end ref'],
+    ['note over “A:B”, B', 'end note'],
+    ['note over A [[https://example.org]]', 'end note'],
+  ])('keeps text with a colon in its header together (%s)', (header, close) => {
+    expect(folds([header, 'A -> B', 'B -> A', close])).toEqual([[0, 2]]);
+    expect(folds([header + ' : caption', 'A -> B', 'B -> A', close])).toEqual([]);
+  });
+
+  it('folds a group opened after a closed leading comment', () => {
+    expect(folds(["/' comment '/ loop retry", 'A -> B', 'B -> A', 'end'])).toEqual([[0, 2]]);
+  });
+
   it('folds each diagram of a file on its own, keeping its end line in view', () => {
     expect(
       folds(['@startuml(id=one)', 'A -> B', '@enduml', '', '@startuml(id=two)', 'C -> D', 'E -> F', '@enduml'])

@@ -863,6 +863,24 @@ describe('colours (dist)', () => {
     ]);
   });
 
+  it.each([
+    ['  ~~~plantuml', '  @startuml', '  class Foo #pink', '  @enduml', '  ~~~'],
+    ['> ~~~plantuml', '> @startuml', '>class Foo #pink', '>@enduml', '> ~~~'],
+    ['> > ~~~plantuml', '>> @startuml', '>>class Foo #pink', '>>@enduml', '>>~~~'],
+    ['~~~plantuml', '', '    class Foo #pink  ', '', '~~~'],
+    ['~~~plantuml', '@startuml', 'class Foo #pink', '@enduml', '~~~'],
+  ])('uses the per-line prefix when changing a colour under %s', (open, before, line, after, close) => {
+    const text = [open, before, line, after, close].join('\r\n');
+    const document = makeEditor('file:///c/colors/indent.md', text, 0).document;
+    const colors = provider().provideDocumentColors(document, token) ?? [];
+    expect(colors).toHaveLength(1);
+    const range = colors[0]!.range;
+    expect([range.start.line, range.end.line]).toEqual([2, 2]);
+    const picked = provider().provideColorPresentations(new vscodeStub.Color(1, 0, 0, 1), { document, range }, token);
+    expect(line.slice(0, range.start.character) + picked?.[0]?.label + line.slice(range.end.character))
+      .toBe(line.replace('#pink', '#FF0000'));
+  });
+
   it('shows the colours of a PlantUML file with its own columns, and offers a pick as #RRGGBB unless it has an alpha', () => {
     const document = makeEditor('file:///c/colors/flows.puml', '@startuml\nclass Foo #pink\n@enduml', 0, { languageId: 'plantuml' }).document;
     const colors = provider().provideDocumentColors(document, token) ?? [];

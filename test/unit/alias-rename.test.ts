@@ -710,6 +710,13 @@ describe('the places in the document', () => {
     expect(renamed(once(lines('§A')), 'Orders')).toBe(lines('Orders'));
   });
 
+  it('retains per-line quote spacing when renaming a participant', () => {
+    const lines = (alias: string): string => [
+      '> ~~~plantuml', '>@startuml', `>participant "A" as ${alias}`, `> ${alias} -> B : A`, '>@enduml', '> ~~~',
+    ].join('\n');
+    expect(renamed(once(lines(CURSOR + 'A')), 'Orders')).toBe(lines('Orders'));
+  });
+
   it('refuses a line it cannot match to what the diagram is given', () => {
     // A tab after the quote marker: the block's line is not the line of the
     // diagram once the marker is taken off as the block's other lines are.
