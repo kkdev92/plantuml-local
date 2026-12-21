@@ -240,6 +240,55 @@ describe('planReferenceEdits', () => {
     expect(planReferenceEdits(text, exported('orders'), 'images')).toEqual([]);
   });
 
+  it.each(['Use `values[0` here', 'Use `]` here', 'See <span title="[">orders</span>', 'See [the API](v[1)'])(
+    'keeps brackets inside inline markup in the description "%s" when moving a marked image',
+    (alt) => {
+      const caption = (path: string): string => `> ![${alt}](  <${path}#plantuml-local> "Order [API]" )`;
+      const quoted = BLOCK.map((line) => `> ${line}`);
+      const text = md(...quoted, '>', caption('old folder/old.svg'));
+      const once = apply(text, planReferenceEdits(text, exported('orders'), 'new folder'));
+      expect(once).toBe(md(...quoted, '>', caption('new folder/orders.svg')));
+      expect(unreadReferences(once, exported('orders'))).toEqual([]);
+      expect(planReferenceEdits(once, exported('orders'), 'new folder')).toEqual([]);
+    }
+  );
+
+  it('does not duplicate a hand-written image with a closing bracket in inline code', () => {
+    const text = md(...BLOCK, '', '![Read `]`](images/orders.svg "Order")');
+    expect(planReferenceEdits(text, exported('orders'), 'images')).toEqual([]);
+  });
+
+  it.each([
+    '![Order][drawing]',
+    '![drawing][]',
+    '![drawing]',
+    '![Order\nflow](images/orders.svg)',
+    '![Order](images/orders.svg\n"Title")',
+  ])('does not duplicate a hand-written image spanning lines or using a definition: %s', (image) => {
+    const text = md(...BLOCK, '', image, '', '[drawing]: images/orders.svg "Title"');
+    const rendered = new MarkdownIt().parse(text, {}).flatMap((token) => token.children ?? []);
+    expect(rendered.map((token) => token.attrGet('src'))).toEqual(['images/orders.svg']);
+    expect(planReferenceEdits(text, exported('orders'), 'images')).toEqual([]);
+  });
+
+  it('recognises a reference on its own line even if the paragraph continues', () => {
+    const text = md(...BLOCK, '', '![Order][drawing]', 'Next line.', '', '[drawing]: images/orders.svg');
+    expect(planReferenceEdits(text, exported('orders'), 'images')).toEqual([]);
+  });
+
+  it('uses the destination of a reference definition without decoding Markdown twice', () => {
+    const text = md(...BLOCK, '', '![Order][drawing]', '', '[drawing]: A&amp;amp;B/orders.svg');
+    expect(planReferenceEdits(text, exported('orders'), 'A&amp;B')).toEqual([]);
+    expect(planReferenceEdits(text, exported('orders'), 'A&B')).toHaveLength(1);
+    expect(planReferenceEdits(text, exported('orders'), 'images')).toHaveLength(1);
+  });
+
+  it('does not treat prose after an image as a marked destination', () => {
+    const text = md(...BLOCK, '', '![`[`](manual.svg) ](images/old.svg#plantuml-local)');
+    expect(planReferenceEdits(text, exported('orders'), 'images')).toEqual([]);
+    expect(unreadReferences(text, exported('orders'))).toEqual([6]);
+  });
+
   it('adds no second reference where a marked one cannot be read', () => {
     for (const lines of [
       ['![orders](images/orders.svg#plantuml-local) and more'],

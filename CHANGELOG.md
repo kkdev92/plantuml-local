@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening a Markdown preview could leave a diagram on “Rendering…”
+  even after the drawing or its error message was ready. The preview
+  now retries that update once.
+- Image links with brackets in code spans, links or HTML in the
+  description now update and check correctly. Updating links leaves
+  text after an image alone and avoids duplicating a hand-written
+  image whose description or destination spans lines.
 - *Insert Diagram Template* keeps a diagram and its image together.
   Exporting again leaves the original caption on the right image.
   Templates also stay inside nested quotes and list items, even on

@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 
 import { EXPORT_FRAGMENT } from '../core/constants';
 import { splitLines } from '../core/lines';
-import { findPlantUmlBlocks, unescapeMarkdown, type PlantUmlBlock } from '../document/blocks';
+import { findPlantUmlBlocks, readImageLine, unescapeMarkdown, type PlantUmlBlock } from '../document/blocks';
 
 /**
  * Plans the image-reference lines that follow exported diagrams.
@@ -45,139 +45,12 @@ export type ReferenceEdit =
       text: string;
     };
 
-/** A character a backslash takes as written, in CommonMark's terms: ASCII punctuation. */
-const PUNCTUATION = /[!-/:-@[-`{-~]/;
-
-/** Whether the character at `at` is a backslash escaping the one after it. */
-function escapes(line: string, at: number): boolean {
-  return line[at] === '\\' && PUNCTUATION.test(line[at + 1] ?? '');
-}
-
-/** The index after the spaces and tabs from `from`. */
-function afterSpaces(line: string, from: number): number {
-  let at = from;
-  while (line[at] === ' ' || line[at] === '\t') {
-    at++;
-  }
-  return at;
-}
-
-/**
- * The index of the `close` that ends what starts at `from`, or -1. An
- * escaped character is skipped; an `open` on the way either nests, as the
- * brackets of a description do, or has no place there.
- */
-function closing(line: string, from: number, open: string, close: string, nests: boolean): number {
-  let depth = 0;
-  for (let at = from; at < line.length; at++) {
-    const char = line[at];
-    if (escapes(line, at)) {
-      at++;
-    } else if (char === close) {
-      if (depth === 0) {
-        return at;
-      }
-      depth--;
-    } else if (char === open) {
-      if (!nests) {
-        return -1;
-      }
-      depth++;
-    }
-  }
-  return -1;
-}
-
-/**
- * The index after a target written without angle brackets from `from`, or
- * -1: it runs to the first space, or to a closing parenthesis that none of
- * its own opened.
- */
-function afterBareTarget(line: string, from: number): number {
-  let depth = 0;
-  let at = from;
-  for (; at < line.length; at++) {
-    const char = line[at];
-    if (escapes(line, at)) {
-      at++;
-    } else if (char === ' ' || char === '\t') {
-      break;
-    } else if (char === '(') {
-      depth++;
-    } else if (char === ')') {
-      if (depth === 0) {
-        break;
-      }
-      depth--;
-    }
-  }
-  return depth === 0 ? at : -1;
-}
-
-/** The parts of a line that is one image reference, by where they sit in it. */
-interface ImageLine {
-  /** The description between the square brackets, as written, and where it starts. */
-  alt: string;
-  altStart: number;
-  /** The target as written, without the angle brackets that may hold it. */
-  target: string;
-  /** Where the target starts and ends, angle brackets included. */
-  targetStart: number;
-  targetEnd: number;
-}
-
-/**
- * Reads a whole line that is exactly one image reference: optional indent,
- * `![description](target)` or `![description](target "title")`, nothing
- * else. The parts are found as CommonMark finds them — a description with
- * brackets that pair up or are escaped, a target in angle brackets or
- * without spaces, a title in quotes or parentheses — and anything else,
- * a reference that runs over lines included, is not read.
- */
-function readImageLine(line: string): ImageLine | null {
-  const altStart = line.length - line.trimStart().length + 2;
-  if (!line.startsWith('![', altStart - 2)) {
-    return null;
-  }
-  const altEnd = closing(line, altStart, '[', ']', true);
-  if (altEnd < 0 || line[altEnd + 1] !== '(') {
-    return null;
-  }
-  const targetStart = afterSpaces(line, altEnd + 2);
-  const bracketed = line[targetStart] === '<';
-  const targetEnd = bracketed ? closing(line, targetStart + 1, '<', '>', false) + 1 : afterBareTarget(line, targetStart);
-  if (targetEnd <= 0) {
-    return null;
-  }
-
-  let at = afterSpaces(line, targetEnd);
-  const quote = line[at] ?? '';
-  if (at > targetEnd && (quote === '"' || quote === "'" || quote === '(')) {
-    const titleEnd = closing(line, at + 1, quote, quote === '(' ? ')' : quote, false);
-    if (titleEnd < 0) {
-      return null;
-    }
-    at = afterSpaces(line, titleEnd + 1);
-  }
-  if (line[at] !== ')' || line.slice(at + 1).trim() !== '') {
-    return null;
-  }
-  return {
-    alt: line.slice(altStart, altEnd),
-    altStart,
-    target: bracketed ? line.slice(targetStart + 1, targetEnd - 1) : line.slice(targetStart, targetEnd),
-    targetStart,
-    targetEnd,
-  };
-}
-
 /**
  * Read a local image destination in Markdown order. A character reference
  * can introduce a query or fragment; a percent escape names a literal
  * character in the file. Decode UTF-8 runs once and leave a lone % alone.
  */
-export function imagePath(target: string): string | null {
-  const unescaped = unescapeMarkdown(target);
+function imagePath(unescaped: string): string | null {
   if (/[?#]/.test(unescaped)) {
     return null;
   }
@@ -191,6 +64,12 @@ export function imagePath(target: string): string | null {
     throw error;
   }
   return path === '' || /^(?:[A-Za-z][A-Za-z0-9+.-]*:|[/\\])/.test(path) ? null : path;
+}
+
+/** A backslash can escape the marker's #. Strip the fragment after reading Markdown. */
+export function managedImagePath(target: string): string | null {
+  const unescaped = unescapeMarkdown(target);
+  return unescaped.endsWith(EXPORT_FRAGMENT) ? imagePath(unescaped.slice(0, -EXPORT_FRAGMENT.length)) : null;
 }
 
 function sameImage(target: string, wanted: string): boolean {
@@ -300,7 +179,7 @@ export function managedReferenceOf(lines: readonly string[], block: PlantUmlBloc
  * nor given a reference above it, which would show the diagram twice.
  */
 function unreadIn(lines: readonly string[], block: PlantUmlBlock, slot: number, occupant: string | null): boolean {
-  if (occupant === null || !/^\s*!\[/.test(occupant) || readImageLine(occupant) !== null) {
+  if (occupant === null || !/^\s*!\[/.test(occupant)) {
     return false;
   }
   const end = block.followingParagraph?.[1] ?? slot;
@@ -325,7 +204,7 @@ export function unreadReferences(text: string, exportedNames: ReadonlySet<string
       continue;
     }
     const { slot, occupant } = slotOf(lines, block);
-    if (unreadIn(lines, block, slot, occupant)) {
+    if (occupant !== null && unreadIn(lines, block, slot, occupant) && readImageLine(occupant) === null) {
       unread.push(slot);
     }
   }
@@ -390,14 +269,18 @@ export function planReferenceEdits(
       continue;
     }
 
-    if (image !== null && sameImage(image.target, targetPath(directory, block.name))) {
+    // A reference definition or a wrapped description can supply the
+    // same image without an editable destination on this line. The
+    // parser has already decoded its Markdown escapes and entities.
+    const source = image === null ? block.followingImage : unescapeMarkdown(image.target);
+    if (source !== undefined && sameImage(source, targetPath(directory, block.name))) {
       // A hand-written reference to the very file this block exports to.
       // It renders the same image; adding a managed line above it would
       // show the diagram twice everywhere but the preview.
       continue;
     }
 
-    if (unreadIn(lines, block, slot, occupant)) {
+    if (image === null && unreadIn(lines, block, slot, occupant)) {
       continue;
     }
 

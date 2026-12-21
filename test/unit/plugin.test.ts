@@ -78,9 +78,9 @@ function makeHarness(options?: {
     hideExportedImages: () => options?.hideExportedImages ?? true,
     render,
     resolvePalette: options?.resolvePalette ?? ((_source, dark) => Promise.resolve(dark)),
-    requestRefresh: () => {
+    requestRefresh: Object.assign(() => {
       refreshCount += 1;
-    },
+    }, { loading: vi.fn(), cancel: vi.fn() }),
     escapeHtml: (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
     updateMode: vi.fn((): UpdateMode => options?.updateMode ?? 'onChange'),
     log: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -218,6 +218,18 @@ describe('createPlantUmlPlugin', () => {
       { renderToken: () => '<pre data-fallback="renderToken"></pre>' } as never
     );
     expect(html).toBe('<pre data-fallback="renderToken"></pre>');
+  });
+
+  it('marks a loading frame for a document but not for cached content or a previous drawing', async () => {
+    const h = makeHarness();
+    const env = { currentDocument: 'file:///docs/first.md' };
+    expect(h.fence('plantuml', SOURCE, env)).toContain('plantuml-loading');
+    expect(h.deps.requestRefresh.loading).toHaveBeenCalledTimes(1);
+    await h.settle();
+    expect(h.fence('plantuml', SOURCE, env)).toContain('<svg');
+    expect(h.fence('plantuml', SOURCE.replace('Alice', 'Other'), env)).toContain('<svg');
+    await h.settle();
+    expect(h.deps.requestRefresh.loading).toHaveBeenCalledTimes(1);
   });
 
   it('returns a placeholder first, then the cached SVG after a refresh', async () => {

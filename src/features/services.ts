@@ -112,7 +112,7 @@ export const IncludeWatch: ServiceToken<IncludeWatcher> = serviceToken<IncludeWa
 
 /**
  * Coalesces a burst of finished renders into one preview refresh, and
- * refreshes once more after refreshes that came close together.
+ * refreshes once more after a loading frame or closely spaced refreshes.
  *
  * A function rather than an object, so the container cannot dispose it — the
  * preview's registration cancels it instead (src/features/preview.ts).
@@ -296,6 +296,9 @@ export function registerServices(module: ModuleBuilder): void {
           asked();
         },
         {
+          loading: (): void => {
+            refresh.loading();
+          },
           cancel: (): void => {
             asked.cancel();
             refresh.cancel();

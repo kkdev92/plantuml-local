@@ -87,6 +87,8 @@ export interface PlantUmlBlock {
   container: string;
   /** Line range (end exclusive) of the next paragraph in the fence's container, if any. */
   followingParagraph?: readonly [number, number];
+  /** Resolved source of an image alone on the first line, including reference-style images. */
+  followingImage?: string;
   /** Whether the block ends with a closing fence, rather than running on. */
   closed: boolean;
 }
@@ -143,6 +145,64 @@ const parser = new MarkdownIt({ html: true });
 /** Read Markdown escapes and character references as the preview does. */
 export function unescapeMarkdown(text: string): string {
   return parser.utils.unescapeAll(text);
+}
+
+interface ImageLine {
+  alt: string;
+  altStart: number;
+  target: string;
+  /** The replacement range includes any angle brackets around the target. */
+  targetStart: number;
+  targetEnd: number;
+}
+
+function afterSpaces(line: string, at: number): number {
+  while (line[at] === ' ' || line[at] === '\t') {
+    at++;
+  }
+  return at;
+}
+
+/** One inline image on a line of its own, with source positions for editing. */
+export function readImageLine(line: string): ImageLine | null {
+  const start = afterSpaces(line, 0);
+  if (!line.startsWith('![', start)) {
+    return null;
+  }
+  // Brackets in code spans, HTML and nested links need not balance.
+  // Use the image rule's scanners rather than the rendered src: a
+  // destination the preview refuses to open still needs a diagnostic.
+  const state = new parser.inline.State(line, parser, {}, []);
+  const altStart = start + 2;
+  const altEnd = parser.helpers.parseLinkLabel(state, start + 1, false);
+  if (altEnd < 0 || line[altEnd + 1] !== '(') {
+    return null;
+  }
+  const targetStart = afterSpaces(line, altEnd + 2);
+  const destination = parser.helpers.parseLinkDestination(line, targetStart, line.length);
+  if (!destination.ok) {
+    return null;
+  }
+  const targetEnd = destination.pos;
+  let at = afterSpaces(line, targetEnd);
+  if (at > targetEnd && line[at] !== ')') {
+    const title = parser.helpers.parseLinkTitle(line, at, line.length);
+    if (!title.ok) {
+      return null;
+    }
+    at = afterSpaces(line, title.pos);
+  }
+  if (line[at] !== ')' || afterSpaces(line, at + 1) !== line.length) {
+    return null;
+  }
+  const inset = line[targetStart] === '<' ? 1 : 0;
+  return {
+    alt: line.slice(altStart, altEnd),
+    altStart,
+    target: line.slice(targetStart + inset, targetEnd - inset),
+    targetStart,
+    targetEnd,
+  };
 }
 
 /**
@@ -305,6 +365,11 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
     // beyond one is not adjacent to the diagram, for export or editing.
     const paragraph = following?.type === 'paragraph_open' ? following.map : null;
     const adjacent = paragraph !== null && lines.slice(end, paragraph[0]).every((line) => /^[ \t>]*$/.test(line));
+    const children = adjacent ? tokens[next + 1]?.children : null;
+    const after = children?.[1]?.type;
+    const image = children?.[0]?.type === 'image' && (after === undefined || after === 'softbreak' || after === 'hardbreak')
+      ? children[0].attrGet('src')
+      : null;
     blocks.push({
       name: named ? name : null,
       nameBasis: named ? 'fence' : null,
@@ -314,6 +379,7 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
       openLine,
       closeLine: end - 1,
       ...(adjacent ? { followingParagraph: paragraph } : {}),
+      ...(image !== null ? { followingImage: image } : {}),
       container: token.level === 0 ? '' : containerOf(opening.slice(0, Math.max(opening.indexOf(token.markup), 0))),
       // The parser counts the opening and any closing line in its map,
       // but neither in the content. A fence indented as code is content.

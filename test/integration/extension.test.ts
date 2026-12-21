@@ -107,6 +107,26 @@ describe('extension (dist)', () => {
     expect(previewRefreshes()).toBe(from + 1);
   });
 
+  it('retries once when the first refresh replacing a document placeholder is lost', async () => {
+    const md = makeMd();
+    api.extendMarkdownIt(md);
+    const draw = (): string => md.renderer.rules.fence!(
+      [{ info: 'plantuml', content: '@startuml\nA -> B : First load\n@enduml' }],
+      0, {}, { currentDocument: 'file:///docs/first.md' }, { renderToken: () => '' }
+    );
+    await previewRefreshesOver();
+    const before = previewRefreshes();
+    expect(draw()).toContain('plantuml-loading');
+    expect(await waitFor(() => previewRefreshes() > before, 5_000)).toBe(true);
+
+    // The first update is rendered but never becomes the visible frame.
+    expect(draw()).toContain('First load');
+    expect(await waitFor(() => previewRefreshes() === before + 2, 5_000)).toBe(true);
+    expect(draw()).toContain('First load');
+    await new Promise((resolve) => setTimeout(resolve, REFRESH_AGAIN_AFTER_MS + 500));
+    expect(previewRefreshes()).toBe(before + 2);
+  });
+
   it('refreshes the previews once more after diagrams drawn one after another', async () => {
     const md = makeMd();
     api.extendMarkdownIt(md);

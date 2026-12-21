@@ -17,6 +17,7 @@ import { failedDependencies } from '../includes/drawings';
 import { changeTo } from '../includes/tracking';
 import { drawReadable } from '../render/palette';
 import { recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';
+import type { Refresh } from './refresh';
 
 /**
  * The markdown-it side of the extension.
@@ -100,7 +101,7 @@ export interface PluginDeps {
    */
   resolvePalette(source: string, dark: boolean, included?: IncludedStyle): Promise<boolean>;
   /** Asks VS Code to refresh Markdown previews (debounced by the caller). */
-  requestRefresh(): void;
+  requestRefresh: Refresh;
   /** Escapes text for inclusion in HTML. */
   escapeHtml(text: string): string;
   /** Whether images marked {@link EXPORT_FRAGMENT} are hidden in the preview. */
@@ -567,6 +568,9 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
         }
 
         startRender(shape.source, dark, key, document);
+        if (document !== undefined && previous === undefined) {
+          deps.requestRefresh.loading();
+        }
         return (
           notice +
           (previous?.html ??

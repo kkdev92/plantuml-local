@@ -539,7 +539,16 @@ describe('the marked image links after the blocks', () => {
     expect(await problems(linked('<my images/orders.svg#plantuml-local>'), spaced, 'my images')).toEqual([]);
   });
 
+  it('checks the actual image even when its description quotes an unmatched bracket', async () => {
+    expect(await problems(linked('old/orders.svg#plantuml-local', 'Value at `[0`'))).toEqual(['orders:6:elsewhere']);
+    expect(await problems(linked('images/orders.svg#plantuml-local', 'Value at `[0`'))).toEqual([]);
+    const prose = linked('old/orders.svg#plantuml-local', '`[`](manual.svg) ');
+    expect(await problems(prose)).toEqual([]);
+  });
+
   it('checks the Markdown destination after character references and escapes, decoding only once', async () => {
+    expect(await problems(linked('images/orders.svg\\#plantuml-local'))).toEqual([]);
+    expect(await problems(linked('images/orders.svg%23plantuml-local#plantuml-local'))).toEqual(['orders:6:elsewhere']);
     const directory = 'A&B(1)';
     const files = new Map([[output('orders', 'svg', directory), SVG]]);
     expect(await problems(linked('A&amp;B\\(1\\)/orders.svg#plantuml-local'), files, directory)).toEqual([]);

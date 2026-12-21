@@ -1,11 +1,10 @@
-import { EXPORT_FRAGMENT } from '../core/constants';
 import { sha256 } from '../core/digest';
 import { splitLines } from '../core/lines';
 import { isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { artifactKey, sameKey, type ArtifactKey, type ArtifactRecord } from './history';
 import { RENDER_CONTRACT, type InputManifest, type Palette, type RendererIdentity } from './manifest';
 import type { DrawnFrom, InputChange } from './recheck';
-import { imagePath, managedReferenceOf } from './references';
+import { managedImagePath, managedReferenceOf } from './references';
 import type { ReplayReason } from './replay';
 
 /**
@@ -369,8 +368,7 @@ export async function checkFreshness(
         continue;
       }
       // A literal ? or # ends the path. Only an encoded one names a file.
-      const target = reference.target.slice(0, -EXPORT_FRAGMENT.length);
-      const path = imagePath(target);
+      const path = managedImagePath(reference.target);
       const problem: ReferenceProblem['problem'] | null =
         path === null
           ? 'invalid'
