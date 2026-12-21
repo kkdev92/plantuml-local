@@ -8,15 +8,160 @@ const cr = (...lines: string[]): string => lines.join(String.fromCharCode(13));
 
 describe('diagramShape', () => {
   it.each([
+    ['ref over "A:B", B', 'end ref'],
+    ['ref over A, “B:C”', 'end ref'],
+    ['ref over A [[https://example.org]]', 'end ref'],
+    ['note over “A:B”, B', 'end note'],
+    ['note over A [[https://example.org]]', 'end note'],
+  ])('distinguishes a colon in %s from the start of a one-line label', (header, close) => {
+    const diagram = (...lines: string[]) => md('@startuml', 'A -> B : first', ...lines, 'B -> A : last', '@enduml');
+    expect(diagramShape(diagram(header, 'newpage', close)).kind).toBe('drawable');
+    expect(diagramShape(diagram(header + ' : caption', 'newpage'))).toEqual({ kind: 'pages', line: 3 });
+  });
+
+  it('finds a break at the call site through two procedures and a literal argument', () => {
+    const nested = md('!procedure $cut()', 'newpage', '!endprocedure', '!procedure $go()', '$cut()', '!endprocedure');
+    expect(diagramShape(md(nested, 'A -> B', '$go()', 'B -> A'))).toEqual({ kind: 'pages', line: 7 });
+    expect(diagramShape(md(nested, 'A -> B', 'B -> A')).kind).toBe('drawable');
+    const argument = md('!procedure $go($x)', '$x', '!endprocedure', 'A -> B', "$go('newpage')", 'B -> A');
+    expect(diagramShape(argument)).toEqual({ kind: 'pages', line: 4 });
+  });
+
+  it.each([
+    ['!$cut = "newpage"', '$cut'],
+    ['!define CUT newpage', 'CUT'],
+    ['!define CUT() newpage', 'CUT()'],
+  ])('finds a global command in a nested procedure defined after %s', (definition, command) => {
+    const nested = md(definition, '!procedure $inner()', command, '!endprocedure', '!procedure $outer()', '$inner()', '!endprocedure');
+    expect(diagramShape(md(nested, 'A -> B', '$outer()', 'B -> A'))).toEqual({ kind: 'pages', line: 8 });
+    expect(diagramShape(md(nested, 'A -> B', 'B -> A')).kind).toBe('drawable');
+  });
+
+  // A procedure receives arguments evaluated by its caller but does not
+  // inherit that caller's locals. Assignments can change an existing global.
+  it.each([
+    [false, '!$cut=0', '!procedure $inner()', '!if $cut', 'newpage', '!endif', '!endprocedure', '!procedure $outer()', '!local $cut = 1', '$inner()', '!endprocedure', '$outer()'],
+    [true, '!$cut = "newpage"', '!procedure $inner()', '$cut', '!endprocedure', '!procedure $outer()', '!local $cut="title ok"', '$inner()', '!endprocedure', '$outer()'],
+    [false, '!$cut = "newpage"', '!procedure $inner()', '!local $cut="title ok"', '$cut', '!endprocedure', '!procedure $outer()', '$inner()', '!endprocedure', '$outer()'],
+    [false, '!$cut = "newpage"', '!procedure $inner($x)', '$x', '!endprocedure', '!procedure $outer()', '!local $cut = "title ok"', '$inner($cut)', '!endprocedure', '$outer()'],
+    [true, '!$cut = "newpage"', '!procedure $inner($x)', '$x', '!endprocedure', '!procedure $outer()', '$inner($cut)', '!endprocedure', '$outer()'],
+    [true, '!$cut="title ok"', '!procedure $inner($x)', '$x', '!endprocedure', '!procedure $outer()', '!local $cut = "newpage"', '$inner($cut)', '!endprocedure', '$outer()'],
+    [true, '!procedure $go($val)', '!global $x=$val', '!endprocedure', '$go("newpage")', '$x'],
+    [false, '!$cut="newpage"', '!procedure $run()', '!$cut="title hi"', '!endprocedure', '$run()', '$cut'],
+    [true, '!$cut="newpage"', '!procedure $run()', '!$cut ?= "title hi"', '$cut', '!endprocedure', '$run()'],
+    [true, '!$cut="newpage"', '!procedure $run()', '!local $cut ?= "title hi"', '$cut', '!endprocedure', '$run()'],
+    [false, '!$cut=0', '!procedure $run($arg)', '!if $arg', 'newpage', '!endif', '!endprocedure', '$run($cut)'],
+  ] as const)('resolves procedure scope (break: %s) in %s, %s, %s', (breaks, ...lines) => {
+    expect(diagramShape(md('A -> B', lines.join('\n'), 'B -> A')).kind).toBe(breaks ? 'pages' : 'drawable');
+  });
+
+  it.each([
+    ['note over A', 'newpage', 'end note'],
+    ['title', 'newpage', 'end title'],
+    ['!if $x', 'newpage', '!endif'],
+  ])('keeps text and inactive arms in a procedure (%s)', (...lines) => {
+    const source = md('!procedure $go($x)', ...lines, '!endprocedure', 'A -> B', '$go(0)', 'B -> A');
+    expect(diagramShape(source).kind).toBe('drawable');
+  });
+
+  it('does not report a page just because a short procedure has many calls', () => {
+    const source = md('!procedure $go()', 'A -> B : ' + 'x'.repeat(2048), '!endprocedure', '$go()\n'.repeat(550));
+    expect(diagramShape(source).kind).toBe('drawable');
+  });
+
+  it.each([
+    ['!$n=0', '!ifdef n', 'newpage', '!endif'],
+    ['!n=0', '!ifdef $n', 'newpage', '!endif'],
+    ['!if 2==3', '!$foo=1', '!endif', '!ifndef $foo', 'newpage', '!endif'],
+    ['!$a="newpage"', '!if 1==0', '!$a="title text"', '!endif', '$a'],
+    ['!procedure $go()', 'newpage', '!endprocedure', '$go()'],
+    ['!procedure $go()', '!$foo=1', '!endprocedure', '!ifndef $foo', 'newpage', '!endif'],
+    ['!procedure $go()', '!$foo=1', '!endprocedure', '$go()', '!ifndef $foo', 'newpage', '!endif'],
+    ['!procedure $go()', '!global $foo=1', '!endprocedure', '$go()', '!ifdef $foo', 'newpage', '!endif'],
+  ])('preserves a break after a declaration or condition (%s)', (...lines) => {
+    expect(diagramShape(md('@startuml', 'A -> B', ...lines, 'B -> A', '@enduml')).kind).toBe('pages');
+  });
+
+  it.each([
     ['!define BREAK newpage', 'BREAK'],
+    ['!define BREAK() newpage', 'BREAK()'],
+    ['!define BREAK( ) newpage', 'BREAK( )'],
+    ['!define BREAK() newpage\n!undef BREAK', 'BREAK()'],
+    ['!define BREAK(label) newpage label', 'BREAK(Next)'],
+    ['!define SHOW(cmd) cmd', 'SHOW(newpage)'],
+    ["!$cut = 'newpage' /' a page '/", '$cut'],
+    ['!define BREAK() @newpage', 'BREAK(): More'],
+    ["!$cut = 'newpage'", '$cut'],
+    ['!$cut ?= "newpage"', '$cut'],
+    ['!$cut = "newpage"\n!$cut ?= "Alice"', '$cut'],
+    ['!$head = "new"\n!$cut = $head + "page"', '$cut'],
+    ['!$head = "new"\n!$tail = "page"\n!$cut = $head + $tail', '$cut'],
+    ["!$cut = 'new' + \"page\"", '$cut'],
     ['!define BREAK @newpage: Next', 'BREAK'],
     ['!$cut = "newpage"', '$cut'],
     ['!$cut = "new" + "page"', '$cut'],
     ['!local $cut = "@"+"NEW"+"PAGE"', '$cut: Next'],
     ['!$cut = "@newpage"', '$cut: Next'],
+    ['! $cut = "newpage"', '$cut'],
+    ["!\t$cut ?= 'newpage'", '$cut'],
+    ["! global $cut = 'newpage'", '$cut'],
   ])('marks the use of a page break given by %s', (definition, use) => {
     const text = md('@startuml', definition, 'A -> B : first', use, 'B -> A : second', '@enduml');
-    expect(diagramShape(text)).toEqual({ kind: 'pages', line: 3 });
+    expect(diagramShape(text)).toEqual({ kind: 'pages', line: definition.split('\n').length + 2 });
+  });
+
+  it.each([
+    ['!if 1', '!else', 'newpage', '!endif'],
+    ['!if ( 0 )', 'newpage', '!endif'],
+    ['!if -2', '!else', 'newpage', '!endif'],
+    ["!if 1 /' comment '/", '!else', 'newpage', '!endif'],
+    ['!$flag = 0', '!if $flag', 'newpage', '!endif'],
+    ['!$flag = 1', '!if $flag', '!else', 'newpage', '!endif'],
+    ['!if "0"', '!else', 'newpage', '!endif'],
+    ['! $n = 0', '!if $n', 'newpage', '!endif'],
+    ['!define CUT newpage', '!ifdef CUT', '!else', 'newpage', '!endif'],
+    ['!define CUT() newpage', '!ifndef CUT', 'newpage', '!endif'],
+    ['!$n = 0', '!ifndef $n', 'newpage', '!endif'],
+    ['!define CUT newpage', '!undef CUT', '!ifdef CUT', 'newpage', '!endif'],
+    ['!ifdef ABSENT', 'newpage', '!endif'],
+    ['!if 2==3', '!$foo=1', '!endif', '!ifdef $foo', 'newpage', '!endif'],
+    ['!$foo=0', '!if foo', 'newpage', '!endif'],
+    ['!$foo=1', '!if $foo==0', 'newpage', '!endif'],
+    ['!$foo=0', '!if $foo!=0', 'newpage', '!endif'],
+    ['!if 3<2', 'newpage', '!endif'],
+    ['!procedure $go()', 'newpage', '!endprocedure'],
+    ['!procedure $go()', 'newpage', '!endprocedure', '!if 0', '$go()', '!endif'],
+    ['!define BREAK(label) newpage label', 'BREAK(-> B : message)'],
+    ['!$cut = "newpage"', 'note over A', '!$cut = "title OK"', 'end note', '$cut'],
+    ['note over A', '!if 0', 'end note', '!endif', 'newpage', 'end note'],
+    ['!if 0', 'newpage', '!elseif 0', 'newpage', '!endif'],
+    ['!if 0', '!elseif 1', '!elseif 1', 'newpage', '!else', 'newpage', '!endif'],
+    ['!if 0', '!if 0', '!else', 'newpage', '!endif', '!endif'],
+    ['!$cut = "Alice"', '!$cut ?= "newpage"', '$cut'],
+    ['!$cut = "Alice"', '!if 1', '!else', '!$cut = "newpage"', '!endif', '$cut'],
+    ['!define BR() newpage', 'A -> B : BR()'],
+    ['!define BR() newpage', 'BR -> B'],
+    ['!$cut = "new"', '!$cut = $cut + "page2"', '$cut -> B'],
+  ])('keeps the diagram when the break is unused (%s)', (...lines) => {
+    expect(diagramShape(md('@startuml', 'A -> B', ...lines, 'B -> A', '@enduml')).kind).toBe('drawable');
+  });
+
+  it('bounds repeated doubling and keeps checking later definitions', () => {
+    const doubling = Array<string>(40).fill('!$word = $word + $word');
+    const text = md('!$word = "x"', ...doubling, 'A -> B : $word', '!$cut = "newpage"', '$cut');
+    expect(diagramShape(text)).toEqual({ kind: 'pages', line: 43 });
+  });
+
+  it('reads directives before deciding whether a page command lies inside a note', () => {
+    expect(diagramShape(md('!if 0', 'note over A', '!endif', 'newpage', '!if 0', 'end note', '!endif')))
+      .toEqual({ kind: 'pages', line: 3 });
+    expect(diagramShape(md('note over A', '!$cut = "newpage"', 'end note', '$cut'))).toEqual({ kind: 'pages', line: 3 });
+  });
+
+  it('resumes after inactive branches and tracks nested choices independently', () => {
+    expect(diagramShape(md('!if 0', '!elseif 0', '!else', 'newpage', '!endif'))).toEqual({ kind: 'pages', line: 3 });
+    expect(diagramShape(md('!if 1', '!if 0', '!else', 'newpage', '!endif', '!endif'))).toEqual({ kind: 'pages', line: 3 });
+    expect(diagramShape(md('!if 1', '!else', '!if 1', '!endif', '!endif', 'newpage'))).toEqual({ kind: 'pages', line: 5 });
   });
 
   it('distinguishes a page break from an unused value, a message and an inactive line', () => {

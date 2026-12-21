@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { MAX_CACHE_ENTRIES, MAX_DOCUMENTS_IN_VIEW } from '../../src/core/constants';
 import type { DiagramRender } from '../../src/core/types';
+import { DrawingFailure } from '../../src/includes/drawings';
 import { createPlantUmlPlugin, type PluginDeps, type UpdateMode } from '../../src/preview/plugin';
 
 /**
@@ -399,6 +400,27 @@ describe('createPlantUmlPlugin', () => {
     expect(h.deps.render).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['success', 'failure'])('ignores a late %s after the cache was cleared', async (result) => {
+    let finish = (): void => undefined;
+    const render = vi.fn(() => Promise.resolve('<svg>current</svg>')).mockImplementationOnce(
+      () => new Promise<string>((resolve, reject) => {
+        finish = () => result === 'success' ? resolve('<svg>obsolete</svg>') : reject(new Error('obsolete'));
+      })
+    );
+    const h = makeHarness({ render });
+    h.fence('plantuml', SOURCE);
+    await h.started();
+    h.plugin.clearCache();
+    h.fence('plantuml', SOURCE);
+    await h.started();
+    expect(h.fence('plantuml', SOURCE)).toContain('<svg>current</svg>');
+    const before = h.refreshes();
+    finish();
+    await h.settle();
+    expect(h.fence('plantuml', SOURCE)).toContain('<svg>current</svg>');
+    expect(h.refreshes()).toBe(before);
+  });
+
   it('clearCache drops results and requests one refresh', async () => {
     const h = makeHarness();
     h.fence('plantuml', SOURCE);
@@ -485,6 +507,19 @@ describe('createPlantUmlPlugin', () => {
       expect(saved).toContain(`<svg>${SOURCE}</svg>`);
       await h.settle();
       expect(h.fence('plantuml', EDITED, DOC)).toContain(`<svg>${EDITED}</svg>`);
+    });
+
+    it.each(['onSave', 'manual'] as const)('keeps the shown diagram in %s even when another preview cached the edit', async (updateMode) => {
+      const h = makeHarness({ updateMode });
+      h.fence('plantuml', SOURCE, DOC);
+      h.fence('plantuml', EDITED, { currentDocument: 'file:///docs/b.md' });
+      await h.settle();
+      expect(h.fence('plantuml', SOURCE, DOC)).toContain('<svg>');
+      h.plugin.accept(DOC.currentDocument, updateMode === 'manual' ? [EDITED] : [SOURCE, EDITED]);
+      const edited = h.fence('plantuml', EDITED, DOC);
+      expect(edited).toContain('not updated');
+      expect(edited).toContain('<svg>' + SOURCE + '</svg>');
+      expect(h.fence('plantuml', SOURCE, DOC)).not.toContain('not updated');
     });
 
     it('with manual, draws an edited block again only once everything is', async () => {
@@ -742,6 +777,48 @@ describe('a diagram whose included files change', () => {
     dependencies: source.includes('common') ? [COMMON] : ['/ws/docs/other.puml'],
   });
   const draw = (source: string): Promise<DiagramRender> => Promise.resolve(drawn(source));
+
+  it.each(['onChange', 'onSave', 'manual'] as const)('recovers from a failing include in %s mode', async (updateMode) => {
+    const failure = new DrawingFailure('page in fragment', { requests: [], libraries: [] }, [COMMON]);
+    const render = vi.fn(draw).mockRejectedValueOnce(failure);
+    const h = makeHarness({ render, updateMode });
+    h.fence('plantuml', SOURCE, DOC);
+    await h.settle();
+    expect(h.fence('plantuml', SOURCE, DOC)).toContain('page in fragment');
+    h.plugin.filesChanged(new Map([['/ws/docs/unrelated.puml', true]]));
+    expect(h.fence('plantuml', SOURCE, DOC)).toContain('page in fragment');
+    expect(render).toHaveBeenCalledTimes(1);
+    h.plugin.filesChanged(new Map([[COMMON, false]]));
+    if (updateMode !== 'onChange') {
+      expect(h.fence('plantuml', SOURCE, DOC)).toContain('page in fragment');
+      expect(h.fence('plantuml', SOURCE, DOC)).toContain('not updated');
+      expect(render).toHaveBeenCalledTimes(1);
+      h.plugin.filesChanged(new Map([[COMMON, true]]));
+      if (updateMode === 'manual') {
+        expect(h.fence('plantuml', SOURCE, DOC)).toContain('page in fragment');
+        h.plugin.accept(DOC.currentDocument, [SOURCE]);
+      }
+    }
+    h.fence('plantuml', SOURCE, DOC);
+    await h.settle();
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(h.fence('plantuml', SOURCE, DOC)).toContain('<svg>');
+  });
+
+  it('retries a failed drawing when its dependency changed before the error arrived', async () => {
+    let reject: (error: Error) => void = () => undefined;
+    const render = vi.fn(draw).mockImplementationOnce(() => new Promise<DiagramRender>((_, fail) => { reject = fail; }));
+    const h = makeHarness({ render });
+    h.fence('plantuml', SOURCE, DOC);
+    await h.started();
+    h.plugin.filesChanged(new Map([[COMMON, true]]));
+    reject(new DrawingFailure('page in fragment', { requests: [], libraries: [] }, [COMMON]));
+    await h.settle();
+    h.fence('plantuml', SOURCE, DOC);
+    await h.settle();
+    expect(h.fence('plantuml', SOURCE, DOC)).toContain('<svg>');
+    expect(render).toHaveBeenCalledTimes(2);
+  });
 
   it('is drawn again, and only the diagrams that include the changed file are', async () => {
     const h = makeHarness({ render: draw });

@@ -401,7 +401,7 @@ export function registerExportAll(module: ModuleBuilder): void {
       // The exports take time. If the document changed meanwhile, the files
       // no longer match its blocks and every line a reference would be
       // anchored to may have moved, so the references are left alone.
-      if (document.textDocument.version !== document.version) {
+      if (document.textDocument.isClosed || document.textDocument.version !== document.version) {
         await reportOutcome(
           context,
           outcome,

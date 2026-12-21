@@ -13,6 +13,16 @@ function select(input: string[], first: number, end: number, inMarkdown = false,
 }
 
 describe('grouping sequence messages', () => {
+  it.each([
+    ['ref over "A:B", B', 'end ref'],
+    ['note over A [[https://example.org]]', 'end note'],
+    ['note over “A:B”, B', 'end note'],
+  ])('never edits messages inside the text of %s', (header, close) => {
+    const input = ['@startuml', 'participant A', header, ...messages, close, ...messages, '@enduml'];
+    expect(select(input, 3, 5)).toBeNull();
+    expect(select(input, 6, 8)?.lines).toEqual(messages);
+  });
+
   it('accepts a selection through the next line start or the end of the last message', () => {
     expect(select(lines, 2, 4)).toEqual({ first: 2, last: 3, indent: '  ', lines: messages });
     expect(select(markdown, 4, 5, true, 2, (messages[1] ?? '').length)).toEqual({ first: 4, last: 5, indent: '  ', lines: messages });

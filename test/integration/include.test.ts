@@ -76,6 +76,12 @@ describe('local includes through the built worker', () => {
     expect(session.failures).toEqual([]);
   });
 
+  it('reads a local directive after a closed leading comment', async () => {
+    const { svg, session } = await draw("/' shared '/ !include common.puml", 'Bob -> Alice : next');
+    expect(labels(svg)).toEqual(expect.arrayContaining(['fromCommon', 'next']));
+    expect(session.requests.map(({ path }) => path)).toEqual(['common.puml']);
+  });
+
   it('leads from the drawing to the lines of the diagram, and to none for what an included file draws', async () => {
     // The engine counts the lines of an included file from that file's start,
     // and tells only the shape of these names: the class the file declares on
@@ -94,6 +100,46 @@ describe('local includes through the built worker', () => {
     // One class leads to the second line, not two; the link of the file leads nowhere.
     expect(places?.lines.filter((line) => line === 1)).toHaveLength(1);
     expect(places?.lines.filter((line) => line === 3)).toHaveLength(1);
+  });
+
+  it('keeps only local message boxes when an include reuses both the line and the participants', async () => {
+    const source = ['@startuml', 'participant A', 'participant B', 'A -> B : local', '!include events.iuml',
+      'A -> B : reply', '@enduml'].join('\n');
+    await writeFile(join(root, 'docs', 'events.iuml'), '\n\n\nA -> B : remote\nA -> B : extra\nB -> A : other\n');
+    const session = new IncludeSession(access, () => undefined);
+    const { elements } = await client.draw(source, false, session.load);
+    const messages = elements?.elements.filter((element) => element.ends !== null) ?? [];
+    expect(messages.map(({ line, texts }) => [line, ...texts])).toEqual([
+      [3, 'local'], [3, 'remote'], [4, 'extra'], [5, 'other'], [5, 'reply'],
+    ]);
+    const places = elementLines(elements, source);
+    for (const line of [3, 5]) {
+      const local = messages.find((item) => item.texts.includes(line === 3 ? 'local' : 'reply'));
+      const boxes = places?.lines.flatMap((at, i) => at === line ? places.boxes.slice(i * 4, i * 4 + 4) : []);
+      expect(boxes).toEqual(local?.boxes);
+    }
+  });
+
+  it('keeps the local arrow to a quoted participant when its name contains a colon', async () => {
+    const source = [
+      '@startuml', 'participant "A:B"', 'participant B', '"A:B" -> B : local',
+      '!include colon.iuml', 'B -> "A:B" : reply', '@enduml',
+    ].join('\n');
+    await writeFile(join(root, 'docs', 'colon.iuml'), '\n\n\n"A:B" -> B : remote\n');
+    const session = new IncludeSession(access, () => undefined);
+    const { elements, svg } = await client.draw(source, false, session.load);
+    expect(session.failures).toEqual([]);
+    expect(labels(svg)).toEqual(expect.arrayContaining(['A:B', 'local', 'remote', 'reply']));
+    const messages = elements?.elements.filter((element) => element.ends !== null) ?? [];
+    expect(messages.map(({ line, texts }) => [line, ...texts])).toEqual([
+      [3, 'local'], [3, 'remote'], [5, 'reply'],
+    ]);
+    const places = elementLines(elements, source);
+    for (const line of [3, 5]) {
+      const local = messages.find((item) => item.texts.includes(line === 3 ? 'local' : 'reply'));
+      const boxes = places?.lines.flatMap((at, i) => at === line ? places.boxes.slice(i * 4, i * 4 + 4) : []);
+      expect(boxes).toEqual(local?.boxes);
+    }
   });
 
   it('follows an include written in an included file, next to that file', async () => {

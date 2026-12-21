@@ -249,6 +249,7 @@ export function registerServices(module: ModuleBuilder): void {
       // Cleared when what a drawing reads may have changed: the search
       // folders, the workspace folders or trust; or by the user.
       return Object.assign(drawings.around(shared), {
+        filesChanged: () => shared.filesChanged(),
         clear(): void {
           shared.clear();
           drawings.outdateAll();

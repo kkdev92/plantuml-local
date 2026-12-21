@@ -14,6 +14,31 @@ export function splitLines(text: string): string[] {
   return text.split(/\r\n|\r|\n/);
 }
 
+/** Blank a closed leading comment before a command without changing the
+ * UTF-16 columns used by editor features. A whole comment stays intact
+ * for readers that track multi-line comments. */
+export function maskLeadingComment(line: string): string {
+  if (!line.trimStart().startsWith("/'") || line.trimEnd().endsWith("'/")) {
+    return line;
+  }
+  const close = line.indexOf("'/");
+  return close < 0 ? line : ' '.repeat(close + 2) + line.slice(close + 2);
+}
+
+/** Visit only the lines the preprocessor reads, keeping original indices. */
+export function* codeLines(source: string): IterableIterator<[number, string]> {
+  let comment = false;
+  for (const [index, raw] of splitLines(source).entries()) {
+    const line: string = comment ? raw : maskLeadingComment(raw);
+    const trimmed = line.trim();
+    if (comment || trimmed.startsWith("/'")) {
+      comment = !trimmed.endsWith("'/");
+    } else if (!trimmed.startsWith("'")) {
+      yield [index, line];
+    }
+  }
+}
+
 /**
  * The line break that ends each line of `text`, line by line as
  * {@link splitLines} splits it: CR LF, LF or CR, and none for the last.

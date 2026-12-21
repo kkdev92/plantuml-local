@@ -48,6 +48,8 @@ export interface SharedRender extends Render {
    * what a drawing gives may have changed.
    */
   clear(): void;
+  /** Stop joining renders that may already have read an old version of an include. */
+  filesChanged(): void;
   /** Starts a check of the diagrams of `holder`. */
   hold(holder: string): Hold;
   /** Lets go of what is held for `holder`; a check of it still running holds nothing more. */
@@ -56,6 +58,7 @@ export interface SharedRender extends Render {
 
 export function shareRenders(render: Render, maxEntries = 64, maxSize = 16 * 1024 * 1024): SharedRender {
   const running = new Map<string, Promise<DiagramRender>>();
+  const reading = new Map<string, Promise<DiagramRender>>();
   /** Insertion order doubles as eviction order, as in the preview's cache. */
   const kept = new Map<string, DiagramRender>();
   let size = 0;
@@ -103,7 +106,8 @@ export function shareRenders(render: Render, maxEntries = 64, maxSize = 16 * 102
     if (holding !== undefined) {
       return { key, local, drawn: Promise.resolve(holding.result) };
     }
-    const pending = running.get(key);
+    const pool = local ? reading : running;
+    const pending = pool.get(key);
     if (pending !== undefined) {
       return { key, local, drawn: pending };
     }
@@ -111,8 +115,8 @@ export function shareRenders(render: Render, maxEntries = 64, maxSize = 16 * 102
     // key: what it draws is from before, and is not kept.
     const started: Promise<DiagramRender> = render(source, dark, document).then(
       (result) => {
-        if (running.get(key) === started) {
-          running.delete(key);
+        if (pool.get(key) === started) {
+          pool.delete(key);
           if (!local) {
             keep(key, result);
           }
@@ -120,13 +124,13 @@ export function shareRenders(render: Render, maxEntries = 64, maxSize = 16 * 102
         return result;
       },
       (error: unknown) => {
-        if (running.get(key) === started) {
-          running.delete(key);
+        if (pool.get(key) === started) {
+          pool.delete(key);
         }
         throw error;
       }
     );
-    running.set(key, started);
+    pool.set(key, started);
     return { key, local, drawn: started };
   }
 
@@ -140,6 +144,10 @@ export function shareRenders(render: Render, maxEntries = 64, maxSize = 16 * 102
       held.clear();
       holds.clear();
       running.clear();
+      reading.clear();
+    },
+    filesChanged(): void {
+      reading.clear();
     },
     hold(holder: string): Hold {
       const keys = holds.get(holder) ?? new Set<string>();

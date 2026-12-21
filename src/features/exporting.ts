@@ -18,11 +18,17 @@ import { HELP_ENGINE } from '../language/hover';
 import { readingNow, type Renderer as DiagramRenderer } from '../includes/host';
 import type { ReadSnapshot } from '../includes/snapshot';
 import type { ThemePalettes } from '../render/palette';
-import { diagramsNow } from './documents';
+import { diagramsNow, outputCandidates } from './documents';
 import { drawPng } from './png-panel';
 import { drawWith } from './services';
 import { exportPngScale, exportsDark, includePathsOf, type L10n, type SettingsReader } from './settings';
 import { engineErrorMessage } from './words';
+
+/** Apply the same case-insensitive output identity as export ownership. */
+export function isDirtyAt(path: string): boolean {
+  const output = path.toLowerCase();
+  return vscode.workspace.textDocuments.some((open) => open.isDirty && open.uri.toString().toLowerCase() === output);
+}
 
 /**
  * What drawing a diagram of `document` as it is exported needs, with
@@ -174,7 +180,7 @@ export function exporterDeps(
     ownerOf: (path) => exports.ownerOf(path),
     wroteBefore: (path, source, existing) => exports.wroteBefore(path, source, existing),
     // Open with unsaved edits, it is someone's work, whoever wrote it last.
-    isDirty: (path) => vscode.workspace.textDocuments.some((open) => open.isDirty && open.uri.toString() === path),
+    isDirty: isDirtyAt,
     rendererIdentity: () => shippedRenderer(__dirname, join(__dirname, '..', 'media', 'png', 'png.js'), HELP_ENGINE),
     staleInputs: async ({ document, key, drawnFrom }): Promise<string | null> => {
       if (drawnFrom === undefined) {
@@ -183,10 +189,8 @@ export function exporterDeps(
       const uri = vscode.Uri.parse(document);
       const reading = await readingNow(uri, { includePaths: (each) => includePathsOf(settings, each) });
       // One without a name of its own is not found again: its text is the one asked for.
-      const block =
-        key === null
-          ? undefined
-          : (await diagramsNow(uri, key.container)).find((each) => each.nameBasis === key.nameBasis && each.name === key.name);
+      const matches = key === null ? [] : outputCandidates(await diagramsNow(uri, key.container), key);
+      const block = matches.length === 1 ? matches[0] : undefined;
       const changes = await recheckInputs(drawnFrom, block?.raw ?? null, reading.access, reading.openText);
       return changes.length === 0 ? null : staleInputsMessage(context.l10n, workspace, changes, reading.opened);
     },

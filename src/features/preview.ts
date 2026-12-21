@@ -103,6 +103,7 @@ export function registerRedraws(module: ModuleBuilder): void {
       // And it is drawn again when a file it includes changes.
       registrations.own(
         watch.onDidChange((changes) => {
+          renders.filesChanged();
           plugin.filesChanged(changes);
           viewers.filesChanged(changes);
         })

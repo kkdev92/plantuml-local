@@ -92,6 +92,25 @@ describe('Insert Diagram Template (dist)', () => {
     expect(vscodeStub._test.notifications.warn.at(-1)).toBe('Templates cannot be inserted inside an existing diagram.');
   });
 
+  it('does not insert at a stale position if the diagram changes while confirming Insert Below', async () => {
+    const editor = makeEditor('file:///c/tpl/changed.md', NAMED_BLOCK, 2);
+    const show = vscodeStub.window.showInformationMessage;
+    const warnings = vscodeStub._test.notifications.warn.length;
+    vscodeStub.window.showInformationMessage = (...args) => {
+      Object.assign(editor.document, { version: editor.document.version + 1 });
+      return show(...args);
+    };
+    vscodeStub._test.messageReply = 'Insert Below';
+    try {
+      await insert(editor, 'Class diagram');
+    } finally {
+      vscodeStub._test.messageReply = null;
+      vscodeStub.window.showInformationMessage = show;
+    }
+    expect(editor.inserted).toEqual([]);
+    expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual(['The document has changed. Insert the template again.']);
+  });
+
   it('says so when VS Code does not insert the template, as when the document changed first', async () => {
     const editor = makeEditor('file:///c/tpl/typed.md', '# Title\n\nText\n', 1);
     // VS Code answers false, having inserted nothing, when the document changed after the
@@ -131,6 +150,14 @@ describe('templates (dist)', () => {
   };
   const inserted = (item: CompletionItemStub | undefined): string =>
     typeof item?.insertText === 'object' ? item.insertText.value : String(item?.insertText);
+
+  it('does not reuse an old fence when the same path is reopened at version one', async () => {
+    const uri = 'file:///c/templates/reopen.md';
+    const first = makeEditor(uri, '~~~plantuml\npu\n~~~', 1).document;
+    const next = makeEditor(uri, '# Title\npu\n', 1).document;
+    expect(inserted((await complete(first, 1, 2))?.[0])).toMatch(/^@startuml/);
+    expect(inserted((await complete(next, 1, 2))?.[0])).toMatch(/^```plantuml/);
+  });
 
   it('offers a whole block in the text of a Markdown document, the bare diagram in an empty block', async () => {
     const document = makeEditor(
@@ -173,6 +200,13 @@ describe('templates (dist)', () => {
     expect(await complete(document, 1, 2)).toBeUndefined();
   });
 
+  it('does not offer a start line that would hide a diagram without delimiters', async () => {
+    const file = makeEditor('file:///c/templates/bare.puml', 'A -> B\npu', 1, { languageId: 'plantuml' }).document;
+    const block = makeEditor('file:///c/templates/bare.md', '~~~plantuml\npu\nA -> B\n~~~', 1).document;
+    expect(await complete(file, 1, 2)).toBeUndefined();
+    expect(await complete(block, 1, 2)).toBeUndefined();
+  });
+
   it('offers the bare diagram between the diagrams of a PlantUML file', async () => {
     const document = makeEditor(
       'file:///c/templates/flows.puml',
@@ -211,6 +245,57 @@ describe('naming a diagram (dist)', () => {
     expect(vscodeStub._test.actionProviders).toHaveLength(1);
     expect(vscodeStub._test.actionProviders[0]?.selector).toEqual([{ language: 'markdown' }, { language: 'plantuml' }]);
     expect(vscodeStub._test.actionProviders[0]?.metadata).toEqual({ providedCodeActionKinds: ['quickfix'] });
+  });
+
+  it('reports when the editor refuses either quick fix', async () => {
+    const text = '~~~plantuml\n@startuml\nA -> B\n~~~';
+    const editor = makeEditor('file:///c/naming/refused.md', text, 0);
+    const hooks = vscodeStub._test;
+    hooks.setActiveEditor(editor);
+    hooks.openDocument(editor.document);
+    const before = hooks.notifications.warn.length;
+    const apply = vscodeStub.workspace.applyEdit;
+    vscodeStub.workspace.applyEdit = () => Promise.resolve(false);
+    hooks.inputBoxReply = 'orders';
+    try {
+      await run(actionsAt(editor, 0)?.[0]);
+      await run(actionsAt(editor, 1, [missingEnd(1)])?.[0]);
+    } finally {
+      hooks.inputBoxReply = null;
+      vscodeStub.workspace.applyEdit = apply;
+      hooks.closeDocument(editor.document);
+    }
+    expect(editor.document.getText()).toBe(text);
+    expect(hooks.notifications.warn.slice(before)).toEqual([
+      'Could not apply the edit. Check the file and try again.',
+      'Could not apply the edit. Check the file and try again.',
+    ]);
+  });
+
+  it('checks the document before reading the old line after a name was entered', async () => {
+    const editor = makeEditor('file:///c/naming/gone.md', '# title\n~~~plantuml\nA -> B\n~~~', 1);
+    const hooks = vscodeStub._test;
+    hooks.setActiveEditor(editor);
+    hooks.openDocument(editor.document);
+    const action = actionsAt(editor, 1)?.[0];
+    const create = vscodeStub.window.createInputBox;
+    const before = hooks.notifications.warn.length;
+    vscodeStub.window.createInputBox = () => {
+      editor.document.setText('# title');
+      editor.document.version++;
+      editor.document.lineAt = () => { throw new Error('stale line read'); };
+      return create();
+    };
+    hooks.inputBoxReply = 'orders';
+    try {
+      await run(action);
+    } finally {
+      hooks.inputBoxReply = null;
+      vscodeStub.window.createInputBox = create;
+      hooks.closeDocument(editor.document);
+    }
+    expect(editor.document.getText()).toBe('# title');
+    expect(hooks.notifications.warn.slice(before)).toEqual(['The file has changed. Name the diagram again.']);
   });
 
   it('names an unnamed block on its opening line, changing that line only', async () => {
@@ -759,6 +844,56 @@ describe('copying a diagram as PNG (dist)', () => {
       // No file, and no text put on the clipboard in the image's place.
       expect(vscodeStub._test.writtenFiles.size).toBe(written);
       expect(vscodeStub._test.clipboardWrites).toHaveLength(texts);
+    } finally {
+      closeAll();
+    }
+  });
+
+  it('refuses a copy when the source changed before the panel opened', async () => {
+    const editor = makeEditor('file:///c/pngcopy/early.md', NAMED_BLOCK, 1);
+    // Let editor activation and the menu scan complete before Copy reads it.
+    vscodeStub._test.setActiveEditor(editor);
+    const get = editor.document.getText;
+    let read = false;
+    editor.document.getText = () => {
+      if (!read) {
+        read = true;
+        const original = get();
+        editor.document.version++;
+        editor.document.setText(NAMED_BLOCK.replace('hi', 'new diagram'));
+        return original;
+      }
+      return get();
+    };
+    try {
+      await run();
+      const panel = panelsOpen().at(-1);
+      if (panel === undefined) {
+        throw new Error('no panel was opened');
+      }
+      panel.receive({ type: 'ready' });
+      const shown = posted(panel, 'show').at(-1) as unknown as Shown;
+      expect(shown.svg).toContain('>hi<');
+      expect(editor.document.getText()).toContain('new diagram');
+      panel.receive({ type: 'copy', token: shown.token, id: 1 });
+      expect(posted(panel, 'stale').at(-1)).toEqual({ type: 'stale', token: shown.token });
+      expect(posted(panel, 'go')).toEqual([]);
+      expect(posted(panel, 'refuse')).toHaveLength(1);
+    } finally {
+      closeAll();
+    }
+  });
+
+  it('restores the disabled copy button when a stale panel reloads', async () => {
+    const editor = makeEditor('file:///c/pngcopy/reload.md', NAMED_BLOCK, 1);
+    try {
+      const { panel, shown } = await open(editor);
+      editor.document.setText('# no diagram');
+      vscodeStub._test.changeDocument(editor.document);
+      expect(posted(panel, 'stale')).toHaveLength(1);
+      panel.receive({ type: 'ready' });
+      expect(posted(panel, 'show')).toHaveLength(2);
+      expect(panel.webview.posted.at(-1)).toEqual({ type: 'stale', token: shown.token });
     } finally {
       closeAll();
     }

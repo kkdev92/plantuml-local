@@ -12,7 +12,7 @@
 
 import { splitLines } from '../core/lines';
 import { lineContext } from '../core/shape';
-import { findPlantUmlBlocks, isProseLine } from '../document/blocks';
+import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, isProseLine } from '../document/blocks';
 
 /** A snippet to insert at `line` and `character`. */
 export interface TemplateEdit {
@@ -93,7 +93,9 @@ export function templatePlace(
     if (where === null) {
       return { kind: 'refused', reason: 'elsewhere' };
     }
-    if (where.open !== null) {
+    // A start line belongs to the diagram too. In a file without start
+    // lines the first explicit diagram would displace the implicit one.
+    if (where.open !== null || blockAtLine(findFileDiagrams(text, ''), line) !== null) {
       return { kind: 'refused', reason: 'diagram' };
     }
     return { kind: 'insert', ...linesAt(lines, at, apart(lines, at, diagram, '')) };
@@ -106,7 +108,19 @@ export function templatePlace(
       return { kind: 'refused', reason: 'elsewhere' };
     }
     // In a quote or a list item, the template stays in it.
-    const prefix = containerOf(lines[line] ?? '');
+    let prefix = containerOf(lines[line] ?? '');
+    if (at === line && / {4}|\t/.test(prefix)) {
+      // A blank line may be indented as code. Keep the indentation in
+      // a list where the same spaces really do start a fence.
+      const probe = [...lines];
+      probe.splice(at, 0, prefix + '~~~plantuml', prefix + '~~~');
+      if (!findPlantUmlBlocks(probe.join('\n')).some((candidate) => candidate.openLine === at)) {
+        prefix = prefix.trimEnd();
+        if (prefix.endsWith('>')) {
+          prefix += ' ';
+        }
+      }
+    }
     return { kind: 'insert', ...linesAt(lines, at, apart(lines, at, lead(fenced, prefix), prefix.trimEnd())) };
   }
   if (block.source === '') {

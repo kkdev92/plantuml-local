@@ -10,8 +10,8 @@ import { basename, join, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
 
 import { ANALYSIS_LIMITS, CONFIG, INCLUDE_LIMITS, remoteReferenceIn } from '../core/constants';
-import { findPlantUmlBlocks, isProseLine, type PlantUmlBlock } from '../document/blocks';
-import { splitLines } from '../core/lines';
+import { blockAtLine, cachedBlocks, findFileDiagrams, findPlantUmlBlocks, isProseLine, type PlantUmlBlock } from '../document/blocks';
+import { maskLeadingComment, splitLines } from '../core/lines';
 import { lineContext } from '../core/shape';
 import { libraryNotBundled } from '../core/messages';
 import {
@@ -197,20 +197,14 @@ export function registerCompletion(module: ModuleBuilder): void {
       // so there they open on the characters a suggestion starts after, and
       // on Ctrl+Space.
       let data: CompletionData | undefined;
-      let scanned = '';
-      let blocks: readonly PlantUmlBlock[] = [];
+      const blocksOf = cachedBlocks<vscode.TextDocument>((doc) => findPlantUmlBlocks(doc.getText()));
       const names = templateNames(l10n);
       const snippets = snippetNames(l10n);
       const snippetHelp = snippetTexts(l10n);
 
       /** The PlantUML block of a Markdown document that `position` lies in. */
       const blockAt = (document: vscode.TextDocument, position: vscode.Position): PlantUmlBlock | undefined => {
-        const stamp = `${document.uri.toString()}#${String(document.version)}`;
-        if (stamp !== scanned) {
-          blocks = findPlantUmlBlocks(document.getText());
-          scanned = stamp;
-        }
-        return blocks.find(
+        return blocksOf(document).find(
           (candidate) =>
             position.line > candidate.openLine &&
             (position.line < candidate.closeLine ||
@@ -826,6 +820,18 @@ export function registerCompletion(module: ModuleBuilder): void {
             : undefined;
         }
 
+        if (found.kind === 'template') {
+          const where = sourceAt(document, position, text);
+          if (where !== null) {
+            // Ignore the trigger being replaced, but check both sides of it.
+            // A start line would hide a diagram with no explicit delimiters.
+            const lines = splitLines(where.source);
+            lines[where.line] = '';
+            if (blockAtLine(findFileDiagrams(lines.join('\n'), ''), where.line) !== null) {
+              return undefined;
+            }
+          }
+        }
         const start = new vscode.Position(position.line, offset + found.start);
         const end = new vscode.Position(position.line, offset + found.end);
         const kind = {
@@ -1256,7 +1262,7 @@ export function registerCompletion(module: ModuleBuilder): void {
         if (where === null || lineContext(where.source, where.line) === null) {
           return undefined;
         }
-        const line = text.slice(where.offset);
+        const line = maskLeadingComment(text.slice(where.offset));
         const column = position.character - where.offset;
         const hover = (sections: readonly string[], start: number, end: number): vscode.Hover =>
           new vscode.Hover(

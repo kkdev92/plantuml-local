@@ -1,6 +1,8 @@
+import { posix } from 'node:path';
+
 import { EXPORT_FRAGMENT } from '../core/constants';
 import { splitLines } from '../core/lines';
-import { findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
+import { findPlantUmlBlocks, unescapeMarkdown, type PlantUmlBlock } from '../document/blocks';
 
 /**
  * Plans the image-reference lines that follow exported diagrams.
@@ -169,9 +171,40 @@ function readImageLine(line: string): ImageLine | null {
   };
 }
 
+/**
+ * Read a local image destination in Markdown order. A character reference
+ * can introduce a query or fragment; a percent escape names a literal
+ * character in the file. Decode UTF-8 runs once and leave a lone % alone.
+ */
+export function imagePath(target: string): string | null {
+  const unescaped = unescapeMarkdown(target);
+  if (/[?#]/.test(unescaped)) {
+    return null;
+  }
+  let path: string;
+  try {
+    path = unescaped.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => decodeURIComponent(run));
+  } catch (error) {
+    if (error instanceof URIError) {
+      return null;
+    }
+    throw error;
+  }
+  return path === '' || /^(?:[A-Za-z][A-Za-z0-9+.-]*:|[/\\])/.test(path) ? null : path;
+}
+
+function sameImage(target: string, wanted: string): boolean {
+  const existing = imagePath(target);
+  const expected = imagePath(wanted);
+  return existing !== null && expected !== null && posix.normalize(existing) === posix.normalize(expected);
+}
+
 /** The reference target for `name` under `directory`, POSIX separators. */
 function targetPath(directory: string, name: string): string {
-  const trimmed = directory.replace(/\/+$/, '');
+  // Keep URI delimiters, escapes and Markdown character references in
+  // folder names literal. The managed fragment is added separately.
+  const path = process.platform === 'win32' ? directory.replaceAll('\\', '/') : directory;
+  const trimmed = path.replace(/\/+$/, '').replace(/[%#?&<>:\\\t\r\n]/g, encodeURIComponent);
   return trimmed === '' || trimmed === '.' ? `${name}.svg` : `${trimmed}/${name}.svg`;
 }
 
@@ -202,6 +235,11 @@ function nameIn(target: string): string {
 function insideContainer(container: string): (line: string) => string | null {
   const depth = (container.match(/>/g) ?? []).length;
   return (line) => {
+    // A list can indent the quote by more than three spaces. Recognise
+    // the exact prefix we insert, including on the blank separator.
+    if (depth > 0 && line.startsWith(container.trimEnd())) {
+      return line.slice(container.trimEnd().length);
+    }
     let rest = line;
     for (let level = 0; level < depth; level++) {
       const marker = /^ {0,3}> ?/.exec(rest);
@@ -360,7 +398,7 @@ export function planReferenceEdits(
       continue;
     }
 
-    if (image !== null && image.target === targetPath(directory, block.name)) {
+    if (image !== null && sameImage(image.target, targetPath(directory, block.name))) {
       // A hand-written reference to the very file this block exports to.
       // It renders the same image; adding a managed line above it would
       // show the diagram twice everywhere but the preview.

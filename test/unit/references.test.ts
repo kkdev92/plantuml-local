@@ -29,6 +29,23 @@ function apply(text: string, edits: readonly ReferenceEdit[]): string {
 const BLOCK = ['```plantuml orders', '@startuml', 'A -> B', '@enduml', '```'];
 
 describe('planReferenceEdits', () => {
+  it.each(['fig#1', 'a%20b', 'a%ff', 'a&amp;b', 'a?b', '日本語 (1)/a#b', 'a\\b'])(
+    'links to the literal folder %s when rendered as Markdown',
+    (directory) => {
+      const text = md(...BLOCK);
+      const once = apply(text, planReferenceEdits(text, exported('orders'), directory));
+      const rendered = new MarkdownIt().parse(once, {}).flatMap((token) => token.children ?? []);
+      const src = rendered.find((token) => token.type === 'image')?.attrGet('src');
+      expect(src).toBeTruthy();
+      const url = new URL(src ?? '', 'https://example.org/docs/');
+      const folder = process.platform === 'win32' ? directory.replaceAll('\\', '/') : directory;
+      expect(decodeURIComponent(url.pathname)).toBe('/docs/' + folder + '/orders.svg');
+      expect(url.hash).toBe('#plantuml-local');
+      expect(planReferenceEdits(once, exported('orders'), directory)).toEqual([]);
+      expect(unreadReferences(once, exported('orders'))).toEqual([]);
+    }
+  );
+
   it('inserts a marked reference after the closing fence', () => {
     const text = md('# doc', '', ...BLOCK, '', 'after');
     const edits = planReferenceEdits(text, exported('orders'), 'images');
@@ -81,6 +98,33 @@ describe('planReferenceEdits', () => {
     const edits = planReferenceEdits(text, exported('orders'), 'diagrams/out');
 
     expect(apply(text, edits)).toContain('![orders](diagrams/out/orders.svg#plantuml-local)');
+  });
+
+  it.each([
+    ['my images', 'my%20images'],
+    ['images', './drafts/../images'],
+    ['A&B', 'A&amp;B'],
+    ['A&B', 'A&B'],
+    ['A(B)', 'A\\(B\\)'],
+    ['図', '%E5%9B%B3'],
+  ])('recognizes a hand-written path to %s spelled %s as the Markdown reader does', (directory, written) => {
+    const text = md(...BLOCK, '', '![author](' + written + '/orders.svg "Title")');
+    const image = new MarkdownIt().parse(text, {}).flatMap((token) => token.children ?? []).find((token) => token.type === 'image');
+    const url = new URL(image!.attrGet('src')!, 'https://example.org/docs/');
+    expect(decodeURIComponent(url.pathname)).toBe('/docs/' + directory + '/orders.svg');
+    expect(planReferenceEdits(text, exported('orders'), directory)).toEqual([]);
+  });
+
+  it.each([
+    ['my%20images', 'my%20images'],
+    ['A&amp;B', 'A&amp;B'],
+    ['images', '../images'],
+    ['images', 'https://example.org/images'],
+    ['images', '/images'],
+    ['images', 'images?copy'],
+  ])('distinguishes %s from the destination %s', (directory, written) => {
+    const text = md(...BLOCK, '', '![other](' + written + '/orders.svg)');
+    expect(planReferenceEdits(text, exported('orders'), directory)).toHaveLength(1);
   });
 
   it('leaves a hand-written reference to the same file alone', () => {
@@ -236,6 +280,15 @@ describe('planReferenceEdits', () => {
       expect(planReferenceEdits(once, exported(name), 'images')).toEqual([]);
     });
 
+    it('updates a link exactly once in a quote inside a deeply indented list', () => {
+      const text = md('100. item', '', '     > ~~~plantuml nested', '     > A -> B', '     > ~~~');
+      const once = apply(text, planReferenceEdits(text, exported('nested'), 'images'));
+      expect(containersOfImage(once, 'nested')).toEqual(['list_item_open', 'blockquote_open']);
+      expect(planReferenceEdits(once, exported('nested'), 'images')).toEqual([]);
+      const moved = apply(once, planReferenceEdits(once, exported('nested'), 'new'));
+      expect(moved).toBe(once.replace('images/nested.svg', 'new/nested.svg'));
+    });
+
     it('keeps the quote marker on the blank lines it adds', () => {
       const text = md('> ```plantuml q', '> @startuml', '> ```', '> after');
       expect(apply(text, planReferenceEdits(text, exported('q'), 'images'))).toBe(
@@ -266,6 +319,7 @@ describe('planReferenceEdits', () => {
   });
 
   it('gives an unclosed fence no reference, since a line after it would be code', () => {
+    expect(planReferenceEdits(md('~~~plantuml open', 'A -> B', '    ~~~'), exported('open'), 'images')).toEqual([]);
     expect(planReferenceEdits(md('```plantuml open', '@startuml', 'A -> B'), exported('open'), 'images')).toEqual([]);
   });
 

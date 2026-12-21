@@ -262,6 +262,11 @@ describe('Go to Definition (dist)', () => {
     expect(await definitions(bare, 2, 3)).toBeUndefined();
   });
 
+  it('goes to the library file after a leading comment', async () => {
+    const doc = puml('file:///c/goto/comment.puml', ['@startuml', "/' ok '/ !include <C4/C4_Context>", '@enduml']);
+    expect((await definitions(doc, 1, 21))?.map(({ to }) => to)).toEqual(['plantuml-local-library:/C4/C4_Context.puml']);
+  });
+
   it('goes from the path of an include of a bundled library to its file, named as upstream writes it', async () => {
     const includes = puml('file:///c/goto/includes.puml', [
       '@startuml',
@@ -1178,6 +1183,19 @@ describe('hovers (dist)', () => {
     afterAll(async () => {
       vscodeStub.workspace.getWorkspaceFolder = folderOf;
       await rm(base, { recursive: true, force: true });
+    });
+
+    it('shows the path and range after a leading comment', async () => {
+      const prefix = "/' ok '/ ";
+      const doc = onDisk('leading.puml', [
+        '@startuml', prefix + '!include parts.iuml', prefix + '!theme local from themes', '@enduml',
+      ]);
+      expect(await hoverAt(doc, 1, prefix.length + 12)).toEqual({
+        sections: [escapeMarkdown('Reads parts.iuml.')],
+        range: '1:18-1:28',
+      });
+      expect((await hoverAt(doc, 2, prefix.length + 9))?.sections)
+        .toEqual([escapeMarkdown('Reads themes/puml-theme-local.puml.')]);
     });
 
     it('says which file a path read as written reads, as a drawing finds it, or why it reads none', async () => {

@@ -13,6 +13,7 @@ import { hasLocalInclude } from '../core/local-files';
 import { notationLabel, unsupportedKinds } from '../core/notation';
 import { diagramShape } from '../core/shape';
 import type { DiagramRender, IncludedStyle, RenderLog } from '../core/types';
+import { failedDependencies } from '../includes/drawings';
 import { changeTo } from '../includes/tracking';
 import { drawReadable } from '../render/palette';
 import { recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';
@@ -130,9 +131,9 @@ export interface PlantUmlPlugin {
   filesChanged(changes: ReadonlyMap<string, boolean>): void;
 }
 
-interface BoundedStore {
-  get(key: string): string | undefined;
-  set(key: string, value: string): void;
+interface BoundedStore<T> {
+  get(key: string): T | undefined;
+  set(key: string, value: T): void;
   delete(key: string): void;
   clear(): void;
 }
@@ -147,13 +148,13 @@ interface BoundedStore {
  * than bytes on the wire — SVG is overwhelmingly ASCII, so the two are
  * close, and the point is to bound memory, not to be exact.
  */
-function createBoundedStore(
+function createBoundedStore<T extends { readonly length: number } = string>(
   maxEntries: number,
   maxSize: number,
   pinned: (key: string) => boolean = () => false
-): BoundedStore {
+): BoundedStore<T> {
   /** Insertion order doubles as eviction order. */
-  const entries = new Map<string, string>();
+  const entries = new Map<string, T>();
   let size = 0;
 
   function drop(key: string): void {
@@ -175,7 +176,7 @@ function createBoundedStore(
   }
 
   return {
-    get: (key): string | undefined => entries.get(key),
+    get: (key): T | undefined => entries.get(key),
     delete: drop,
     clear: (): void => {
       entries.clear();
@@ -239,17 +240,15 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
   const rendered = createBoundedStore(MAX_CACHE_ENTRIES, MAX_CACHE_BYTES, isInView);
   /** key → error message for renders that failed. */
   const failed = createBoundedStore(MAX_CACHE_ENTRIES, MAX_CACHE_BYTES, isInView);
-  /** Keys currently rendering, so a preview refresh does not re-enqueue. */
-  const inFlight = new Set<string>();
   /**
    * Document and block position → the diagram last shown there. A source
    * that changed by one character is a cache miss; showing what was there
    * until the new render lands keeps the preview from flickering while the
    * author types.
    */
-  const shown = createBoundedStore(MAX_CACHE_ENTRIES, MAX_CACHE_BYTES);
+  const shown = createBoundedStore<{ source: string; html: string; length: number }>(MAX_CACHE_ENTRIES, MAX_CACHE_BYTES);
   /** Document → the sources of its blocks when last accepted, as on a save. */
-  const accepted = new Map<string, ReadonlySet<string>>();
+  const accepted = new Map<string, readonly string[]>();
   /**
    * Key → the document and the paths that a cached diagram with a local
    * include depends on: a change to one of them makes the drawing stale.
@@ -257,8 +256,6 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
   const dependents = new Map<string, { document: string | undefined; paths: readonly string[] }>();
   /** Keys shown although a file they include changed, as their update mode has them wait. */
   const stale = new Set<string>();
-  /** Keys to draw whatever their document's update mode, as a file they include was saved. */
-  const forced = new Set<string>();
   /** Key → the files that changed while it was rendering, weighed once it lands. */
   const changedWhileRendering = new Map<string, Map<string, boolean>>();
 
@@ -281,7 +278,6 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
       failed.delete(key);
       dependents.delete(key);
       stale.delete(key);
-      forced.add(key);
     } else {
       stale.add(key);
     }
@@ -316,7 +312,7 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
    * Where a block sits: its document and how many ```plantuml blocks come
    * before it, so a diagram is never carried over to another document.
    */
-  function positionKey(tokens: { type: string; info: string }[], index: number, document: string): string {
+  function blockOrdinal(tokens: { type: string; info: string }[], index: number): number {
     let ordinal = 0;
     for (let i = 0; i < index; i++) {
       const token = tokens[i];
@@ -324,16 +320,28 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
         ordinal++;
       }
     }
-    return `${document}\n${String(ordinal)}`;
+    return ordinal;
   }
 
   function startRender(source: string, dark: boolean, key: string, document: string | undefined): void {
-    if (inFlight.has(key)) {
+    if (changedWhileRendering.has(key)) {
       return;
     }
-    inFlight.add(key);
-    forced.delete(key);
-    changedWhileRendering.set(key, new Map());
+    // Clearing the cache retires the old drawing even if another one
+    // starts for the same key before the old one finishes.
+    const during = new Map<string, boolean>();
+    changedWhileRendering.set(key, during);
+    const current = (): boolean => changedWhileRendering.get(key) === during;
+    const track = (paths: readonly string[]): void => {
+      stale.delete(key);
+      if (paths.length === 0) {
+        dependents.delete(key);
+      } else {
+        const entry = { document, paths };
+        dependents.set(key, entry);
+        react(key, entry, during);
+      }
+    };
 
     drawReadable(
       source,
@@ -342,6 +350,9 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
       (palette) => deps.render(source, palette, document)
     ).then(
         ({ result, palette }) => {
+          if (!current()) {
+            return;
+          }
           const failure = recognizeEngineError(result.svg);
           const messages = failure === null
             ? recognizeEngineWarnings(result.svg)
@@ -352,30 +363,24 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
           }).join('');
           rendered.set(key, notices + includeNotes(result.failedIncludes) + diagramHtml(result.svg, palette));
           failed.delete(key);
-          stale.delete(key);
-          if (result.dependencies.length > 0) {
-            const entry = { document, paths: result.dependencies };
-            dependents.set(key, entry);
-            // A file it read may have changed after it was read.
-            const during = changedWhileRendering.get(key);
-            if (during !== undefined) {
-              react(key, entry, during);
-            }
-          } else {
-            dependents.delete(key);
-          }
+          track(result.dependencies);
           deps.log.debug(deps.labels.rendered(Buffer.byteLength(result.svg, 'utf8')));
         },
         (error: unknown) => {
+          if (!current()) {
+            return;
+          }
           const message = error instanceof Error ? error.message : String(error);
           failed.set(key, EMOJI_UNAVAILABLE.test(message) ? deps.labels.emojiUnavailable : deps.labels.errorMessage(message));
+          track(failedDependencies(error));
           deps.log.warn(deps.labels.renderFailed(deps.labels.errorMessage(message)));
         }
       )
       .finally(() => {
-        inFlight.delete(key);
-        changedWhileRendering.delete(key);
-        deps.requestRefresh();
+        if (current()) {
+          changedWhileRendering.delete(key);
+          deps.requestRefresh();
+        }
       });
   }
 
@@ -414,21 +419,22 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
       rendered.clear();
       failed.clear();
       shown.clear();
+      accepted.clear();
+      changedWhileRendering.clear();
       dependents.clear();
       stale.clear();
-      forced.clear();
       deps.requestRefresh();
     },
 
     accept(document: string, sources: readonly string[]): void {
-      accepted.set(document, new Set(sources));
+      accepted.set(document, sources);
       // Saved: what it includes is drawn as it is now, as its own text is.
       for (const key of [...stale]) {
         if (dependents.get(key)?.document === document) {
           rendered.delete(key);
+          failed.delete(key);
           dependents.delete(key);
           stale.delete(key);
-          forced.add(key);
         }
       }
     },
@@ -442,7 +448,7 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
       let touched = false;
       for (const [key, entry] of [...dependents]) {
         // Gone from the cache meanwhile: drawn afresh when it is next shown.
-        if (rendered.get(key) === undefined) {
+        if (rendered.get(key) === undefined && failed.get(key) === undefined) {
           dependents.delete(key);
           stale.delete(key);
           continue;
@@ -522,51 +528,48 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
         const document = documentOf(env);
         const key = cacheKey(shape.source, dark, document);
 
-        const position = document === undefined ? undefined : positionKey(tokens, index, document);
+        const ordinal = document === undefined ? 0 : blockOrdinal(tokens, index);
+        const position = document === undefined ? undefined : `${document}\n${String(ordinal)}`;
         if (document !== undefined) {
           showing(document, env, key);
         }
 
         const mode = document === undefined ? 'onChange' : deps.updateMode(document);
-        const html = rendered.get(key);
-        if (html !== undefined && stale.has(key) && mode === 'onChange') {
-          // The update mode has changed since: draw it again now.
-          rendered.delete(key);
-          stale.delete(key);
-          forced.add(key);
-        } else if (html !== undefined) {
-          if (position !== undefined) {
-            shown.set(position, html);
-          }
-          const waiting =
-            stale.has(key) && mode !== 'onChange'
-              ? `<div class="plantuml-notice">${deps.escapeHtml(deps.labels.notUpdated(mode))}</div>`
-              : '';
-          return notice + waiting + html;
-        }
-
-        const message = failed.get(key);
-        if (message !== undefined) {
-          return errorBlock(message, source);
-        }
-
-        const previous = position !== undefined ? shown.get(position) : undefined;
+        const previous = position === undefined ? undefined : shown.get(position);
+        const waiting = (): string =>
+          mode === 'onChange' ? '' : `<div class="plantuml-notice">${deps.escapeHtml(deps.labels.notUpdated(mode))}</div>`;
+        // A cached drawing (even one from another block) does not mean
+        // the author has accepted this edit at this position.
         if (
           previous !== undefined &&
+          previous.source !== source &&
           document !== undefined &&
           mode !== 'onChange' &&
-          !forced.has(key) &&
-          accepted.get(document)?.has(source) !== true
+          !(mode === 'onSave' && accepted.get(document)?.[ordinal] === source)
         ) {
-          return (
-            notice + `<div class="plantuml-notice">${deps.escapeHtml(deps.labels.notUpdated(mode))}</div>` + previous
-          );
+          return notice + waiting() + previous.html;
+        }
+        if (stale.has(key) && mode === 'onChange') {
+          // The update mode has changed since: draw it again now.
+          rendered.delete(key);
+          failed.delete(key);
+          dependents.delete(key);
+          stale.delete(key);
+        }
+        const html = rendered.get(key);
+        const message = failed.get(key);
+        const settled = html ?? (message === undefined ? undefined : errorBlock(message, source));
+        if (settled !== undefined) {
+          if (position !== undefined) {
+            shown.set(position, { source, html: settled, length: source.length + settled.length });
+          }
+          return notice + (stale.has(key) ? waiting() : '') + settled;
         }
 
         startRender(shape.source, dark, key, document);
         return (
           notice +
-          (previous ??
+          (previous?.html ??
             `<div class="plantuml-diagram plantuml-loading">${deps.escapeHtml(deps.labels.loading)}</div>`)
         );
       };

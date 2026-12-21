@@ -70,6 +70,18 @@ describe('drawInDocuments', () => {
   const host = { includePaths: (): unknown => ['lib'], labels };
   const diagram = '@startuml\n!include common.puml\n@enduml';
 
+  it('watches an included file as soon as the engine has it, even if drawing later fails', async () => {
+    const remember = vi.fn();
+    const renderer: Renderer = {
+      draw: async (_source: string, _dark: boolean, load?: IncludeLoader) => {
+        await load?.('common.puml', null, 'include');
+        expect(remember).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining([expect.stringContaining('common.puml')]));
+        throw new Error('engine stopped');
+      },
+    };
+    await expect(drawInDocuments(renderer, { ...host, remember })(diagram, false, document)).rejects.toThrow('engine stopped');
+  });
+
   beforeEach(async () => {
     temp = await realpath(await mkdtemp(join(tmpdir(), 'plantuml-local-host-')));
     root = join(temp, 'ws');
@@ -98,6 +110,56 @@ describe('drawInDocuments', () => {
     await expect(draw(text, false, document)).resolves.toHaveProperty('svg');
     await expect(draw(text.replace('B -> A', 'BREAK\nB -> A'), false, document)).rejects.toThrow(/newpage/);
     await writeFile(common, 'note over A\nnewpage\nend note\n');
+    await expect(draw(text, false, document)).resolves.toHaveProperty('svg');
+  });
+
+  it('checks a command defined in the parent and used only in an included file', async () => {
+    const draw = drawInDocuments(asking('common.puml'), host);
+    await writeFile(common, 'BREAK\n');
+    const text = '@startuml\n!define BREAK newpage\nA -> B\n!include common.puml\nB -> A\n@enduml';
+    await expect(draw(text, false, document)).rejects.toThrow(/newpage/);
+    await expect(draw(text.replace('newpage', 'title Example'), false, document)).resolves.toHaveProperty('svg');
+  });
+
+  it('follows nested fragments by the requesting file and keeps the surrounding text', async () => {
+    await writeFile(common, '!include inner.puml\n');
+    await writeFile(join(docs, 'inner.puml'), 'newpage\n');
+    const draw = drawInDocuments({
+      async draw(_source, _dark, load) {
+        const parent = await load?.('common.puml', null, 'include');
+        await load?.('inner.puml', parent?.id ?? null, 'include');
+        return { svg: '<svg/>', libraries: [] };
+      },
+    }, host);
+    const text = '@startuml\nA -> B\n!include common.puml\nB -> A\n@enduml';
+    await expect(draw(text, false, document)).rejects.toThrow(/newpage/);
+    await expect(draw(text.replace('!include common.puml', 'note over A\n!include common.puml\nend note'), false, document))
+      .resolves.toHaveProperty('svg');
+    await writeFile(join(docs, 'inner.puml'), '!$head = "new"\n');
+    await expect(draw(text.replace('B -> A', '!$cut = $head + "page"\n$cut\nB -> A'), false, document)).rejects.toThrow(/newpage/);
+  });
+
+  it('uses the correct parent for equal relative paths and bounds a cycle', async () => {
+    for (const folder of ['left', 'right']) {
+      await mkdir(join(docs, folder));
+      await writeFile(join(docs, folder, 'outer.puml'), '!include inner.puml\n');
+      await writeFile(join(docs, folder, 'inner.puml'), folder === 'left' ? 'newpage' : '!include outer.puml');
+    }
+    const draw = drawInDocuments({
+      async draw(_source, _dark, load) {
+        for (const folder of ['left', 'right']) {
+          const parent = await load?.(folder + '/outer.puml', null, 'include');
+          const child = await load?.('inner.puml', parent?.id ?? null, 'include');
+          if (folder === 'right') {
+            await load?.('outer.puml', child?.id ?? null, 'include');
+          }
+        }
+        return { svg: '<svg/>', libraries: [] };
+      },
+    }, host);
+    const text = '@startuml\nA -> B\n!include left/outer.puml\n!include right/outer.puml\nB -> A\n@enduml';
+    await expect(draw(text, false, document)).rejects.toThrow(/newpage/);
+    await writeFile(join(docs, 'left', 'inner.puml'), 'A -> B : newpage');
     await expect(draw(text, false, document)).resolves.toHaveProperty('svg');
   });
 

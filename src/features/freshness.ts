@@ -21,7 +21,7 @@ import { HELP_ENGINE } from '../language/hover';
 import { readingNow } from '../includes/host';
 import { CheckExportFreshness, Settings } from './contracts';
 import { diagramsOf, pickDocument, type ActiveDocument } from './documents';
-import { REPLAY_NAMED, readOutputFile, replayReasonText } from './exporting';
+import { REPLAY_NAMED, isDirtyAt, readOutputFile, replayReasonText } from './exporting';
 import { notifyWith } from './notices';
 import { Exports } from './services';
 import {
@@ -52,7 +52,7 @@ export function freshnessDeps(
     recordsOf: (path) => exports.recordsOf(path),
     ownerOf: (path) => exports.ownerOf(path),
     wroteBefore: (path, source, existing) => exports.wroteBefore(path, source, existing),
-    isDirty: (path) => vscode.workspace.textDocuments.some((open) => open.isDirty && open.uri.toString() === path),
+    isDirty: isDirtyAt,
     readOutput: (path, limit) => readOutputFile(path, limit),
     rendererIdentity: () => shippedRenderer(__dirname, join(__dirname, '..', 'media', 'png', 'png.js'), HELP_ENGINE),
     isDark: () => exportsDark(settings, document),
@@ -298,7 +298,7 @@ async function showFreshness(
   if (picked === undefined || 'separator' in picked) {
     return;
   }
-  if (document.textDocument.version !== document.version) {
+  if (document.textDocument.isClosed || document.textDocument.version !== document.version) {
     void context.notify.warn(l10n.t('The file changed after its exported images were checked. Check them again.'));
     return;
   }
@@ -371,7 +371,7 @@ export function registerFreshness(module: ModuleBuilder): void {
         return;
       }
       // What was found is of the text as it was when the check began.
-      if (textDocument.version !== document.version) {
+      if (textDocument.isClosed || textDocument.version !== document.version) {
         await notifyWith(
           context,
           'warn',

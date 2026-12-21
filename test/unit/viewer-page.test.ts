@@ -609,6 +609,39 @@ describe('the viewer page fitting a diagram to the width of the panel', () => {
   const said = (page: Page): string[] =>
     Array.from(page.window.document.querySelectorAll('#announcer [role="status"]'), (region) => region.textContent).filter((text) => text !== '');
 
+  it.each(['before', 'after'])('does not announce success when decoding fails %s the status arrives', async (order) => {
+    const page = openPage();
+    await page.show();
+    const { window, byId } = page;
+    const post = (data: unknown): void => {
+      window.dispatchEvent(new window.MessageEvent('message', { origin: ORIGIN, data }));
+    };
+    const status = { type: 'status', targetToken: 1, generation: 1, clear: false, text: '', spoken: 'Rendered.' };
+    let fail!: () => void;
+    const decode = vi.spyOn(window.HTMLImageElement.prototype, 'decode').mockImplementationOnce(
+      () => new Promise<void>((_, reject) => { fail = () => reject(new Error('bad image')); })
+    );
+    post({ type: 'render', targetToken: 1, generation: 1, key: 'A', svg: 'broken', unreadable: 'Could not render the diagram' });
+    if (order === 'after') {
+      post(status);
+    }
+    fail();
+    await Promise.resolve();
+    if (order === 'before') {
+      post(status);
+    }
+    expect(byId('diagram').hidden).toBe(true);
+    expect(byId('status').textContent).toBe('Could not render the diagram');
+    expect(byId('status').classList.contains('error')).toBe(true);
+    await vi.waitFor(() => expect(said(page)).toEqual(['Could not render the diagram']), { timeout: 2000 });
+    decode.mockRestore();
+    await page.show();
+    post(status);
+    expect(byId('diagram').hidden).toBe(false);
+    expect(byId('status').textContent).toBe('');
+    await vi.waitFor(() => expect(said(page)).toEqual(['Rendered.']), { timeout: 2000 });
+  });
+
   it('zooms a long diagram to the width its scroll bar leaves, from the top of the diagram while that is in view', async () => {
     const page = openPage(long);
     await page.show();

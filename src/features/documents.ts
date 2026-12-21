@@ -4,6 +4,7 @@ import type { OperationContext, WorkspaceService } from '@kkdev92/vscode-ext-kit
 import * as vscode from 'vscode';
 
 import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
+import type { ArtifactKey } from '../export/history';
 import { refuseUntrusted } from './notices';
 import type { L10n } from './settings';
 
@@ -177,9 +178,11 @@ export async function pickDocument(
   if (document === null) {
     return null;
   }
-  const editor = vscode.window.visibleTextEditors.find(
-    (candidate) => candidate.document.uri.toString() === document.uri.toString()
-  );
+  // Split editors can show the very same document at different lines.
+  const current = vscode.window.activeTextEditor;
+  const editor = current?.document === document
+    ? current
+    : vscode.window.visibleTextEditors.find((candidate) => candidate.document === document);
   return {
     text: document.getText(),
     path: document.uri.toString(),
@@ -187,6 +190,14 @@ export async function pickDocument(
     textDocument: document,
     version: document.version,
   };
+}
+
+/** Revalidate the exact diagram identity and the uniqueness of its output.
+ * A case-only rename does not inherit the earlier diagram's permission. */
+export function outputCandidates(blocks: readonly PlantUmlBlock[], key: ArtifactKey): PlantUmlBlock[] {
+  const name = key.name.toLowerCase();
+  const matches = blocks.filter((block) => block.name?.toLowerCase() === name);
+  return matches.some((block) => block.name === key.name && block.nameBasis === key.nameBasis) ? matches : [];
 }
 
 /** A file and the line of a diagram in it, as the `.puml` preview names what it shows. */

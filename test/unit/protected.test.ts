@@ -8,6 +8,23 @@ const code = (lines: readonly string[], data = false): string[] =>
 const whole = (lines: readonly string[]): boolean[] => protect(lines, false).map((line) => line.whole);
 
 describe('protect', () => {
+  it.each(['note over "A:B", B', 'note over “A:B”, B', 'ref over "A:B", B'])(
+    'keeps participant columns intact and protects only the label of %s', (header) => {
+      const input = header + ' : A -> B';
+      const line = protect([input], false)[0]!;
+      expect(line.code.indexOf(', B')).toBe(header.indexOf(', B'));
+      expect(protectedAt(line, input.indexOf('A ->'))).toBe(true);
+    }
+  );
+
+  it('protects only the comment before a declaration, keeping columns and subsequent code', () => {
+    const prefix = "  /' 注文 '/";
+    const lines = protect([prefix + ' participant Buyer', 'Buyer -> Shop'], false);
+    expect(lines[0]?.code).toBe(' '.repeat(prefix.length) + ' participant Buyer');
+    expect(lines[0]?.spans).toContainEqual([0, prefix.length]);
+    expect(lines[1]?.code).toBe('Buyer -> Shop');
+  });
+
   it('blanks out comment lines and block comments, as the engine skips them', () => {
     const lines = ["' a comment", 'A -> B', "/' a block", 'still in it', "'/", "/' one line '/", 'B -> A'];
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { findPlantUmlBlocks } from '../../src/document/blocks';
 import { TEMPLATES } from '../../src/language/completion';
 import { templatePlace } from '../../src/language/templates';
 
@@ -11,6 +12,21 @@ const plantUml = (text: string, line: number): ReturnType<typeof templatePlace> 
   templatePlace(text, line, true, kind, diagram);
 
 describe('templatePlace in a Markdown document', () => {
+  it.each([
+    ['    ', 0, ''],
+    ['\t', 0, ''],
+    ['>      ', 0, '> '],
+    ['100. item\n\n     ', 2, '     '],
+  ] as const)('inserts a visible diagram on the indented blank line of %j', (text, line, container) => {
+    const edit = markdown(text, line);
+    if (edit.kind !== 'insert') {
+      throw new Error('Expected a template');
+    }
+    const lines = text.split('\n');
+    lines[edit.line] = edit.text + (lines[edit.line] ?? '');
+    expect(findPlantUmlBlocks(lines.join('\n'))).toMatchObject([{ closed: true, container }]);
+  });
+
   it('puts a whole block on the empty line of the cursor, or on the line after its line, apart from the text', () => {
     const text = '# Title\n\nSome text\n';
 
@@ -73,6 +89,9 @@ describe('templatePlace in a PlantUML file', () => {
   });
 
   it('refuses a diagram and a comment', () => {
+    expect(plantUml(file, 0)).toEqual({ kind: 'refused', reason: 'diagram' });
+    expect(plantUml('A -> B : only diagram\n', 0)).toEqual({ kind: 'refused', reason: 'diagram' });
+    expect(plantUml('A -> B : only diagram\n', 1)).toEqual({ kind: 'refused', reason: 'diagram' });
     expect(plantUml(file, 1)).toEqual({ kind: 'refused', reason: 'diagram' });
     expect(plantUml("' a comment\n", 0)).toEqual({ kind: 'refused', reason: 'elsewhere' });
   });

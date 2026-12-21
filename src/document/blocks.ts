@@ -18,6 +18,22 @@ import { isDiagramFence } from '../core/constants';
 import { lineBreaks, splitLines } from '../core/lines';
 import { END, START, forEachShapeLine } from '../core/shape';
 
+/** A reopened document can have the same URI and version as its predecessor. */
+export function cachedBlocks<T extends { readonly version: number }>(
+  scan: (document: T) => readonly PlantUmlBlock[]
+): (document: T) => readonly PlantUmlBlock[] {
+  const cache = new WeakMap<T, { version: number; blocks: readonly PlantUmlBlock[] }>();
+  return (document) => {
+    const entry = cache.get(document);
+    if (entry?.version === document.version) {
+      return entry.blocks;
+    }
+    const blocks = scan(document);
+    cache.set(document, { version: document.version, blocks });
+    return blocks;
+  };
+}
+
 /**
  * Where a diagram's name comes from: the info string of its fence, the
  * `(id=…)` a diagram of a PlantUML file declares, or the name of a PlantUML
@@ -121,6 +137,11 @@ export function isValidBlockName(name: string): boolean {
 /** VS Code's Markdown preview parses with `html: true`. */
 const parser = new MarkdownIt({ html: true });
 
+/** Read Markdown escapes and character references as the preview does. */
+export function unescapeMarkdown(text: string): string {
+  return parser.utils.unescapeAll(text);
+}
+
 /**
  * Blanks out front matter the way VS Code's preview recognises it
  * (markdown-language-features, yamlPreamble): a first line of only `---`,
@@ -173,12 +194,6 @@ function containerOf(before: string): string {
   return before.replace(/(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/g, (marker) => ' '.repeat(marker.length));
 }
 
-/** Whether `line` closes a fence opened with `markup`, inside any container. */
-function closesFence(line: string | undefined, markup: string): boolean {
-  const run = /^(`{3,}|~{3,})[ \t]*$/.exec((line ?? '').replace(/^[ \t>]*/, ''))?.[1];
-  return run !== undefined && run[0] === markup[0] && run.length >= markup.length;
-}
-
 /**
  * Returns every diagram block in `text`, in document order.
  *
@@ -212,7 +227,9 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
       openLine,
       closeLine: end - 1,
       container: token.level === 0 ? '' : containerOf(opening.slice(0, Math.max(opening.indexOf(token.markup), 0))),
-      closed: end - 1 > openLine && closesFence(lines[end - 1], token.markup),
+      // The parser counts the opening and any closing line in its map,
+      // but neither in the content. A fence indented as code is content.
+      closed: end - openLine === held.length + 2,
     });
   }
 

@@ -46,9 +46,9 @@ import { ReadSnapshot } from '../includes/snapshot';
 import { pathKey } from '../includes/tracking';
 import type { ThemePalettes } from '../render/palette';
 import { DisableSvgAutoExport, EnableSvgAutoExport, Settings } from './contracts';
-import { diagramAtCursor, diagramsInText, diagramsOf, exportTarget, isDiagramFile, pickDocument } from './documents';
+import { diagramAtCursor, diagramsInText, diagramsOf, exportTarget, isDiagramFile, outputCandidates, pickDocument } from './documents';
 import { problemsOrOutput } from './export';
-import { REPLAY_NAMED, exporterDeps, readOutputFile, replayReasonText } from './exporting';
+import { REPLAY_NAMED, exporterDeps, isDirtyAt, readOutputFile, replayReasonText } from './exporting';
 import { notifyWith, outputButton, problemsButton, settingsButton, type NoticeAction } from './notices';
 import { Exports, Palettes, Permits, Renderer } from './services';
 import { exportDirectory, includePathsOf, type L10n, type SettingsReader } from './settings';
@@ -164,11 +164,6 @@ function exportSvgAtButton(context: OperationContext, at: { uri: string; line: n
     title: context.l10n.t('Export as SVG'),
     run: () => context.commands.execute(COMMANDS.EXPORT_SVG, { uri: at.uri, line: at.line }),
   };
-}
-
-/** Whether the document open at `path`, a URI, has unsaved changes, as the export asks. */
-function isDirtyAt(path: string): boolean {
-  return vscode.workspace.textDocuments.some((open) => open.isDirty && open.uri.toString() === path);
 }
 
 /**
@@ -289,7 +284,7 @@ async function exportOnSave(context: OperationContext, deps: SaveExportDeps, gen
       ? end('gone', goneText(l10n, documentName, 0))
       : stop('blocked', 'unreadable', l10n.t('{0} could not be read: {1}', documentName, error instanceof Error ? error.message : String(error)));
   }
-  const found = diagramsInText(uri, key.container, text).filter((block) => block.nameBasis === key.nameBasis && block.name === name);
+  const found = outputCandidates(diagramsInText(uri, key.container, text), key);
   const block = found[0];
   if (found.length !== 1 || block === undefined) {
     return end(found.length === 0 ? 'gone' : 'doubled', goneText(l10n, documentName, found.length));
@@ -691,6 +686,7 @@ export function registerAutoExport(module: ModuleBuilder): void {
           const again = await lookAt();
           if (
             !vscode.workspace.isTrusted ||
+            textDocument.isClosed ||
             textDocument.isDirty ||
             textDocument.version !== document.version ||
             !('sha256' in again) ||
@@ -968,9 +964,7 @@ export function registerAutoExport(module: ModuleBuilder): void {
         const text = document.getText();
         for (const permit of all.filter((each) => each.key.documentUri === saved)) {
           const { key } = permit;
-          const count = diagramsInText(document.uri, key.container, text).filter(
-            (block) => block.nameBasis === key.nameBasis && block.name === key.name
-          ).length;
+          const count = outputCandidates(diagramsInText(document.uri, key.container, text), key).length;
           if (count !== 1) {
             await permits.remove(key, permit.generation, (error) => {
               logger.warn(l10n.t('Could not save the SVG auto export permissions. Details: {0}', error instanceof Error ? error.message : String(error)));
