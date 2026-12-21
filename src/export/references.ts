@@ -263,13 +263,6 @@ function slotOf(lines: readonly string[], block: PlantUmlBlock): { slot: number;
   if (slot === undefined) {
     return { slot: first, occupant: null };
   }
-  // A link definition can disappear from the token stream. Never reach
-  // past it, or any other non-blank text, to take a later image.
-  for (let at = first; at < slot; at++) {
-    if (!/^[ \t>]*$/.test(lines[at] ?? '')) {
-      return { slot: first, occupant: null };
-    }
-  }
   // The parser has already established the container. Its quote markers
   // can be indented differently on each line, especially within lists.
   return { slot, occupant: (lines[slot] ?? '').replace(/^[ \t>]+/, '') };

@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- *Insert Diagram Template* keeps a diagram and its image together.
+  Exporting again leaves the original caption on the right image.
+  Templates also stay inside nested quotes and list items, even on
+  continuation lines that omit the markers.
 - **The words of a bold label no longer run together.** Bold text was
   measured with the widths of regular text, so a bold word was given less
   room than its letters take, by more than the space after it makes up for.

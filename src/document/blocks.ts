@@ -174,6 +174,10 @@ export function isProseLine(text: string, line: number): boolean {
   return proseLinesOf(text)(line);
 }
 
+function excludesProse(type: string): boolean {
+  return type === 'fence' || type === 'code_block' || type === 'html_block';
+}
+
 /**
  * {@link isProseLine} for every line of `text`, the document read once: for
  * a reader that asks about many of its lines.
@@ -183,7 +187,7 @@ export function proseLinesOf(text: string): (line: number) => boolean {
   const front = frontMatterEnd(lines);
   const blocks = parser
     .parse(withoutFrontMatter(lines).join('\n'), {})
-    .filter((token) => (token.type === 'fence' || token.type === 'code_block' || token.type === 'html_block') && token.map !== null)
+    .filter((token) => excludesProse(token.type) && token.map !== null)
     .map((token) => token.map as [number, number]);
   return (line) => line > front && !blocks.some(([start, end]) => line >= start && line < end);
 }
@@ -195,6 +199,73 @@ export function proseLinesOf(text: string): (line: number) => boolean {
  */
 function containerOf(before: string): string {
   return before.replace(/(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/g, (marker) => ' '.repeat(marker.length));
+}
+
+/**
+ * The prefix a fence needs on a line of prose, or null outside prose.
+ * A paragraph can continue without its quote markers or list indentation.
+ * Read the opening of the innermost container, where they are explicit.
+ */
+export function proseContainer(text: string, line: number): { prefix: string; emptyItem: boolean } | null {
+  const lines = splitLines(text);
+  if (line <= frontMatterEnd(lines)) {
+    return null;
+  }
+  let opening: number | undefined;
+  let quotes = 0;
+  let items = 0;
+  const tokens = parser.parse(withoutFrontMatter(lines).join('\n'), {});
+  for (const { type, map } of tokens) {
+    if (map === null || line < map[0] || line >= map[1]) {
+      continue;
+    }
+    if (excludesProse(type)) {
+      return null;
+    }
+    if (type === 'list_item_open' || type === 'blockquote_open') {
+      // Every enclosing quote is marked on the opening line. Earlier
+      // list items, on the other hand, are represented by indentation.
+      if (opening !== map[0]) {
+        items = 0;
+      }
+      opening = map[0];
+      if (type === 'blockquote_open') {
+        quotes++;
+      } else {
+        items++;
+      }
+    }
+  }
+  if (opening === undefined) {
+    const indent = /^[ \t]*/.exec(lines[line] ?? '')?.[0] ?? '';
+    if (!/ {4}|\t/.test(indent)) {
+      return { prefix: indent, emptyItem: false };
+    }
+    // Trailing blank lines can fall outside the list item's map. Keep
+    // deep indentation only if it still starts a fence, not a code sample.
+    const probe = [...lines];
+    probe.splice(line, 0, '', indent + '~~~plantuml', indent + '~~~');
+    const fits = findPlantUmlBlocks(probe.join('\n')).some((block) => block.openLine === line + 1);
+    return { prefix: fits ? indent : '', emptyItem: false };
+  }
+  // Stop at the last real marker. The first line of an indented
+  // example can itself begin with text such as "> " or "- ".
+  const first = lines[opening] ?? '';
+  let end = 0;
+  for (let n = 0; n < quotes + items; n++) {
+    const marker = /^[ \t]*(?:>|[-+*]|\d{1,9}[.)])/.exec(first.slice(end));
+    if (marker === null) {
+      return null;
+    }
+    end += marker[0].length;
+  }
+  const quote = first[end - 1] === '>';
+  const rest = first.slice(end);
+  const empty = !quote && rest.trim() === '';
+  const example = tokens.some((token) => token.type === 'code_block' && token.map?.[0] === opening);
+  const spaces = /^[ \t]*/.exec(rest)?.[0] ?? '';
+  const gap = quote ? spaces.slice(0, 1) : empty || example ? ' ' : spaces;
+  return { prefix: containerOf(first.slice(0, end) + gap), emptyItem: empty && opening === line };
 }
 
 /**
@@ -230,6 +301,10 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
       next++;
     }
     const following = tokens[next];
+    // Reference definitions are not represented by tokens. An image
+    // beyond one is not adjacent to the diagram, for export or editing.
+    const paragraph = following?.type === 'paragraph_open' ? following.map : null;
+    const adjacent = paragraph !== null && lines.slice(end, paragraph[0]).every((line) => /^[ \t>]*$/.test(line));
     blocks.push({
       name: named ? name : null,
       nameBasis: named ? 'fence' : null,
@@ -238,9 +313,7 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
       sourceLine: openLine + 1 + Math.max(leadingBlank, 0),
       openLine,
       closeLine: end - 1,
-      ...(following?.type === 'paragraph_open' && following.map !== null
-        ? { followingParagraph: following.map }
-        : {}),
+      ...(adjacent ? { followingParagraph: paragraph } : {}),
       container: token.level === 0 ? '' : containerOf(opening.slice(0, Math.max(opening.indexOf(token.markup), 0))),
       // The parser counts the opening and any closing line in its map,
       // but neither in the content. A fence indented as code is content.

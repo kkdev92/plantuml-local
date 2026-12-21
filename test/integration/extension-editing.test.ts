@@ -64,6 +64,23 @@ describe('Insert Diagram Template (dist)', () => {
     ]);
   });
 
+  it('inserts below the existing image when the cursor is in the gap or the diagram', async () => {
+    const image = '![Order flow](images/orders.svg#plantuml-local "Keep this")';
+    const text = [NAMED_BLOCK, '', image, '', 'More text'].join('\n');
+    for (const line of [2, 5]) {
+      const editor = makeEditor('file:///c/tpl/image.md', text, line);
+      const modals = vscodeStub._test.modals.length;
+      vscodeStub._test.messageReply = 'Insert Below';
+      try {
+        await insert(editor, 'Class diagram');
+      } finally {
+        vscodeStub._test.messageReply = null;
+      }
+      expect(vscodeStub._test.modals.length - modals).toBe(line === 2 ? 1 : 0);
+      expect(editor.inserted).toMatchObject([{ line: 7, character: 0 }]);
+    }
+  });
+
   it('asks before adding a block after one that holds a diagram, and refuses one inside a diagram', async () => {
     const markdown = makeEditor('file:///c/tpl/full.md', NAMED_BLOCK, 2);
     const modals = vscodeStub._test.modals.length;

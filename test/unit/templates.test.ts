@@ -1,6 +1,8 @@
+import MarkdownIt from 'markdown-it';
 import { describe, expect, it } from 'vitest';
 
 import { findPlantUmlBlocks } from '../../src/document/blocks';
+import { managedReferenceOf, planReferenceEdits } from '../../src/export/references';
 import { TEMPLATES } from '../../src/language/completion';
 import { templatePlace } from '../../src/language/templates';
 
@@ -12,6 +14,77 @@ const plantUml = (text: string, line: number): ReturnType<typeof templatePlace> 
   templatePlace(text, line, true, kind, diagram);
 
 describe('templatePlace in a Markdown document', () => {
+  function insert(text: string, line: number): string {
+    const edit = markdown(text, line);
+    if (edit.kind === 'refused') {
+      throw new Error('Expected a template');
+    }
+    const rows = text.split('\n');
+    const original = rows[edit.line]!;
+    const snippet = edit.text.replace(/\$\{\d+:([^}]+)\}/g, '$1');
+    rows[edit.line] = original.slice(0, edit.character) + snippet + original.slice(edit.character);
+    return rows.join('\n');
+  }
+
+  it.each([1, 2, 3])('keeps an exported image with its diagram when inserting from line %i', (cursor) => {
+    const image = '![Order flow](images/orders.svg#plantuml-local "Keep this")';
+    const text = ['~~~plantuml orders', 'A -> B', '~~~', '', image].join('\n');
+    const result = insert(text, cursor);
+    const blocks = findPlantUmlBlocks(result);
+    expect(blocks.map((block) => block.name)).toEqual(['orders', 'sequence-diagram']);
+    expect(managedReferenceOf(result.split('\n'), blocks[0]!)).toEqual({
+      line: 4, alt: 'Order flow', target: 'images/orders.svg#plantuml-local',
+    });
+    expect(result.startsWith(text)).toBe(true);
+    expect(planReferenceEdits(result, new Set(['orders', 'sequence-diagram']), 'images')).toEqual([
+      expect.objectContaining({ kind: 'insert-after', line: blocks[1]!.closeLine }),
+    ]);
+  });
+
+  it.each(['![Caption](images/orders.svg)', '![Long\n> caption](images/orders.svg#plantuml-local)'])(
+    'preserves a quoted image paragraph %j in place',
+    (image) => {
+      const text = ['> ~~~plantuml orders', '> A -> B', '> ~~~', '>', '> ' + image].join('\n');
+      const result = insert(text, 1);
+      expect(result.startsWith(text + '\n')).toBe(true);
+      expect(findPlantUmlBlocks(result)).toMatchObject([{ container: '> ' }, { container: '> ' }]);
+    }
+  );
+
+  it.each([
+    ['100. > Text', ['list_item_open', 'blockquote_open']],
+    ['- - Text', ['list_item_open', 'list_item_open']],
+    ['> 1. > Text', ['blockquote_open', 'list_item_open', 'blockquote_open']],
+    ['> Quote\nlazy continuation', ['blockquote_open']],
+    ['1. List\nlazy continuation', ['list_item_open']],
+    ['-     example\n   more', ['list_item_open']],
+    ['-     - example\n   more', ['list_item_open']],
+    ['>     > example\n> more', ['blockquote_open']],
+    ['- ', ['list_item_open']],
+    ['-   ', ['list_item_open']],
+    ['> 10.', ['blockquote_open', 'list_item_open']],
+    ['100. > 1.', ['list_item_open', 'blockquote_open', 'list_item_open']],
+    ['1.\t   example\n   more', ['list_item_open']],
+    ['Text\n    more', []],
+    ['- - > Text\n    > more', ['list_item_open', 'list_item_open', 'blockquote_open']],
+  ] as const)('puts the fence in the same containers as the paragraph %j', (text, expected) => {
+    const result = insert(text, text.split('\n').length - 1);
+    const containers: string[] = [];
+    for (const token of new MarkdownIt().parse(result, {})) {
+      if (token.type === 'fence') {
+        expect(containers).toEqual(expected);
+        expect(token.content).toContain('@enduml');
+        return;
+      }
+      if (token.type === 'blockquote_open' || token.type === 'list_item_open') {
+        containers.push(token.type);
+      } else if (token.type === 'blockquote_close' || token.type === 'list_item_close') {
+        containers.pop();
+      }
+    }
+    throw new Error('No fence in the rendered document');
+  });
+
   it.each([
     ['    ', 0, ''],
     ['\t', 0, ''],
