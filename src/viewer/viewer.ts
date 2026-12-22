@@ -42,6 +42,7 @@ import type { DiagramCalls, DiagramRender, IncludedStyle } from '../core/types';
 import { blockAtLine, type PlantUmlBlock } from '../document/blocks';
 import type { PngSource } from '../export/exporter';
 import { withIncludeReason } from '../includes/describe';
+import { DrawingFailure } from '../includes/drawings';
 import { changeTo } from '../includes/tracking';
 import { drawReadable } from '../render/palette';
 import { blamesSource, recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';
@@ -67,6 +68,8 @@ export interface ViewerLabels {
   rendering: string;
   /** What a screen reader is told once the diagram called `name` is drawn. */
   rendered(name: string): string;
+  /** The webview could not display the image. */
+  unreadable: string;
   /** The diagram shown is no longer in the file. */
   gone: string;
   /** No diagram is chosen yet: one is to be picked from the list. */
@@ -311,6 +314,7 @@ export class DiagramViewer {
   private note = '';
   /** What the local includes of the diagram drawn last looked at (path keys). */
   private dependencies: readonly string[] = [];
+  private reading?: { changes: Map<string, boolean>; react?: (change: 'edited' | 'saved') => void };
   /**
    * A diagram as it was last drawn without an error, to show while its
    * source has one, with the key of the diagram it is of: null when none
@@ -349,6 +353,7 @@ export class DiagramViewer {
     this.targetToken++;
     this.generation++;
     this.dependencies = [];
+    this.reading = undefined;
     this.renderedToken = -1;
     this.places = null;
   }
@@ -564,10 +569,33 @@ export class DiagramViewer {
     return changeTo(this.dependencies, changes);
   }
 
+  /** A file may change before the drawing tells us which files it read. */
+  filesChanged(changes: ReadonlyMap<string, boolean>, react: (change: 'edited' | 'saved') => void): void {
+    const change = this.dependsOn(changes);
+    if (change !== 'none') {
+      react(change);
+    } else if (this.reading !== undefined) {
+      this.reading.react = react;
+      for (const [path, saved] of changes) {
+        this.reading.changes.set(path, saved || this.reading.changes.get(path) === true);
+      }
+    }
+  }
+
+  private watch(paths: readonly string[]): void {
+    this.dependencies = paths;
+    const reading = this.reading;
+    this.reading = undefined;
+    if (reading?.react !== undefined) {
+      this.filesChanged(reading.changes, reading.react);
+    }
+  }
+
   /** Lists the diagrams of `text` and draws the one shown, again. */
   async update(text: string): Promise<void> {
     this.sync(text);
     const generation = ++this.generation;
+    this.reading = undefined;
     this.note = '';
     const { labels } = this.deps;
     const current = this.selection.current;
@@ -603,6 +631,7 @@ export class DiagramViewer {
     const calls = this.deps.calls(shape.source, this.uri, () => generation !== this.generation).catch(() => null);
     try {
       const asked = this.deps.isDark();
+      this.reading = { changes: new Map() };
       const { result, palette: dark } = await drawReadable(
         shape.source,
         asked,
@@ -613,7 +642,10 @@ export class DiagramViewer {
       if (generation !== this.generation) {
         return;
       }
-      this.dependencies = dependencies;
+      this.watch(dependencies);
+      if (generation !== this.generation) {
+        return;
+      }
       // The engine draws its errors.
       const failure = recognizeEngineError(svg);
       const drawn = {
@@ -645,6 +677,7 @@ export class DiagramViewer {
         places === null ? null : { targetToken: this.targetToken, generation, lines: places.lines, text: splitLines(shape.source) };
       await this.send({
         type: 'render',
+        unreadable: labels.unreadable,
         targetToken: this.targetToken,
         generation,
         svg: (before ?? drawn).svg,
@@ -677,16 +710,27 @@ export class DiagramViewer {
         await this.status(text, false, false, [labels.rendered(label), text].filter((part) => part !== '').join(' '));
       } else {
         const line = failure.line === null ? null : diagram.sourceLine + failure.line;
-        const reason = labels.engineError(withIncludeReason(failure.message, failedIncludes), line);
+        const reason = this.withPendingEdit(labels.engineError(withIncludeReason(failure.message, failedIncludes), line));
         await this.status(reason, true, false, before === null ? reason : `${reason} ${labels.kept}`);
       }
     } catch (error: unknown) {
       if (generation !== this.generation) {
         return;
       }
+      if (this.reading !== undefined) {
+        this.watch(error instanceof DrawingFailure ? error.dependencies : []);
+        if (generation !== this.generation) {
+          return;
+        }
+      }
       const message = error instanceof Error ? error.message : String(error);
-      await this.status(EMOJI_UNAVAILABLE.test(message) ? labels.emojiUnavailable : labels.errorMessage(message), true, true);
+      const reason = EMOJI_UNAVAILABLE.test(message) ? labels.emojiUnavailable : labels.errorMessage(message);
+      await this.status(this.withPendingEdit(reason), true, true);
     }
+  }
+
+  private withPendingEdit(reason: string): string {
+    return this.note === '' ? reason : `${reason} ${this.note}`;
   }
 
   /**

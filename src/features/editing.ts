@@ -73,22 +73,23 @@ export function registerDiagramLenses(module: ModuleBuilder): void {
           provideDocumentColors: (document) => {
             const text = document.getText();
             const lines = splitLines(text);
-            return diagramsOf(document, text).flatMap((block) =>
-              findColors(block.source).map((use) => {
+            return diagramsOf(document, text).flatMap((block) => {
+              const source = splitLines(block.source);
+              return findColors(block.source).map((use) => {
                 const line = documentLineOf(block.sourceLine, use.line);
                 const documentLine = lines[line] ?? '';
                 const { red, green, blue } = rgbOf(use.hex);
                 return new vscode.ColorInformation(
                   new vscode.Range(
                     line,
-                    documentColumnOf(documentLine, block.container, use.start),
+                    documentColumnOf(documentLine, block.container, use.start, source[use.line]),
                     line,
-                    documentColumnOf(documentLine, block.container, use.end)
+                    documentColumnOf(documentLine, block.container, use.end, source[use.line])
                   ),
                   new vscode.Color(red, green, blue, 1)
                 );
-              })
-            );
+              });
+            });
           },
           provideColorPresentations: (color) => (color.alpha === 1 ? [new vscode.ColorPresentation(hexOf(color))] : []),
         })
@@ -393,6 +394,9 @@ export function registerEditing(module: ModuleBuilder): void {
       void context.notify.warn(context.l10n.t('Open a Markdown or PlantUML file to insert a template.'));
       return;
     }
+    const version = editor.document.version;
+    const stale = (): boolean =>
+      editor !== vscode.window.activeTextEditor || editor.document.isClosed || editor.document.version !== version;
     const names = templateNames(context.l10n);
     const details: Record<string, string> = {
       'c4-context': context.l10n.t('People, a system, and external services using the bundled C4 library.'),
@@ -409,6 +413,10 @@ export function registerEditing(module: ModuleBuilder): void {
       { title: context.l10n.t('Insert Diagram Template'), matchOnDescription: true, matchOnDetail: true }
     );
     if (picked === undefined) {
+      return;
+    }
+    if (stale()) {
+      void context.notify.warn(context.l10n.t('The document has changed. Insert the template again.'));
       return;
     }
     const place = templatePlace(
@@ -437,7 +445,7 @@ export function registerEditing(module: ModuleBuilder): void {
       }
     }
     // One edit, which one Undo takes back, with the lines as they are.
-    const inserted = await editor.insertSnippet(new vscode.SnippetString(place.text), new vscode.Position(place.line, place.character), {
+    const inserted = !stale() && await editor.insertSnippet(new vscode.SnippetString(place.text), new vscode.Position(place.line, place.character), {
       undoStopBefore: true,
       undoStopAfter: true,
       keepWhitespace: true,
@@ -495,12 +503,16 @@ export function registerDiagramCommands(module: ModuleBuilder): void {
       pick.items = items;
     };
     const changes = vscode.workspace.onDidChangeTextDocument((event) => {
-      if (event.document.uri.toString() === document.uri.toString()) {
+      if (event.document === document) {
         refresh();
       }
     });
     const chosen = await new Promise<{ line: number } | undefined>((resolve) => {
       pick.onDidAccept(() => {
+        if (document.isClosed) {
+          pick.hide();
+          return;
+        }
         if (document.version !== version) {
           refresh();
           return;
@@ -513,7 +525,7 @@ export function registerDiagramCommands(module: ModuleBuilder): void {
     });
     changes.dispose();
     pick.dispose();
-    if (chosen === undefined) {
+    if (chosen === undefined || document.isClosed || document.version !== version) {
       return;
     }
     await vscode.window.showTextDocument(document, { selection: new vscode.Range(chosen.line, 0, chosen.line, 0) });
@@ -527,7 +539,7 @@ export function registerDiagramCommands(module: ModuleBuilder): void {
     }
     // Offered on the document as it was then: edited since, the line may
     // start another diagram, or none.
-    const unchanged = (): boolean => document.version === version;
+    const unchanged = (): boolean => !document.isClosed && document.version === version;
     const plantUml = document.languageId === 'plantuml';
     const stale = (): void => {
       void context.notify.warn(context.l10n.t('The file has changed. Name the diagram again.'));
@@ -556,8 +568,12 @@ export function registerDiagramCommands(module: ModuleBuilder): void {
     if (name === undefined) {
       return;
     }
+    if (!unchanged()) {
+      stale();
+      return;
+    }
     const written = document.lineAt(line);
-    const named = unchanged() ? withName(written.text, name, plantUml) : null;
+    const named = withName(written.text, name, plantUml);
     if (named === null) {
       stale();
       return;
@@ -565,7 +581,9 @@ export function registerDiagramCommands(module: ModuleBuilder): void {
     // One edit to the line, so one Undo takes the name away again.
     const edit = new vscode.WorkspaceEdit();
     edit.replace(document.uri, written.range, named);
-    await vscode.workspace.applyEdit(edit);
+    if (!(await vscode.workspace.applyEdit(edit))) {
+      void context.notify.warn(context.l10n.t('Could not apply the edit. Check the file and try again.'));
+    }
   });
 
   module.commands.handle(AddMissingEnd, async (context: OperationContext, args): Promise<void> => {
@@ -577,7 +595,7 @@ export function registerDiagramCommands(module: ModuleBuilder): void {
     // Offered on the document as it was then: edited since, the diagram may
     // have its end line, or start on another line.
     const fix =
-      document.version === version
+      !document.isClosed && document.version === version
         ? missingEndAt(document.getText(), line, document.languageId === 'plantuml', withoutExtension(fileNameOf(document)))
         : undefined;
     if (fix === undefined) {
@@ -588,7 +606,9 @@ export function registerDiagramCommands(module: ModuleBuilder): void {
     const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
     const edit = new vscode.WorkspaceEdit();
     edit.insert(document.uri, document.lineAt(fix.afterLine).range.end, `${eol}${fix.prefix}${fix.end}`);
-    await vscode.workspace.applyEdit(edit);
+    if (!(await vscode.workspace.applyEdit(edit))) {
+      void context.notify.warn(context.l10n.t('Could not apply the edit. Check the file and try again.'));
+    }
   });
 
   module.raw.register({

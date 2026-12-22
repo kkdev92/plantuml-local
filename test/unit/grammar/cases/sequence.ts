@@ -2,6 +2,35 @@ import { uml, type GrammarCase } from './types';
 
 export const sequenceCases: GrammarCase[] = [
   {
+    name: 'colons in a note participant or link do not start the label',
+    covers: [
+      'command:FactorySequenceNoteCommand.createMultiLine(false)',
+      'command:FactorySequenceNoteOverSeveralCommand.createMultiLine(false)',
+      'command:FactorySequenceNoteOverSeveralCommand.createSingleLine',
+    ],
+    source: uml`
+      @startuml
+      A -> B : first
+      note over "A:B", B
+        firstBody
+      end note
+      note over A [[https://example.org]]
+        secondBody
+      end note
+      note over “A:B”, B : lastLabel
+      B -> A : last
+      @enduml
+    `,
+    expect: [
+      ['firstBody', 'meta.note'],
+      ['secondBody', 'meta.note'],
+      ['A:B', 'string.quoted.double'],
+      ['B', 'entity.name.type'],
+      [':', 'punctuation.separator.label'],
+    ],
+  },
+
+  {
     name: 'participants of every kind, with aliases, order, stereotypes, links and colours',
     covers: [
       'command:CommandParticipantA',

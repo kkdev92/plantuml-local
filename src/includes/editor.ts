@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 
+import { maskLeadingComment } from '../core/lines';
 import { lineContext } from '../core/shape';
-import { findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
+import { cachedBlocks, findFileDiagrams, findPlantUmlBlocks, markdownBody, type PlantUmlBlock } from '../document/blocks';
 import { includeDirectives, includePathOf, themeFolderOf } from './directives';
 import { accessFor, asOpened, type IncludeHost } from './host';
 import { libraryEntries, libraryPathAt, type LibraryEntry } from './library-paths';
@@ -32,16 +33,7 @@ interface Diagram {
 
 /** The diagram blocks of a Markdown document, found once for each of its versions. */
 function blocksOf(): (document: vscode.TextDocument) => readonly PlantUmlBlock[] {
-  let scanned = '';
-  let blocks: readonly PlantUmlBlock[] = [];
-  return (document) => {
-    const stamp = `${document.uri.toString()}#${String(document.version)}`;
-    if (stamp !== scanned) {
-      blocks = findPlantUmlBlocks(document.getText());
-      scanned = stamp;
-    }
-    return blocks;
-  };
+  return cachedBlocks<vscode.TextDocument>((doc) => findPlantUmlBlocks(doc.getText()));
 }
 
 function diagramAt(
@@ -60,15 +52,7 @@ function diagramAt(
   if (block === undefined) {
     return null;
   }
-  const last = block.closed ? block.closeLine - 1 : block.closeLine;
-  const lines: string[] = [];
-  const offsets: number[] = [];
-  for (let at = block.openLine + 1; at <= last; at++) {
-    const body = document.lineAt(at).text;
-    const offset = body.startsWith(block.container) ? block.container.length : 0;
-    lines.push(body.slice(offset));
-    offsets.push(offset);
-  }
+  const { lines, offsets } = markdownBody(block, (at) => document.lineAt(at).text);
   return { text: lines.join('\n'), firstLine: block.openLine + 1, offsets };
 }
 
@@ -138,8 +122,7 @@ export function includeCompletions(host: Pick<IncludeHost, 'includePaths'>): vsc
   return {
     provideCompletionItems: async (document, position): Promise<vscode.CompletionItem[] | undefined> => {
       const before = document.lineAt(position.line).text.slice(0, position.character);
-      const theme = /^[\s>]*!theme\s.* from /i.test(before);
-      if (!theme && !/^[\s>]*!include(?:_once|_many|sub)?\s/.test(before)) {
+      if (!/!theme\s.* from |!include(?:_once|_many|sub)?\s/i.test(before)) {
         return undefined;
       }
       const diagram = diagramAt(document, position.line, blocks);
@@ -148,7 +131,8 @@ export function includeCompletions(host: Pick<IncludeHost, 'includePaths'>): vsc
       }
       const row = position.line - diagram.firstLine;
       const offset = diagram.offsets[row] ?? 0;
-      const line = document.lineAt(position.line).text.slice(offset);
+      const line = maskLeadingComment(document.lineAt(position.line).text.slice(offset));
+      const theme = /^\s*!theme\s/i.test(line);
       const column = position.character - offset;
       const path = theme ? themeFolderOf(line) : includePathOf(line);
       // A quoted path is asked for with its quotes, and never found.
@@ -206,7 +190,7 @@ export function libraryPathCompletions(libraries: {
   return {
     provideCompletionItems: async (document, position): Promise<vscode.CompletionItem[] | undefined> => {
       const before = document.lineAt(position.line).text.slice(0, position.character);
-      if (!/^[\s>]*!include(?:_once|_many)?\s+</.test(before)) {
+      if (!/!include(?:_once|_many)?\s+</.test(before)) {
         return undefined;
       }
       const diagram = diagramAt(document, position.line, blocks);
@@ -215,7 +199,7 @@ export function libraryPathCompletions(libraries: {
       }
       const row = position.line - diagram.firstLine;
       const offset = diagram.offsets[row] ?? 0;
-      const line = document.lineAt(position.line).text.slice(offset);
+      const line = maskLeadingComment(document.lineAt(position.line).text.slice(offset));
       const column = position.character - offset;
       const path = libraryPathAt(line, column);
       if (path === null || lineContext(diagram.text, row) === null) {

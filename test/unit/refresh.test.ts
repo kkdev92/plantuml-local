@@ -32,6 +32,29 @@ describe('refreshOnceMore', () => {
     expect(times()).toEqual([0]);
   });
 
+  it('counts a document placeholder as a pending load, even before the first refresh', () => {
+    const refresh = refreshOnceMore(run, { within: WITHIN, after: AFTER });
+    refresh.loading();
+    refresh.loading();
+    vi.advanceTimersByTime(WITHIN + 1);
+    expect(times()).toEqual([]);
+    refresh();
+    vi.advanceTimersByTime(60_000);
+    expect(times()).toEqual([WITHIN + 1, WITHIN + 1 + AFTER]);
+    refresh();
+    vi.advanceTimersByTime(60_000);
+    expect(ran).toHaveLength(3);
+  });
+
+  it('drops a pending load when the preview is disposed', () => {
+    const refresh = refreshOnceMore(run, { within: WITHIN, after: AFTER });
+    refresh.loading();
+    refresh.cancel();
+    refresh();
+    vi.advanceTimersByTime(60_000);
+    expect(times()).toEqual([0]);
+  });
+
   it('runs once more after a refresh that came soon after another', () => {
     const refresh = refreshOnceMore(run, { within: WITHIN, after: AFTER });
     refresh();

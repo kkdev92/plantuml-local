@@ -23,6 +23,10 @@ function outline(lines: readonly string[]): Tree[] {
 }
 
 describe('declarations', () => {
+  it('lists a class after a closed leading comment', () => {
+    expect(outline(["/' type '/ class Order"])).toEqual([{ name: 'Order', keyword: 'class', lines: [0, 0] }]);
+  });
+
   it('lists each diagram, named by its id or by its start line, and not the data of a YAML one', () => {
     expect(
       outline([

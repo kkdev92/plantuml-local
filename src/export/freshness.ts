@@ -1,11 +1,10 @@
-import { EXPORT_FRAGMENT } from '../core/constants';
 import { sha256 } from '../core/digest';
 import { splitLines } from '../core/lines';
 import { isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { artifactKey, sameKey, type ArtifactKey, type ArtifactRecord } from './history';
 import { RENDER_CONTRACT, type InputManifest, type Palette, type RendererIdentity } from './manifest';
 import type { DrawnFrom, InputChange } from './recheck';
-import { managedReferenceOf } from './references';
+import { managedImagePath, managedReferenceOf } from './references';
 import type { ReplayReason } from './replay';
 
 /**
@@ -250,23 +249,6 @@ async function lookAgain(
   return { reasons, compared: true, unsaved };
 }
 
-/** A link target: an absolute URI, or a path from the root of a drive or a site. */
-const ABSOLUTE = /^(?:[A-Za-z][A-Za-z0-9+.-]*:|[/\\])/;
-
-/**
- * `path` as the file it names: each run of `%XX` escapes decoded as UTF-8,
- * and a `%` that starts none left as it is, as a Markdown renderer leaves a
- * link to be read (markdown-it keeps an escape and escapes a lone `%`).
- * Null when an escape decodes to no UTF-8.
- */
-function decodePercent(path: string): string | null {
-  try {
-    return path.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => decodeURIComponent(run));
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Checks the images and marked links of the document at `document`, whose
  * text is `text` and diagrams `blocks`, exported to `directory`: the
@@ -385,9 +367,10 @@ export async function checkFreshness(
       if (reference === null) {
         continue;
       }
-      const path = decodePercent(reference.target.slice(0, -EXPORT_FRAGMENT.length));
+      // A literal ? or # ends the path. Only an encoded one names a file.
+      const path = managedImagePath(reference.target);
       const problem: ReferenceProblem['problem'] | null =
-        path === null || path === '' || ABSOLUTE.test(path)
+        path === null
           ? 'invalid'
           : deps.resolve(document, path) !== each.output
             ? 'elsewhere'

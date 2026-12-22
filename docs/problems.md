@@ -25,17 +25,32 @@ the line it is on:
 To keep a sequence diagram on one page, put `ignore newpage` first, just
 after `@startuml` if present. Blank lines and comments may precede it.
 The engine then draws the messages on both sides of each break together.
-The check recognises a break written directly, one supplied by a simple
-`!define BREAK newpage` or a string assignment such as `!$cut = "newpage"`
-or `!$cut = "new" + "page"` when the name starts a command,
-and one in a local fragment included directly by its path. It skips the
-first branch of `!if 0`. It only relies on `ignore newpage` as the first
-command.
+The check recognises a break written directly or supplied at the start
+of a command by a simple macro or variable. For example, each of these
+pairs of lines starts a new page.
+
+```text
+!define BREAK() newpage
+BREAK()
+
+!$cut ?= 'newpage'
+$cut
+```
+
+It also recognises a string joined from known values, such as
+`!$cut = $prefix + "page"` after `!$prefix = "new"`. The check follows
+nested local fragments included by their literal paths. A definition
+in the diagram can supply a break in a fragment and vice versa.
+For simple conditions it skips inactive branches, including the
+`!else` of `!if 1` and the `!elseif 0` of `!if 0`. It follows direct
+procedure calls, so a page break in an unused procedure does not
+prevent export.
 
 The engine returns the first page without a page count. The check reads the
-source and cannot follow every expansion. In particular, nested includes,
-selected sections, repeated or computed paths and expressions that combine
-variables can still hide a break. Other conditions can cause the check to flag
+source and cannot follow every expansion. Selected sections, repeated or
+computed paths, whole diagrams in included files, complex expressions
+and deeply nested or repeated calls can still hide a break. Other
+conditions can cause the check to flag
 a line the engine skips. For a diagram you share, keep page breaks explicit
 and check the last message in the image.
 

@@ -241,6 +241,25 @@ describe('shareRenders, holding what the check of a document asks for', () => {
 describe('shareRenders with a local include', () => {
   const SOURCE = '@startuml\n!include common.puml\nA -> B\n@enduml';
 
+  it('shares only within a generation of the files read, without disturbing self-contained diagrams', async () => {
+    const pending: ((result: DiagramRender) => void)[] = [];
+    const shared = shareRenders(() => new Promise<DiagramRender>((resolve) => pending.push(resolve)));
+    const local = (): Promise<DiagramRender> => shared(SOURCE, false, 'file:///a.md');
+    const old = local();
+    const plain = shared('A -> B', false);
+    shared.filesChanged();
+    const fresh = local();
+    expect(fresh).not.toBe(old);
+    expect(shared('A -> B', false)).toBe(plain);
+    pending[0]!(rendered('old'));
+    await old;
+    expect(local()).toBe(fresh);
+    pending[1]!(rendered('plain'));
+    pending[2]!(rendered('new'));
+    expect((await fresh).svg).toBe('new');
+    expect((await plain).svg).toBe('plain');
+  });
+
   it('joins a render running for the same document, and hands the renderer the document', async () => {
     let finish: (result: DiagramRender) => void = () => undefined;
     const render = vi.fn(() => new Promise<DiagramRender>((resolve) => (finish = resolve)));

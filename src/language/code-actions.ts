@@ -15,7 +15,7 @@ import { diagramShape } from '../core/shape';
 import { findFileDiagrams, findPlantUmlBlocks, isValidBlockName } from '../document/blocks';
 
 /** A block's opening fence, up to its language, and the word after it. */
-const FENCE = /^(.*?(?:`{3,}|~{3,})[ \t]*(?:plantuml|puml))(?=[ \t]|$)(?:[ \t]+(\S+))?/;
+const FENCE = /^(.*?(?:`{3,}|~{3,})\s*(?:plantuml|puml))(?=\s|$)(?:\s+(\S+))?/;
 /** A diagram's start line, `@startuml` or another kind, and the id after it. */
 const START = /^(\s*[@\\]start[A-Za-z0-9_]+)(?:\(id=([^)]*)\))?/;
 

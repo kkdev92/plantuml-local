@@ -151,6 +151,57 @@ describe('elementLines', () => {
     ).toEqual([0, 1, 2, 3, 4, null, null, 7, null]);
   });
 
+  it.each(['message', 'link'])('distinguishes a local %s from one at the same line of an include', (kind) => {
+    const source = 'participant A\nparticipant B\nA -> B : Send order\n!include more.iuml';
+    const a = entity(0, 'A', 'p1');
+    const b = entity(1, 'B', 'p2');
+    const local = link(2, 'p1', 'p2', ['Send', 'order'], kind);
+    const other = link(2, 'p2', 'p1', ['order'], kind);
+    const same = link(2, 'p1', 'p2', ['Send order'], kind);
+    expect(taken(source, a, b, other, local)).toEqual([0, 1, null, 2]);
+    expect(taken(source, a, b, other)).toEqual([0, 1, null]);
+    expect(taken(source, a, b, local, same)).toEqual([0, 1, null, null]);
+    expect(taken(source, a, b, local, link(2, 'p1', 'p2', [], kind))).toEqual([0, 1, 2, null]);
+    expect(taken(source.replace(' : Send order', ''), a, b, link(2, 'p1', 'p2', [], kind), other)).toEqual([0, 1, 2, null]);
+  });
+
+    it('compares the whole label after a quoted name, in both directions', () => {
+      for (const [from, to] of [['"A:B"', 'B'], ['B', '"A:B"']] as const) {
+        const source = [
+          'participant "A:B"', 'participant B', `${from} -> ${to} : call: done`, '!include events.iuml',
+        ].join('\n');
+        const ends: [string, string] = from === 'B' ? ['p2', 'p1'] : ['p1', 'p2'];
+        expect(taken(
+          source,
+          entity(0, 'A.B', 'p1', ['A:B']),
+          entity(1, 'B', 'p2'),
+          link(2, ...ends, ['call: done'], 'message'),
+          link(2, ...ends, ['done'], 'message'),
+        )).toEqual([0, 1, 2, null]);
+      }
+    });
+
+  it('allows the local message number and formatting without matching part of a label', () => {
+    const source = 'participant A\nparticipant B\nautonumber\nA -> B : **Send** order\n!include events.iuml\nB -> A';
+    expect(taken(
+      source,
+      entity(0, 'A', 'p1'),
+      entity(1, 'B', 'p2'),
+      link(3, 'p1', 'p2', ['1', 'Send', 'order'], 'message'),
+      link(3, 'p1', 'p2', ['2', 'order'], 'message'),
+      link(5, 'p2', 'p1', ['3'], 'message'),
+      link(5, 'p2', 'p1', ['4', 'extra'], 'message')
+    )).toEqual([0, 1, 3, null, 5, null]);
+  });
+
+  it('does not count a participant mentioned only in a label or comment as a local end', () => {
+    const source = "participant A\nparticipant B\nA -> A : B\n!include events.iuml\n' A -> B : skip";
+    expect(taken(
+      source, entity(0, 'A', 'p1'), entity(1, 'B', 'p2'),
+      link(2, 'p1', 'p2', ['B'], 'message'), link(4, 'p1', 'p2', ['skip'], 'message')
+    )).toEqual([0, 1, null, null]);
+  });
+
   it('takes an end named in other characters as the line of that element spells it', () => {
     const source = [
       'participant "受注サービス" as 注文',

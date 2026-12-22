@@ -405,6 +405,14 @@ describe('fileSymbols', () => {
     ]);
   });
 
+  it.each([' ', '  ', '   '])('keeps a tab in the document when Markdown removes %j from it', (indent) => {
+    const line = '\tclass Foo #pink';
+    const text = [indent + '~~~plantuml test', '@startuml', line, '@enduml', '~~~'].join('\r\n');
+    const found = fileSymbols(text, true).find((symbol) => symbol.name === 'Foo');
+    expect(found?.line).toBe(2);
+    expect(line.slice(found?.start, found?.end)).toBe('Foo');
+  });
+
   it('reads the blocks of a Markdown file, in quotes and list items too, at their columns in the document', () => {
     const text = [
       '# Title',

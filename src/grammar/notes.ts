@@ -41,7 +41,7 @@ export const notesRepository: Record<string, Rule> = {
       },
       // One line: … : text (a lone colon; `::` belongs to member names)
       {
-        match: re`${BOL}\s*${NOTE}((?:[^:]|::)*?)(?<!:)(:)(?!:)${SP}*(.*?)${EOL}`,
+        match: re`${BOL}\s*${NOTE}((?:${DQ}${NOT_DQ}*${DQ}|\[\[(?:(?!\]\]).)*\]\]|\[(?!\[)|[^:"“”\[]|::)*?)(?<!:)(:)(?!:)${SP}*(.*?)${EOL}`,
         captures: {
           ...noteCaptures,
           5: nested('#note-header'),

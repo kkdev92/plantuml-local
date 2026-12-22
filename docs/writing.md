@@ -78,9 +78,12 @@ diagram in an empty block or between the diagrams of a `.puml` file.
 palette. Pick a template by name, completion prefix or purpose, such as
 “external services” or “database”. The template goes on lines of its own at the
 cursor, inside the block quote or list item the cursor is in, as one edit that
-one Undo takes back. In a block that already holds a
-diagram, it asks to add a new block after it; in a diagram, a comment or a block
-of another language, it says why it does not.
+one Undo takes back. In a block that already holds a diagram, it asks to
+add a new block below it. If an image follows the block, the new diagram
+goes below the image, even when you start on the blank line between the
+block and its image. This keeps each caption with its diagram on the
+next export. In a diagram in a PlantUML file, a comment or a block of
+another language, the command explains why it cannot insert a template.
 If the document changes before the template goes in, as when a key is typed
 while the picker closes, nothing is inserted and it asks you to try again.
 

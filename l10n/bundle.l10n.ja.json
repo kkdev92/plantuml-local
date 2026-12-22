@@ -184,6 +184,7 @@
   "…and {0} more": "…ほか {0} 件",
   "Export": "書き出す",
   "The file has changed. Name the diagram again.": "ファイルが変更されました。もう一度名前を付けてください。",
+  "Could not apply the edit. Check the file and try again.": "編集を適用できませんでした。ファイルを確認してから、もう一度実行してください。",
   "Diagram name (used as the exported file name)": "図の名前（書き出すファイルの名前になります）",
   "New diagram name (replaces {0} and is used as the exported file name)": "図の新しい名前（現在の名前: {0}。書き出すファイルの名前にも使われます）",
   "Name this diagram for export…": "この図に書き出し用の名前を付ける…",

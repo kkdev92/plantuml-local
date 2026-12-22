@@ -30,6 +30,7 @@
 
 import { WORKSPACE_SYMBOL_LIMITS } from '../core/constants';
 import { splitLines } from '../core/lines';
+import { documentColumnOf } from '../core/positions';
 import { DATA, START } from '../core/shape';
 import { DECLARED_ID, findFileDiagrams, findPlantUmlBlocks } from '../document/blocks';
 import { MARKDOWN, PLANTUML, SKIPPED } from '../document/files';
@@ -443,17 +444,6 @@ function textSymbols(source: string, named: string): FileSymbol[] {
   return symbols.filter((symbol) => symbol.name !== '').sort((a, b) => a.line - b.line || a.start - b.start);
 }
 
-/** The column where line `source` of a Markdown block starts in its document line `line`. */
-function offsetIn(line: string, source: string, container: string): number {
-  const base = line.startsWith(container) ? container.length : 0;
-  if (line.startsWith(source, base)) {
-    return base;
-  }
-  // The first line of a block has its indentation taken off.
-  const at = line.indexOf(source, base);
-  return at === -1 ? base : at;
-}
-
 /**
  * What a Markdown or PlantUML file declares, by the lines and columns of
  * the file. In Markdown, each `plantuml` or `puml` block the preview draws
@@ -484,12 +474,12 @@ export function fileSymbols(text: string, markdown: boolean): FileSymbol[] {
     const source = splitLines(block.source);
     for (const symbol of textSymbols(block.source, block.name ?? '')) {
       const line = block.sourceLine + symbol.line;
-      const offset = offsetIn(lines[line] ?? '', source[symbol.line] ?? '', block.container);
+      const written = lines[line] ?? '';
       symbols.push({
         ...symbol,
         line,
-        start: symbol.start + offset,
-        end: symbol.end + offset,
+        start: documentColumnOf(written, block.container, symbol.start, source[symbol.line]),
+        end: documentColumnOf(written, block.container, symbol.end, source[symbol.line]),
         unclosed: symbol.unclosed || !block.closed,
       });
     }

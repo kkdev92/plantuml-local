@@ -152,6 +152,12 @@ describe('includeDefinitions', () => {
     await expect(goTo(document, 0, 3)).resolves.toBeUndefined();
   });
 
+  it('uses the per-line quote width for an include target', async () => {
+    const text = ['> ~~~plantuml', '> @startuml', '>!include common.puml', '>@enduml', '> ~~~'].join('\n');
+    const document = documentOf('design.md', text, 'markdown');
+    await expect(goTo(document, 2, 11)).resolves.toEqual({ target: join(docs, 'common.puml'), from: [2, 10, 21] });
+  });
+
   it('goes from the diagram blocks of a Markdown document, past their quote markers', async () => {
     const document = documentOf(
       'design.md',
@@ -251,6 +257,20 @@ describe('includeCompletions', () => {
     expect(offered?.[0]?.range).toEqual([9, 9, 9]);
   });
 
+  it('does not suggest paths in prose after reopening a Markdown document', async () => {
+    const first = documentOf('reopen.md', '~~~plantuml\n!include parts/a\n~~~', 'markdown');
+    const next = documentOf('reopen.md', '# prose\n!include parts/a\n', 'markdown');
+    expect(labels(await complete(first, 1, 16))).toEqual(['a.iuml']);
+    expect(await complete(next, 1, 16)).toBeUndefined();
+  });
+
+  it('keeps the path columns after a leading comment', async () => {
+    const prefix = "/' shared '/ !include parts/";
+    const doc = documentOf('diagram.puml', '@startuml\n' + prefix + 'a\n@enduml');
+    const n = prefix.length;
+    expect(await complete(doc, 1, n + 1)).toEqual([{ label: 'a.iuml', kind: 16, range: [n, n + 1, n + 1] }]);
+  });
+
   it('replaces the name being typed only, up to the next separator', async () => {
     const inFolder = await complete(documentOf('diagram.puml', '@startuml\n!include parts/a\n@enduml'), 1, 16);
     expect(inFolder).toEqual([{ label: 'a.iuml', kind: 16, range: [15, 16, 16] }]);
@@ -304,6 +324,12 @@ describe('includeCompletions', () => {
 });
 
 describe('libraryPathCompletions', () => {
+  it('offers bundled files after a closed leading comment', async () => {
+    const line = "/' shared '/ !include <C4/";
+    const doc = documentOf('diagram.puml', '@startuml\n' + line + '\n@enduml');
+    expect((await complete(doc, 1, line.length))?.map((item) => item.label)).toContain('C4_Context');
+  });
+
   const completions = libraryPathCompletions(new LibraryDeclarations(join(__dirname, '../../assets/declarations')));
   type Offered = { label: string; kind?: number; insert?: string; again: boolean; range: number[] };
   const complete = async (

@@ -18,8 +18,8 @@
  * Like the folding, this has no dependency on the `vscode` module.
  */
 
-import { textEnd } from '../core/shape';
-import { noteText } from './folding';
+import { maskLeadingComment } from '../core/lines';
+import { noteText, textEnd } from '../core/shape';
 
 /** A line of a diagram, its protected text told apart. */
 export interface CodeLine {
@@ -108,7 +108,7 @@ export function protect(lines: readonly string[], data: boolean): CodeLine[] {
   let style = false;
   let json = 0;
 
-  return lines.map((line) => {
+  const read = (line: string): CodeLine => {
     const trimmed = line.trim();
     if (data) {
       return protectedLine(line);
@@ -164,6 +164,14 @@ export function protect(lines: readonly string[], data: boolean): CodeLine[] {
     return colon === null
       ? codeLine(line, quotes(line, line.length))
       : codeLine(line, [...quotes(line, colon), [colon, Infinity]]);
+  };
+  return lines.map((line) => {
+    const masked = comment ? line : maskLeadingComment(line);
+    const result = read(masked);
+    if (result.whole || masked === line) {
+      return result;
+    }
+    return { ...result, spans: [[0, line.indexOf("'/") + 2], ...result.spans] };
   });
 }
 

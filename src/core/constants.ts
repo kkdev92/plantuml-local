@@ -2,7 +2,7 @@
  * Shared constants for the PlantUML Local extension.
  */
 
-import { splitLines } from './lines';
+import { codeLines, maskLeadingComment } from './lines';
 
 /** Extension identifier used for configuration keys and commands. */
 export const EXTENSION_ID = 'plantumlLocal';
@@ -327,14 +327,7 @@ export function hasRemoteReference(source: string): boolean {
 
 /** The line (counting from 0) of the first such directive, or null. */
 export function remoteReferenceLine(source: string): number | null {
-  let inBlockComment = false;
-  const lines = splitLines(source);
-  for (const [index, line] of lines.entries()) {
-    const trimmed = line.trim();
-    if (inBlockComment || trimmed.startsWith("/'")) {
-      inBlockComment = !trimmed.endsWith("'/");
-      continue;
-    }
+  for (const [index, line] of codeLines(source)) {
     if (URL_DIRECTIVE.test(line) || URL_THEME.test(line)) {
       return index;
     }
@@ -348,6 +341,7 @@ export function remoteReferenceLine(source: string): number | null {
  * any other line.
  */
 export function remoteReferenceIn(line: string): { start: number; end: number } | null {
+  line = maskLeadingComment(line);
   const found = URL_DIRECTIVE.exec(line) ?? URL_THEME.exec(line);
   if (found === null) {
     return null;

@@ -27,6 +27,39 @@ const diagram = '@startuml\nAlice -> Bob : hi\n@enduml';
 const EVERY_CASE = { timeout: 30_000 };
 
 describe('markdown injection', () => {
+  it.each(['\u3000', '\u00a0', '\uFEFF', '\t', ' '])('highlights a preview fence with separator %j', async (space) => {
+    const input = ['~~~' + space + 'plantuml' + space + 'orders', diagram, '~~~', 'After'].join('\n');
+    for (const claimed of [false, true]) {
+      const scopes: Expectation[] = [['@startuml', DIAGRAM], ['@enduml', DIAGRAM], ['After', PLAIN]];
+      expect(await checkScopes(input, scopes, MARKDOWN_SCOPE, claimed)).toEqual([]);
+    }
+  });
+
+  it.each(['~~~', '```', '  ~~~', '    ~~~~'])('continues a longer fence past the line %j', async (inside) => {
+    for (const marker of ['~', '`']) {
+      const fence = marker.repeat(4);
+      const input = [
+        fence + 'plantuml', '@startuml', 'note over A', inside, 'end note',
+        'A -> B : hello', '@enduml', fence, 'After',
+      ].join('\n');
+      const scopes: Expectation[] = [
+        ['@startuml', DIAGRAM], ['->', `${EMBEDDED} keyword.operator.arrow`], ['@enduml', DIAGRAM], ['After', PLAIN],
+      ];
+      for (const claimed of [false, true]) {
+        expect(await checkScopes(input, scopes, MARKDOWN_SCOPE, claimed)).toEqual([]);
+      }
+    }
+  });
+
+  it('keeps an unusually long opening and returns to Markdown', async () => {
+    const fence = '~'.repeat(1100);
+    const input = [fence + 'puml', diagram, fence, 'After'].join('\n');
+    for (const claimed of [false, true]) {
+      const scopes: Expectation[] = [['@startuml', DIAGRAM], ['@enduml', DIAGRAM], ['After', PLAIN]];
+      expect(await checkScopes(input, scopes, MARKDOWN_SCOPE, claimed)).toEqual([]);
+    }
+  });
+
   it('highlights a backtick fence', async () => {
     await expectMarkdown(`Text\n\n\`\`\`plantuml\n${diagram}\n\`\`\`\n\nAfter`, [
       ['plantuml', 'fenced_code.block.language.markdown'],

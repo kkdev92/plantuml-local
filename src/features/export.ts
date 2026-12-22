@@ -10,7 +10,7 @@ import {
 import * as vscode from 'vscode';
 
 import { COMMANDS, CONFIG, CONTEXT_KEYS } from '../core/constants';
-import { blockAtLine, isValidBlockName, type PlantUmlBlock } from '../document/blocks';
+import { blockAtLine, cachedBlocks, isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { exportOne, prepareSvg, type ExportFormat, type ExporterDeps, type ExportResult } from '../export/exporter';
 import type { ExportLedger } from '../export/history';
 import { scanText } from '../export/replay';
@@ -374,8 +374,7 @@ export function registerExportMenu(module: ModuleBuilder): void {
       // ```plantuml block or a diagram of a PlantUML file, "Export All"
       // only when the document has one. Blocks are rescanned only when the
       // document itself changes; a plain cursor move reuses the previous scan.
-      let scanned = '';
-      let blocks: readonly PlantUmlBlock[] = [];
+      const blocksOf = cachedBlocks<vscode.TextDocument>((doc) => diagramsOf(doc, doc.getText()));
       const state = { hasDiagrams: false, inDiagram: false };
 
       const update = (editor: vscode.TextEditor | undefined): void => {
@@ -384,11 +383,7 @@ export function registerExportMenu(module: ModuleBuilder): void {
 
         const language = editor?.document.languageId;
         if (editor !== undefined && (language === 'markdown' || language === 'plantuml')) {
-          const stamp = `${editor.document.uri.toString()}#${String(editor.document.version)}`;
-          if (stamp !== scanned) {
-            blocks = diagramsOf(editor.document, editor.document.getText());
-            scanned = stamp;
-          }
+          const blocks = blocksOf(editor.document);
           hasDiagrams = blocks.length > 0;
           inDiagram = blockAtLine(blocks, editor.selection.active.line) !== null;
         }
@@ -406,7 +401,17 @@ export function registerExportMenu(module: ModuleBuilder): void {
 
       registrations.own(
         vscode.window.onDidChangeTextEditorSelection((event) => {
-          update(event.textEditor);
+          if (event.textEditor === vscode.window.activeTextEditor) {
+            update(event.textEditor);
+          }
+        })
+      );
+      registrations.own(
+        vscode.workspace.onDidChangeTextDocument((event) => {
+          const editor = vscode.window.activeTextEditor;
+          if (editor?.document === event.document) {
+            update(editor);
+          }
         })
       );
       registrations.own(

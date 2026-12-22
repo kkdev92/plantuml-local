@@ -5,7 +5,7 @@
  * (src/includes/).
  */
 
-import { splitLines } from './lines';
+import { codeLines } from './lines';
 
 /**
  * A line that may ask for a local file: `!include`, `!include_once` or
@@ -25,10 +25,17 @@ const asksForLocalFile = (line: string): boolean => LOCAL_FILE_LINES.some((patte
 
 /** Whether `source` may include a local file. */
 export function hasLocalInclude(source: string): boolean {
-  return splitLines(source).some(asksForLocalFile);
+  return firstLocalIncludeLine(source) !== -1;
 }
 
 /** The line (from 0) of the first line of `source` that may include a local file, or -1. */
 export function firstLocalIncludeLine(source: string): number {
-  return splitLines(source).findIndex(asksForLocalFile);
+  if (source.includes('!')) {
+    for (const [index, line] of codeLines(source)) {
+      if (asksForLocalFile(line)) {
+        return index;
+      }
+    }
+  }
+  return -1;
 }

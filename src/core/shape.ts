@@ -16,7 +16,8 @@
  * Lines are counted from 0 within the source.
  */
 
-import { splitLines } from './lines';
+import { codeLines } from './lines';
+import { PageBreaks } from './page-breaks';
 
 /** What the preview and export do with a block's source. */
 export type DiagramShape =
@@ -43,13 +44,7 @@ export type DiagramShape =
 export const START = /^\s*([@\\])start([A-Za-z0-9_]+)/;
 /** A diagram's last line. */
 export const END = /^\s*[@\\]end/;
-// A sequence page break may start with @. Its optional title must
-// contain a letter, a number, a dot or an underscore (CommandNewpage).
-const NEWPAGE = /^\s*@?newpage(?:\s*$|[\s:].*[\p{L}\p{N}_.])/iu;
 const IGNORE_NEWPAGE = /^\s*ignore\s*newpage\s*$/i;
-// The sequence reader tries a message before a page title. Match the
-// whole message: "newpage -> next topic" really does start a page.
-const NEWPAGE_MESSAGE = /^\s*newpage[ \t\xa0]+(?:<<?--?|--?>>?)[ \t\xa0]*[\p{L}0-9_.@]+[ \t\xa0]*(?::.*)?$/iu;
 /** Diagrams whose lines are data rather than PlantUML. */
 export const DATA = /^\s*[@\\]start(?:json|yaml)\b/;
 
@@ -58,9 +53,9 @@ export const NOTE = /^\s*(?:&\s*)?\/?\s*(?:floating\s+)?[hr]?note\b(.*)$/i;
 const NOTE_END = /^\s*end\s?[hr]?note\s*$/i;
 const BRACE_END = /^\s*\}\s*$/;
 /** `note "text" as N1`, which is one line. */
-export const FLOATING_TEXT = /^\s*"[^"]*"\s+as\s/i;
-/** A colon of its own, before a one-line note's text: `::` is part of a member's name. */
-export const LABEL_COLON = /(?<!:):(?!:)/;
+const FLOATING_TEXT = /^\s*["“”][^"“”]*["“”]\s+as\s/i;
+const REFERENCE = /^\s*ref(?:#\w+)?\s+over\s+(.*)$/i;
+const REF_END = /^\s*end\s?(?:ref)?\s*$/i;
 const LEGEND = /^\s*legend(?:\s+(?:top|bottom))?(?:\s+(?:left|right|center))?\s*$/i;
 const LEGEND_END = /^\s*end\s?legend\s*$/i;
 
@@ -78,19 +73,53 @@ const TEXTS: readonly { open: RegExp; close: RegExp }[] = [
   { open: LEGEND, close: LEGEND_END },
   { open: /^\s*(?:(?:left|right|center)\s*)?(?:header|footer)\s*$/i, close: /^\s*end\s?(?:header|footer)\s*$/i },
   { open: /^\s*title\s*$/i, close: /^\s*end\s?title\s*$/i },
-  // The one-line form has a colon and text after the participants.
-  { open: /^\s*ref(?:#\w+)?\s+over\s+[^:]*$/i, close: /^\s*end\s?(?:ref)?\s*$/i },
 ];
+
+/**
+ * The label separator outside quoted names and links, at its original
+ * UTF-16 offset. A member name can contain `::` except in a ref header.
+ */
+export function labelColon(rest: string, reference = false): number | null {
+  for (let i = 0; i < rest.length; i++) {
+    const c = rest.charAt(i);
+    if (c === '"' || c === '“' || c === '”' || rest.startsWith('[[', i)) {
+      const end = c === '[' ? ']]' : c === '“' ? '”' : c;
+      const close = rest.indexOf(end, i + 1);
+      if (close < 0) {
+        return null;
+      }
+      i = close + end.length - 1;
+    } else if (c === ':' && (reference || (rest[i - 1] !== ':' && rest[i + 1] !== ':'))) {
+      return i;
+    }
+  }
+  return null;
+}
+
+/** Where the text of a single-line note or reference begins. */
+export function noteText(line: string): number | null {
+  const note = NOTE.exec(line);
+  const rest = (note ?? REFERENCE.exec(line))?.[1];
+  if (rest === undefined || (note !== null && FLOATING_TEXT.test(rest))) {
+    return null;
+  }
+  const colon = labelColon(rest, note === null);
+  return colon === null ? null : line.length - rest.length + colon;
+}
 
 /** The line that ends the multi-line note or text `line` starts, or null. */
 export function textEnd(line: string): RegExp | null {
   const note = NOTE.exec(line);
   if (note !== null) {
     const rest = note[1] ?? '';
-    if (FLOATING_TEXT.test(rest) || LABEL_COLON.test(rest.replace(/"[^"]*"/g, ''))) {
+    if (FLOATING_TEXT.test(rest) || labelColon(rest) !== null) {
       return null;
     }
     return /\{\s*$/.test(rest) ? BRACE_END : NOTE_END;
+  }
+  const reference = REFERENCE.exec(line)?.[1];
+  if (reference !== undefined && labelColon(reference, true) === null) {
+    return REF_END;
   }
   return TEXTS.find((text) => text.open.test(line))?.close ?? null;
 }
@@ -112,26 +141,9 @@ export function hasStartLine(source: string): boolean {
  * skipping comment lines and block comments, with the line's index.
  */
 export function forEachCodeLine(source: string, visit: (line: string, index: number) => void): void {
-  let inBlockComment = false;
-  splitLines(source).forEach((line, index) => {
-    let trimmed = line.trim();
-    // A leading comment can end before a command on the same line.
-    // Keep the command's columns for readers that report positions.
-    if (!inBlockComment && trimmed.startsWith("/'") && !trimmed.endsWith("'/")) {
-      const close = line.indexOf("'/");
-      if (close !== -1) {
-        line = ' '.repeat(close + 2) + line.slice(close + 2);
-        trimmed = line.trim();
-      }
-    }
-    if (inBlockComment || trimmed.startsWith("/'")) {
-      inBlockComment = !trimmed.endsWith("'/");
-      return;
-    }
-    if (!trimmed.startsWith("'")) {
-      visit(line, index);
-    }
-  });
+  for (const [index, line] of codeLines(source)) {
+    visit(line, index);
+  }
 }
 
 /**
@@ -172,9 +184,28 @@ export function lineContext(source: string, line: number): { open: string | null
  * any other lines, the note's lines keep the diagrams apart.
  */
 export function forEachShapeLine(source: string, visit: (line: string, index: number) => void): void {
-  const lines: { text: string; index: number }[] = [];
+  visitShapeLines(source, false, visit);
+}
+
+/** The preprocessor runs before notes are read. For the page check, keep
+ * assignments inside notes and discard inactive note delimiters. Splitting
+ * a file into diagrams still reads its start and end lines as written. */
+function visitShapeLines(source: string, checkPages: boolean, visit: (line: string, index: number, page: boolean) => void): void {
+  const lines: { text: string; index: number; page: boolean }[] = [];
+  let pages = checkPages ? new PageBreaks() : null;
+  let started = false;
   forEachCodeLine(source, (text, index) => {
-    lines.push({ text, index });
+    const start = checkPages && !started ? START.exec(text) : null;
+    if (start !== null) {
+      started = true;
+      pages = start[2]?.toLowerCase() === 'uml' ? new PageBreaks() : null;
+    }
+    const page = pages === null ? false : pages.read(text, (part, split) => {
+      lines.push({ text: part, index, page: split });
+    });
+    if (page !== null || START.test(text) || END.test(text)) {
+      lines.push({ text, index, page: page === true });
+    }
   });
   // The end line of the note being read, which is visited.
   let noteLast = 0;
@@ -183,11 +214,11 @@ export function forEachShapeLine(source: string, visit: (line: string, index: nu
   const leftOpen = new Map<RegExp, number>();
   // Without a start line the engine supplies @startuml before the first line.
   let notes = !lines.some(({ text }) => START.test(text));
-  for (const [at, { text, index }] of lines.entries()) {
+  for (const [at, { text, index, page }] of lines.entries()) {
     if (at < noteLast) {
       continue;
     }
-    visit(text, index);
+    visit(text, index, page);
     if (START.test(text)) {
       notes = !DATA.test(text);
       continue;
@@ -234,81 +265,23 @@ function noteEndAt(
   return { closed: false, at: lines.length };
 }
 
-/** A string literal, or a sum of string literals. Only remove separators
- * once the entire assignment is known to have this form. */
-function literalValue(expression: string): string {
-  if (!/^"[^"]*"(?:[ \t]*\+[ \t]*"[^"]*")*$/.test(expression)) {
-    return '';
-  }
-  return expression.slice(1, -1).replace(/"[ \t]*\+[ \t]*"/g, '');
-}
-
-/** The engine draws only page one, even when a replacement supplied the
- * break. Track literal replacements, without evaluating expressions or
- * expanding the source that goes to the engine. A message mentioning a
- * replacement is not itself a page break. */
-class PageBreaks {
-  private readonly names = new Map<string, string>();
-  private skipped = 0;
-
-  reads(line: string): boolean {
-    const text = line.trim();
-    if (this.skipped > 0) {
-      if (/^!if(?:n?def)?\b/.test(text)) {
-        this.skipped++;
-      } else if (/^!endif\b/.test(text)) {
-        this.skipped--;
-      } else if (this.skipped === 1 && /^!else(?:if)?\b/.test(text)) {
-        this.skipped = 0;
-      }
-      return false;
-    }
-    // Only the literal zero is known here. Even the word "false" is
-    // a non-empty string to the preprocessor.
-    if (/^!if[ \t]+0$/.test(text)) {
-      this.skipped = 1;
-      return false;
-    }
-    if (text.startsWith('!')) {
-      const defined = /^!define[ \t]+([\p{L}_][\p{L}\p{N}_]*)[ \t]+(.*)$/u.exec(text);
-      const assigned = /^!(?:(?:local|global)[ \t]+)?(\$?[\p{L}_][\p{L}\p{N}_]*)[ \t]*=[ \t]*(.*)$/u.exec(text);
-      const name = defined?.[1] ?? assigned?.[1] ?? /^!undef[ \t]+(\S+)$/.exec(text)?.[1];
-      if (name !== undefined) {
-        const value = defined?.[2] ?? literalValue(assigned?.[2] ?? '');
-        if (NEWPAGE.test(value)) {
-          this.names.set(name, value);
-        } else {
-          this.names.delete(name);
-        }
-      }
-      return false;
-    }
-    const word = this.names.size === 0 ? undefined : /^(\$?[\p{L}_][\p{L}\p{N}_]*)(?=$|[\s:])/u.exec(text)?.[1];
-    const replacement = word === undefined ? undefined : this.names.get(word);
-    const command = word !== undefined && replacement !== undefined ? replacement + text.slice(word.length) : text;
-    return NEWPAGE.test(command) && !NEWPAGE_MESSAGE.test(command);
-  }
-}
-
 export function diagramShape(source: string): DiagramShape {
   let startLine: number | null = null;
   let startDirective = '';
   let lineBefore: number | null = null;
   let secondStart: number | null = null;
   let newpage: number | null = null;
-  let pages = new PageBreaks();
   // Until an explicit start line, this may be an implicit UML diagram.
   let checkPages = true;
   let firstCommand = true;
   let addedEnd = '';
 
-  forEachShapeLine(source, (line, index) => {
+  visitShapeLines(source, true, (line, index, page) => {
     const start = START.exec(line);
     if (start !== null) {
       if (startLine === null) {
         startLine = index;
         newpage = null;
-        pages = new PageBreaks();
         checkPages = start[2]?.toLowerCase() === 'uml';
         firstCommand = true;
         startDirective = `${start[1] ?? '@'}start${start[2] ?? 'uml'}`;
@@ -334,7 +307,7 @@ export function diagramShape(source: string): DiagramShape {
       checkPages = false;
     }
     firstCommand = false;
-    if (checkPages && newpage === null && pages.reads(line)) {
+    if (checkPages && newpage === null && page) {
       newpage = index;
     }
   });

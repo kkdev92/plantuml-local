@@ -16,7 +16,24 @@ import MarkdownIt from 'markdown-it';
 
 import { isDiagramFence } from '../core/constants';
 import { lineBreaks, splitLines } from '../core/lines';
+import { documentColumnOf } from '../core/positions';
 import { END, START, forEachShapeLine } from '../core/shape';
+
+/** A reopened document can have the same URI and version as its predecessor. */
+export function cachedBlocks<T extends { readonly version: number }>(
+  scan: (document: T) => readonly PlantUmlBlock[]
+): (document: T) => readonly PlantUmlBlock[] {
+  const cache = new WeakMap<T, { version: number; blocks: readonly PlantUmlBlock[] }>();
+  return (document) => {
+    const entry = cache.get(document);
+    if (entry?.version === document.version) {
+      return entry.blocks;
+    }
+    const blocks = scan(document);
+    cache.set(document, { version: document.version, blocks });
+    return blocks;
+  };
+}
 
 /**
  * Where a diagram's name comes from: the info string of its fence, the
@@ -68,6 +85,10 @@ export interface PlantUmlBlock {
    * a block at the top level of the document.
    */
   container: string;
+  /** Line range (end exclusive) of the next paragraph in the fence's container, if any. */
+  followingParagraph?: readonly [number, number];
+  /** Resolved source of an image alone on the first line, including reference-style images. */
+  followingImage?: string;
   /** Whether the block ends with a closing fence, rather than running on. */
   closed: boolean;
 }
@@ -121,6 +142,69 @@ export function isValidBlockName(name: string): boolean {
 /** VS Code's Markdown preview parses with `html: true`. */
 const parser = new MarkdownIt({ html: true });
 
+/** Read Markdown escapes and character references as the preview does. */
+export function unescapeMarkdown(text: string): string {
+  return parser.utils.unescapeAll(text);
+}
+
+interface ImageLine {
+  alt: string;
+  altStart: number;
+  target: string;
+  /** The replacement range includes any angle brackets around the target. */
+  targetStart: number;
+  targetEnd: number;
+}
+
+function afterSpaces(line: string, at: number): number {
+  while (line[at] === ' ' || line[at] === '\t') {
+    at++;
+  }
+  return at;
+}
+
+/** One inline image on a line of its own, with source positions for editing. */
+export function readImageLine(line: string): ImageLine | null {
+  const start = afterSpaces(line, 0);
+  if (!line.startsWith('![', start)) {
+    return null;
+  }
+  // Brackets in code spans, HTML and nested links need not balance.
+  // Use the image rule's scanners rather than the rendered src: a
+  // destination the preview refuses to open still needs a diagnostic.
+  const state = new parser.inline.State(line, parser, {}, []);
+  const altStart = start + 2;
+  const altEnd = parser.helpers.parseLinkLabel(state, start + 1, false);
+  if (altEnd < 0 || line[altEnd + 1] !== '(') {
+    return null;
+  }
+  const targetStart = afterSpaces(line, altEnd + 2);
+  const destination = parser.helpers.parseLinkDestination(line, targetStart, line.length);
+  if (!destination.ok) {
+    return null;
+  }
+  const targetEnd = destination.pos;
+  let at = afterSpaces(line, targetEnd);
+  if (at > targetEnd && line[at] !== ')') {
+    const title = parser.helpers.parseLinkTitle(line, at, line.length);
+    if (!title.ok) {
+      return null;
+    }
+    at = afterSpaces(line, title.pos);
+  }
+  if (line[at] !== ')' || afterSpaces(line, at + 1) !== line.length) {
+    return null;
+  }
+  const inset = line[targetStart] === '<' ? 1 : 0;
+  return {
+    alt: line.slice(altStart, altEnd),
+    altStart,
+    target: line.slice(targetStart + inset, targetEnd - inset),
+    targetStart,
+    targetEnd,
+  };
+}
+
 /**
  * Blanks out front matter the way VS Code's preview recognises it
  * (markdown-language-features, yamlPreamble): a first line of only `---`,
@@ -150,6 +234,10 @@ export function isProseLine(text: string, line: number): boolean {
   return proseLinesOf(text)(line);
 }
 
+function excludesProse(type: string): boolean {
+  return type === 'fence' || type === 'code_block' || type === 'html_block';
+}
+
 /**
  * {@link isProseLine} for every line of `text`, the document read once: for
  * a reader that asks about many of its lines.
@@ -159,7 +247,7 @@ export function proseLinesOf(text: string): (line: number) => boolean {
   const front = frontMatterEnd(lines);
   const blocks = parser
     .parse(withoutFrontMatter(lines).join('\n'), {})
-    .filter((token) => (token.type === 'fence' || token.type === 'code_block' || token.type === 'html_block') && token.map !== null)
+    .filter((token) => excludesProse(token.type) && token.map !== null)
     .map((token) => token.map as [number, number]);
   return (line) => line > front && !blocks.some(([start, end]) => line >= start && line < end);
 }
@@ -173,10 +261,71 @@ function containerOf(before: string): string {
   return before.replace(/(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/g, (marker) => ' '.repeat(marker.length));
 }
 
-/** Whether `line` closes a fence opened with `markup`, inside any container. */
-function closesFence(line: string | undefined, markup: string): boolean {
-  const run = /^(`{3,}|~{3,})[ \t]*$/.exec((line ?? '').replace(/^[ \t>]*/, ''))?.[1];
-  return run !== undefined && run[0] === markup[0] && run.length >= markup.length;
+/**
+ * The prefix a fence needs on a line of prose, or null outside prose.
+ * A paragraph can continue without its quote markers or list indentation.
+ * Read the opening of the innermost container, where they are explicit.
+ */
+export function proseContainer(text: string, line: number): { prefix: string; emptyItem: boolean } | null {
+  const lines = splitLines(text);
+  if (line <= frontMatterEnd(lines)) {
+    return null;
+  }
+  let opening: number | undefined;
+  let quotes = 0;
+  let items = 0;
+  const tokens = parser.parse(withoutFrontMatter(lines).join('\n'), {});
+  for (const { type, map } of tokens) {
+    if (map === null || line < map[0] || line >= map[1]) {
+      continue;
+    }
+    if (excludesProse(type)) {
+      return null;
+    }
+    if (type === 'list_item_open' || type === 'blockquote_open') {
+      // Every enclosing quote is marked on the opening line. Earlier
+      // list items, on the other hand, are represented by indentation.
+      if (opening !== map[0]) {
+        items = 0;
+      }
+      opening = map[0];
+      if (type === 'blockquote_open') {
+        quotes++;
+      } else {
+        items++;
+      }
+    }
+  }
+  if (opening === undefined) {
+    const indent = /^[ \t]*/.exec(lines[line] ?? '')?.[0] ?? '';
+    if (!/ {4}|\t/.test(indent)) {
+      return { prefix: indent, emptyItem: false };
+    }
+    // Trailing blank lines can fall outside the list item's map. Keep
+    // deep indentation only if it still starts a fence, not a code sample.
+    const probe = [...lines];
+    probe.splice(line, 0, '', indent + '~~~plantuml', indent + '~~~');
+    const fits = findPlantUmlBlocks(probe.join('\n')).some((block) => block.openLine === line + 1);
+    return { prefix: fits ? indent : '', emptyItem: false };
+  }
+  // Stop at the last real marker. The first line of an indented
+  // example can itself begin with text such as "> " or "- ".
+  const first = lines[opening] ?? '';
+  let end = 0;
+  for (let n = 0; n < quotes + items; n++) {
+    const marker = /^[ \t]*(?:>|[-+*]|\d{1,9}[.)])/.exec(first.slice(end));
+    if (marker === null) {
+      return null;
+    }
+    end += marker[0].length;
+  }
+  const quote = first[end - 1] === '>';
+  const rest = first.slice(end);
+  const empty = !quote && rest.trim() === '';
+  const example = tokens.some((token) => token.type === 'code_block' && token.map?.[0] === opening);
+  const spaces = /^[ \t]*/.exec(rest)?.[0] ?? '';
+  const gap = quote ? spaces.slice(0, 1) : empty || example ? ' ' : spaces;
+  return { prefix: containerOf(first.slice(0, end) + gap), emptyItem: empty && opening === line };
 }
 
 /**
@@ -191,7 +340,8 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
   const breaks = lineBreaks(text);
   const blocks: PlantUmlBlock[] = [];
 
-  for (const token of parser.parse(lines.join('\n'), {})) {
+  const tokens = parser.parse(lines.join('\n'), {});
+  for (const [index, token] of tokens.entries()) {
     if (token.type !== 'fence' || token.map === null || !isDiagramFence(token.info)) {
       continue;
     }
@@ -203,6 +353,23 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
     // The parser gives the lines the fences hold, one after another from the
     // line below the opening one, without their containers, each ended by LF.
     const held = token.content === '' ? [] : token.content.replace(/\n$/, '').split('\n');
+    // Only a paragraph can hold the image written after the fence. A
+    // quote ending here, or an indented code example, is a boundary.
+    // Older exports can also have the image just outside a list item.
+    let next = index + 1;
+    while (['list_item_close', 'bullet_list_close', 'ordered_list_close'].includes(tokens[next]?.type ?? '')) {
+      next++;
+    }
+    const following = tokens[next];
+    // Reference definitions are not represented by tokens. An image
+    // beyond one is not adjacent to the diagram, for export or editing.
+    const paragraph = following?.type === 'paragraph_open' ? following.map : null;
+    const adjacent = paragraph !== null && lines.slice(end, paragraph[0]).every((line) => /^[ \t>]*$/.test(line));
+    const children = adjacent ? tokens[next + 1]?.children : null;
+    const after = children?.[1]?.type;
+    const image = children?.[0]?.type === 'image' && (after === undefined || after === 'softbreak' || after === 'hardbreak')
+      ? children[0].attrGet('src')
+      : null;
     blocks.push({
       name: named ? name : null,
       nameBasis: named ? 'fence' : null,
@@ -211,12 +378,41 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
       sourceLine: openLine + 1 + Math.max(leadingBlank, 0),
       openLine,
       closeLine: end - 1,
+      ...(adjacent ? { followingParagraph: paragraph } : {}),
+      ...(image !== null ? { followingImage: image } : {}),
       container: token.level === 0 ? '' : containerOf(opening.slice(0, Math.max(opening.indexOf(token.markup), 0))),
-      closed: end - 1 > openLine && closesFence(lines[end - 1], token.markup),
+      // The parser counts the opening and any closing line in its map,
+      // but neither in the content. A fence indented as code is content.
+      closed: end - openLine === held.length + 2,
     });
   }
 
   return blocks;
+}
+
+/**
+ * The editable lines of a Markdown block and their actual starting
+ * columns. Keep the editor's tabs and trailing spaces, including on the
+ * line being typed. The parsed lines tell us how much Markdown removed.
+ */
+export function markdownBody(
+  block: PlantUmlBlock,
+  lineAt: (line: number) => string,
+  last = block.closed ? block.closeLine - 1 : block.closeLine
+): { lines: string[]; offsets: number[] } {
+  const held = splitLines(block.raw);
+  const lines: string[] = [];
+  const offsets: number[] = [];
+  for (let at = block.openLine + 1; at <= last; at++) {
+    const written = lineAt(at);
+    const source = held[at - block.openLine - 1] ?? '';
+    const offset = written.endsWith(source)
+      ? written.length - source.length
+      : documentColumnOf(written, block.container, 0, source);
+    lines.push(written.slice(offset));
+    offsets.push(offset);
+  }
+  return { lines, offsets };
 }
 
 /** The block containing `line`, or null when the cursor is outside one. */

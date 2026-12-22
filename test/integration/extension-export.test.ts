@@ -23,6 +23,31 @@ import { isInputManifest, shippedRenderer } from '../../src/export/manifest';
 import { HELP_ENGINE } from '../../src/language/hover';
 
 describe('export (dist)', () => {
+  it('resets the export menu when the same path is reopened at the same version', () => {
+    const uri = 'file:///c/docs/reopen.md';
+    vscodeStub._test.setActiveEditor(makeEditor(uri, NAMED_BLOCK, 1));
+    expect(vscodeStub._test.contextKeys.get('plantumlLocal.hasDiagrams')).toBe(true);
+    vscodeStub._test.setActiveEditor(makeEditor(uri, '# plain text\n', 1));
+    expect(vscodeStub._test.contextKeys.get('plantumlLocal.hasDiagrams')).toBe(false);
+  });
+
+  it('updates the export menu after an edit without a selection event', () => {
+    const editor = makeEditor('file:///c/docs/edit.md', NAMED_BLOCK, 1);
+    vscodeStub._test.setActiveEditor(editor);
+    expect(vscodeStub._test.contextKeys.get('plantumlLocal.cursorInDiagram')).toBe(true);
+    editor.document.setText('# text\n');
+    editor.document.version++;
+    vscodeStub._test.changeDocument(editor.document);
+    expect(vscodeStub._test.contextKeys.get('plantumlLocal.cursorInDiagram')).toBe(false);
+    expect(vscodeStub._test.contextKeys.get('plantumlLocal.hasDiagrams')).toBe(false);
+  });
+
+  it('keeps the active editor menu on a selection change in another editor', () => {
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/docs/current.md', NAMED_BLOCK, 1));
+    vscodeStub._test.fireSelection(makeEditor('file:///c/docs/other.md', '# plain text', 0));
+    expect(vscodeStub._test.contextKeys.get('plantumlLocal.cursorInDiagram')).toBe(true);
+  });
+
   it('tracks the context keys behind the editor menu as the cursor moves', () => {
     const editor = makeEditor('file:///c/docs/design.md', `intro\n\n${NAMED_BLOCK}\n\nafter`, 3);
     vscodeStub._test.setActiveEditor(editor);
@@ -40,6 +65,26 @@ describe('export (dist)', () => {
     vscodeStub._test.setActiveEditor(makeEditor('file:///c/docs/plain.md', '# prose only', 0));
     expect(vscodeStub._test.contextKeys.get('plantumlLocal.hasDiagrams')).toBe(false);
     expect(vscodeStub._test.contextKeys.get('plantumlLocal.cursorInDiagram')).toBe(false);
+  });
+
+  it('exports at the active cursor when a split editor shows the same file first', async () => {
+    const uri = 'file:///c/split/doc.md';
+    const text = '~~~plantuml left\nA -> B : left\n~~~\n~~~plantuml right\nB -> A : right\n~~~';
+    const editor = makeEditor(uri, text, 4);
+    const other = { ...makeEditor(uri, text, 1), document: editor.document };
+    vscodeStub._test.setActiveEditor(editor);
+    const visible = vi.spyOn(vscodeStub.window, 'visibleTextEditors', 'get').mockReturnValue([other, editor]);
+    const output = 'file:///c/split/images/right.svg';
+    try {
+      await vscodeStub._test.registeredCommands.get('plantumlLocal.exportSvg')?.();
+      expect(vscodeStub._test.writtenFiles.get(output)).toContain('right');
+      expect(vscodeStub._test.writtenFiles.has('file:///c/split/images/left.svg')).toBe(false);
+    } finally {
+      visible.mockRestore();
+      vscodeStub._test.writtenFiles.delete(output);
+      vscodeStub._test.writtenBytes.delete(output);
+      vscodeStub._test.setActiveEditor(undefined);
+    }
   });
 
   it('export command renders through the worker and writes beside the document', async () => {
@@ -190,6 +235,19 @@ describe('export (dist)', () => {
       }
       throw new Error(`no problems for ${uri}: ${JSON.stringify(vscodeStub._test.diagnostics.get(uri))}`);
     }
+
+    it('starts a problem past its per-line quote markers', async () => {
+      const uri = 'file:///c/diag/mixed.md';
+      const text = ['> ~~~plantuml', '> @startuml', '>A -> B', '>newpage', '>B -> A', '>@enduml', '> ~~~'].join('\n');
+      const document = makeEditor(uri, text, 0).document;
+      vscodeStub._test.openDocument(document);
+      try {
+        const found = await problemsOf(uri, (items) => items.length > 0);
+        expect(found).toMatchObject([{ code: 'PLLOCAL-CAP001', line: 3, character: 1 }]);
+      } finally {
+        vscodeStub._test.closeDocument(document);
+      }
+    });
 
     it('puts each problem on its line: engine errors and warnings, and what the engine drops', async () => {
       const uri = 'file:///c/diag/doc.md';
@@ -371,6 +429,39 @@ describe('export (dist)', () => {
       }
     });
 
+    it('does not publish an old check after the same path was reopened', async () => {
+      const uri = 'file:///c/diag/same-path.md';
+      const source = '@startuml\nReopened -> Older\ninvalid ;;; [[[\n@enduml';
+      const old = makeEditor(uri, '```plantuml\n' + source + '\n```', 0).document;
+      const fresh = makeEditor(uri, '# Replacement', 0).document;
+      const md = makeMd();
+      api.extendMarkdownIt(md);
+      const post = Worker.prototype.postMessage;
+      let resume: (() => void) | undefined;
+      const delayed = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (this: Worker, message: unknown) {
+        if ((message as { source?: string }).source === source && !resume) {
+          resume = () => post.call(this, message);
+        } else {
+          post.call(this, message);
+        }
+      });
+      vscodeStub._test.openDocument(old);
+      try {
+        expect(await waitFor(() => resume !== undefined)).toBe(true);
+        vscodeStub._test.closeDocument(old);
+        vscodeStub._test.openDocument(fresh);
+        expect(await problemsOf(uri, () => true)).toEqual([]);
+        delayed.mockRestore();
+        resume?.();
+        // The preview receives the result of the very same delayed draw.
+        expect(await waitForRender(md, 'plantuml', source)).toContain('Syntax Error');
+        expect(vscodeStub._test.diagnostics.get(uri)).toEqual([]);
+      } finally {
+        delayed.mockRestore();
+        vscodeStub._test.closeDocument(fresh);
+      }
+    });
+
     it('reports nothing when turned off', async () => {
       const uri = 'file:///c/diag/off.md';
       vscodeStub._test.setConfiguration('diagnostics.enabled', false);
@@ -535,6 +626,53 @@ describe('export (dist)', () => {
       } finally {
         vscodeStub._test.setActiveEditor(undefined);
         vscodeStub._test.closeDocument(editor.document);
+      }
+    });
+
+    it.each(['after', 'during'])('clears a page error when the included file is repaired %s the first render', async (when) => {
+      const root = await realpath(await mkdtemp(join(tmpdir(), 'plantuml-local-diag-')));
+      const folderOf = vscodeStub.workspace.getWorkspaceFolder;
+      const folder = { uri: { ...vscodeStub.Uri.file(root), fsPath: root }, name: 'ws', index: 0 };
+      const under = vscodeStub.Uri.file(root).toString() + '/';
+      vscodeStub.workspace.getWorkspaceFolder = (uri) => (uri.toString().startsWith(under) ? folder : folderOf(uri));
+      const part = join(root, 'part.iuml');
+      const onDisk = (file: string, text: string): TextEditorStub['document'] => {
+        const made = makeEditor(vscodeStub.Uri.file(file).toString(), text, 0).document;
+        return { ...made, uri: { ...made.uri, fsPath: file } };
+      };
+      const document = onDisk(join(root, 'doc.md'), ['```plantuml', '@startuml', 'Alice -> Bob', '!include part.iuml', 'Bob -> Alice', '@enduml', '```'].join('\n'));
+      const uri = document.uri.toString();
+      const post = Worker.prototype.postMessage;
+      let resume: (() => void) | undefined;
+      const delayed = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (this: Worker, message: unknown) {
+        if (when === 'during' && (message as { type?: string }).type === 'include' && !resume) {
+          resume = () => post.call(this, message);
+        } else {
+          post.call(this, message);
+        }
+      });
+      try {
+        await writeFile(part, 'newpage\n');
+        vscodeStub._test.openDocument(document);
+        if (when === 'during') {
+          expect(await waitFor(() => resume !== undefined)).toBe(true);
+        } else {
+          const errors = await problemsOf(uri, (items) => items.length > 0);
+          expect(errors[0]?.message).toContain('newpage');
+        }
+        await writeFile(part, 'Bob -> Carol\n');
+        vscodeStub._test.saveDocument(onDisk(part, 'Bob -> Carol\n'));
+        if (when === 'during') {
+          // Let the watcher gather and deliver the save before the old drawing finishes.
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          resume?.();
+        }
+        expect(await problemsOf(uri, (items) => items.length === 0)).toEqual([]);
+      } finally {
+        delayed.mockRestore();
+        vscodeStub._test.closeDocument(document);
+        vscodeStub.workspace.getWorkspaceFolder = folderOf;
+        await rm(root, { recursive: true, force: true });
       }
     });
 
@@ -897,6 +1035,21 @@ describe('export (dist)', () => {
     // Running it again re-exports but must not touch the document.
     await vscodeStub._test.registeredCommands.get('plantumlLocal.exportAllAndUpdateRefs')?.();
     expect(editor.document.getText()).toBe(after);
+  });
+
+  it('does not apply old link positions to a file closed during export', async () => {
+    const text = '~~~plantuml closed\nA -> B : original\n~~~';
+    const editor = makeEditor('file:///c/closed/doc.md', text, 1);
+    const svg = 'file:///c/closed/images/closed.svg';
+    Object.defineProperty(editor.document, 'isClosed', {
+      get: () => vscodeStub._test.writtenFiles.has(svg),
+    });
+    vscodeStub._test.setActiveEditor(editor);
+    const before = vscodeStub._test.notifications.warn.length;
+    await vscodeStub._test.registeredCommands.get('plantumlLocal.exportAllAndUpdateRefs')?.();
+    expect(vscodeStub._test.writtenFiles.get(svg)).toContain('original');
+    expect(editor.document.getText()).toBe(text);
+    expect(vscodeStub._test.notifications.warn.slice(before).join('\n')).toContain('Image links were not updated');
   });
 
   it('update-references leaves the references alone when the document changed during the export', async () => {
@@ -1429,6 +1582,30 @@ describe('export (dist)', () => {
       expect(vscodeStub._test.notifications.info.at(-1)).toBe(
         'Diagrams exported: 1 · Existing files kept: 2'
       );
+    });
+
+    it('keeps the image if the output becomes ambiguous during the overwrite prompt', async () => {
+      const text = '~~~plantuml orders\nA -> B : drawn\n~~~';
+      const editor = makeEditor('file:///c/conflicting/doc.md', text, 0);
+      const target = 'file:///c/conflicting/images/orders.svg';
+      const original = '<svg>original</svg>';
+      vscodeStub._test.writtenFiles.set(target, original);
+      const warn = vscodeStub.window.showWarningMessage;
+      vscodeStub.window.showWarningMessage = async (...args) => {
+        editor.document.setText(text + '\n\n~~~plantuml Orders\nA -> B : second\n~~~');
+        return warn(...args);
+      };
+      vscodeStub._test.setActiveEditor(editor);
+      vscodeStub._test.messageReply = 'Overwrite';
+      try {
+        await vscodeStub._test.registeredCommands.get('plantumlLocal.exportAllSvg')?.();
+      } finally {
+        vscodeStub._test.messageReply = null;
+        vscodeStub.window.showWarningMessage = warn;
+        vscodeStub._test.setActiveEditor(undefined);
+      }
+      expect(editor.document.getText()).toContain('second');
+      expect(vscodeStub._test.writtenFiles.get(target)).toBe(original);
     });
 
     it('export-all writes no diagram whose text changed while it asked, and writes the rest', async () => {
@@ -2431,6 +2608,24 @@ describe('export (dist)', () => {
       }
     });
 
+    it('respects unsaved changes to the same output ignoring case', async () => {
+      const editor = makeEditor('file:///c/dirty-case/doc.md', NAMED_BLOCK, 1);
+      await exportSvg(editor);
+      const target = 'file:///c/dirty-case/images/orders.svg';
+      const dirty = makeEditor('file:///c/dirty-case/images/Orders.svg', 'unsaved', 0, { languageId: 'xml' });
+      const doc = Object.assign(dirty.document, { isDirty: true });
+      const original = vscodeStub._test.writtenFiles.get(target);
+      vscodeStub._test.openDocument(doc);
+      try {
+        expect((await check()).logged.at(-1)).toContain('Conflict. The file is open with unsaved changes.');
+        editor.document.setText(NAMED_BLOCK.replace('hi', 'edited'));
+        await exportSvg(editor);
+        expect(vscodeStub._test.writtenFiles.get(target)).toBe(original);
+      } finally {
+        vscodeStub._test.closeDocument(doc);
+      }
+    });
+
     it('finds an image deleted missing, and one edited since or open with unsaved changes a conflict, and makes none of them', async () => {
       await exportSvg(makeEditor('file:///c/gone/doc.md', NAMED_BLOCK, 1));
       const target = 'file:///c/gone/images/orders.svg';
@@ -2678,6 +2873,46 @@ describe('export (dist)', () => {
       ]);
       expect(vscodeStub._test.commandCalls.slice(calls).filter(({ id }) => id === 'workbench.trust.manage')).toHaveLength(1);
       expect(vscodeStub._test.quickPicksShown).toHaveLength(picks);
+    });
+
+    it('drops a check result if the document was closed without a version change', async () => {
+      const editor = makeEditor('file:///c/closed-check/doc.md', NAMED_BLOCK, 1);
+      await exportSvg(editor);
+      const withProgress = vscodeStub.window.withProgress;
+      vscodeStub.window.withProgress = async (options, task) => {
+        const result = await withProgress(options, task);
+        Object.defineProperty(editor.document, 'isClosed', { value: true });
+        return result;
+      };
+      try {
+        expect((await check()).logged).toEqual([]);
+        expect(vscodeStub._test.notifications.warn.at(-1)).toContain('changed while its exported images were checked');
+      } finally {
+        vscodeStub.window.withProgress = withProgress;
+      }
+    });
+
+    it('does not export a stale selection after closing the checked file', async () => {
+      const editor = makeEditor('file:///c/closed-pick/doc.md', NAMED_BLOCK, 1);
+      await exportSvg(editor);
+      const calls = vscodeStub._test.commandCalls.length;
+      const create = vscodeStub.window.createQuickPick;
+      vscodeStub.window.createQuickPick = () => {
+        const pick = create();
+        const show = pick.show;
+        pick.show = () => {
+          Object.defineProperty(editor.document, 'isClosed', { value: true });
+          show();
+        };
+        return pick;
+      };
+      try {
+        await check('$(check) orders.svg');
+        expect(vscodeStub._test.commandCalls.slice(calls).map(({ id }) => id)).not.toContain('plantumlLocal.exportSvg');
+        expect(vscodeStub._test.notifications.warn.at(-1)).toContain('changed after its exported images were checked');
+      } finally {
+        vscodeStub.window.createQuickPick = create;
+      }
     });
 
     it('shows nothing once cancelled, or once the file changed as it was checked, and does nothing picked once it changed since', async () => {

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
+**After updating**, check existing exports and enable SVG auto export
+again for diagrams you want to update on save. Changes to text layout
+make earlier exports appear out of date.
+
 ### Added
 
 - *Wrap Sequence Messages* groups selected messages in an `alt` or
@@ -33,6 +39,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening a Markdown preview could leave a diagram on “Rendering…”
+  even after the drawing or its error message was ready. The preview
+  now retries that update once.
+- Image links with brackets in code spans, links or HTML in the
+  description now update and check correctly. Updating links leaves
+  text after an image alone and avoids duplicating a hand-written
+  image whose description or destination spans lines.
+- *Insert Diagram Template* keeps a diagram and its image together.
+  Exporting again leaves the original caption on the right image.
+  Templates also stay inside nested quotes and list items, even on
+  continuation lines that omit the markers.
 - **The words of a bold label no longer run together.** Bold text was
   measured with the widths of regular text, so a bold word was given less
   room than its letters take, by more than the space after it makes up for.
@@ -44,12 +61,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the renderer is not the one earlier exports were drawn by: *Check Export
   Freshness* lists them as *Out of date*, and SVG auto export has to be
   enabled again for a diagram.
-- A page break supplied by a simple definition, variable or directly
-  included local fragment could leave only the first page in the preview
-  and the exported image. The check now reports these breaks and skips
-  a break in the first branch of `!if 0`. This includes commands made
-  by joining string literals, such as `!$cut = "new" + "page"`. More
-  complex expressions and nested includes can still hide page breaks.
+- A page break could leave only the first page in the preview and replace
+  a complete image on export. The check now catches breaks supplied by
+  simple macros, variables, joined strings and nested local fragments.
+  It skips inactive branches of simple conditions. Complex expressions
+  and selected sections can still hide breaks.
+- A message or link from an included file could open an unrelated line
+  in the diagram when the line number and both ends matched. The preview
+  now checks the label and skips ambiguous matches.
+- Export uses the cursor in the active split. A second diagram targeting
+  the same file, even with a different capitalisation, now stops a pending
+  overwrite and ends permission to export on save. Unsaved image edits
+  are protected across differences in capitalisation too.
+- Image links point to folders with names such as `Fig#1` and `100%20`.
+  Updating links again inside a deeply nested quote no longer adds a
+  second link. An unclosed fence cannot take a link inside its code.
+- In indented or quoted Markdown diagrams, changing a colour now
+  replaces just the colour. Navigation, diagnostics, completion and
+  renaming also account for spaces and tabs on each line.
+- Exporting Markdown diagrams keeps existing image captions and titles
+  when the indentation varies. It leaves image examples in indented
+  code and images in separate quotes alone.
+- Reopening a file no longer reuses its old diagram positions for
+  completions or the export menu. Edits and closed documents invalidate
+  pending actions. The PNG copy button stays disabled for an outdated
+  picture when its panel reloads.
+- Templates no longer hide a diagram without start and end lines or
+  disappear into indented code on a blank Markdown line. A leading
+  comment on the same line no longer hides an include from the editor.
+
+### Known limitations
+
+- In Markdown, moving or inserting diagrams can show the wrong drawing
+  with manual or on-save updates. With more than 200 diagrams, edits
+  can appear immediately. Use the default update mode or clear the
+  render cache to refresh all diagrams.
+- With on-save updates, saved diagram text can stay in memory until
+  you clear the render cache.
+- Updating image links can duplicate an image when a reference
+  definition or a character reference supplies the managed fragment.
+  Use an inline image with a literal `#plantuml-local` fragment.
+- A multiline caption or styled note can be mistaken for diagram code.
+  This can prevent preview or export and affect message grouping.
 
 ## [1.2.2] - 2026-12-19
 
@@ -1420,9 +1473,8 @@ API the declared floor does not have.
 
 The floor is inherited: `@kkdev92/vscode-ext-kit` 7.0.0 raised its own
 `engines.vscode` to `^1.138.0`, and every extension built on it declares at least
-the same. Nothing this extension does changed — no command, setting, view or
-behaviour is different from 0.9.x. Installations on an older VS Code keep 0.9.x
-and stop receiving updates.
+the same. Installations on an older VS Code keep 0.9.x and stop receiving
+updates.
 
 ### Changed
 
@@ -1430,6 +1482,8 @@ and stop receiving updates.
   `@types/vscode` at `~1.138.0` to match.
 - `@kkdev92/vscode-ext-kit` `^6.0.0` → `^7.0.0`. The only change in that major is
   the VS Code floor; the API it exposes is byte-for-byte what 6.1.0 exposed.
+- The bundled diagram engine, `@plantuml/core`, moved from 1.2026.7 to
+  1.2026.8. The worker's `happy-dom` dependency moved from 20.14.0 to 20.14.3.
 
 ## [0.9.0] - 2026-09-14
 
@@ -1765,7 +1819,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/kkdev92/plantuml-local/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/kkdev92/plantuml-local/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/kkdev92/plantuml-local/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/kkdev92/plantuml-local/compare/v1.1.0...v1.2.0

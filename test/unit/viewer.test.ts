@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DiagramCalls, DiagramRender, DrawnElements } from '../../src/core/types';
+import { DrawingFailure } from '../../src/includes/drawings';
 import { DiagramViewer, parsePlace, parseRequest, viewerBody, type ViewerDeps } from '../../src/viewer/viewer';
 
 /** A panel that keeps what it is sent. */
@@ -47,6 +48,7 @@ function makeDeps(
       entry: (name, line) => `${name} (line ${String(line)})`,
       rendering: 'rendering',
       rendered: (name) => `rendered ${name}`,
+      unreadable: 'Could not render the diagram',
       gone: 'gone',
       choose: 'choose',
       empty: 'empty',
@@ -597,6 +599,23 @@ describe('DiagramViewer and the source of its diagram', () => {
 });
 
 describe('DiagramViewer not updated', () => {
+  it.each(['engine', 'renderer'])('reports both a late %s error and the pending edit', async (kind) => {
+    let finish = (): void => undefined;
+    const svg = readFileSync(join(__dirname, 'fixtures/engine-output/syntax-error.svg'), 'utf8');
+    const render = vi.fn(() => new Promise<string>((resolve, reject) => {
+      finish = () => kind === 'engine' ? resolve(svg) : reject(new Error('drawing failed'));
+    }));
+    const panel = makePanel();
+    const viewer = new DiagramViewer(panel, makeDeps({ render }), 'one', 'file:///one.puml');
+    const drawing = viewer.show('@startuml\nA -> B\nbad\n@enduml', 0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await viewer.stale('not updated');
+    finish();
+    await drawing;
+    const reason = kind === 'engine' ? /Syntax Error.*not updated/ : /drawing failed.*not updated/;
+    expect(panel.sent.at(-1)).toMatchObject({ error: true, text: expect.stringMatching(reason), spoken: expect.stringMatching(reason) });
+  });
+
   it('keeps the diagram, saying it is not updated, also when a drawing lands afterwards', async () => {
     let finish: (svg: string) => void = () => undefined;
     const render = vi
@@ -765,6 +784,36 @@ describe('viewerBody', () => {
 });
 
 describe('DiagramViewer and the files its diagram includes', () => {
+  it.each([true, false])('reports a change during the first drawing even if it fails (saved: %s)', async (saved) => {
+    const path = '/ws/docs/common.puml';
+    let finish = (): void => undefined;
+    const render = (): Promise<DiagramRender> => new Promise((resolve, reject) => {
+      finish = () => saved
+        ? reject(new DrawingFailure('page in fragment', { requests: [], libraries: [] }, [path]))
+        : resolve({ svg: '<svg/>', failedIncludes: new Map(), dependencies: [path] });
+    });
+    const deps = makeDeps({ render });
+    const viewer = new DiagramViewer(makePanel(), deps, 'one', 'file:///one.puml');
+    const drawing = viewer.show('@startuml\n!include common.puml\n@enduml', 0);
+    await vi.waitFor(() => expect(deps.render).toHaveBeenCalledOnce());
+    const react = vi.fn();
+    viewer.filesChanged(new Map([[path, saved]]), react);
+    viewer.filesChanged(new Map([['/unrelated', true]]), react);
+    expect(react).not.toHaveBeenCalled();
+    finish();
+    await drawing;
+    expect(react).toHaveBeenCalledExactlyOnceWith(saved ? 'saved' : 'edited');
+  });
+
+  it('tracks dependencies even on the first failed draw', async () => {
+    const path = '/ws/docs/common.puml';
+    const error = new DrawingFailure('page in fragment', { requests: [], libraries: [] }, [path]);
+    const viewer = new DiagramViewer(makePanel(), makeDeps({ render: () => Promise.reject(error) }), 'one', 'file:///one.puml');
+    await viewer.show('@startuml\n!include common.puml\n@enduml', 0);
+    expect(viewer.dependsOn(new Map([[path, true]]))).toBe('saved');
+    expect(viewer.dependsOn(new Map([['/ws/docs/other.puml', true]]))).toBe('none');
+  });
+
   it('tells whether changed files are ones the diagram shown includes', async () => {
     const panel = makePanel();
     const deps = makeDeps({

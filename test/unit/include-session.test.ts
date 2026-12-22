@@ -287,6 +287,9 @@ describe('includeAccess', () => {
 describe('hasLocalInclude', () => {
   it.each([
     ['!include common.puml', true],
+    ["/' shared '/ !include common.puml", true],
+    ["/' shared '/ !theme local from themes", true],
+    ["/' example\n!include common.puml\n'/", false],
     ['  !include_once ./a.puml', true],
     ['!include_many $file', true],
     ['!INCLUDE common.puml', true],
