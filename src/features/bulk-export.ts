@@ -4,6 +4,7 @@ import { Workspace, type ModuleBuilder, type OperationContext, type WorkspaceSer
 import * as vscode from 'vscode';
 
 import { COMMANDS } from '../core/constants';
+import { plainText } from '../core/messages';
 import { findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
 import { OutputBuffer } from '../export/buffer';
 import {
@@ -75,10 +76,12 @@ async function runBulkExport(
   // Part of a document is never exported as if it were the whole.
   if (blocks.filter((block) => block.name !== null).length > MAX_BULK_DIAGRAMS) {
     void context.notify.warn(
-      context.l10n.t(
-        '{0} has more than {1} named diagrams, too many to export at once. Export them one at a time instead.',
-        workspace.relativePath(document.textDocument.uri),
-        String(MAX_BULK_DIAGRAMS)
+      plainText(
+        context.l10n.t(
+          '{0} has more than {1} named diagrams, too many to export at once. Export them one at a time instead.',
+          workspace.relativePath(document.textDocument.uri),
+          String(MAX_BULK_DIAGRAMS)
+        )
       )
     );
     return null;
@@ -91,7 +94,7 @@ async function runBulkExport(
       blocks,
       (done, total, name) => {
         report.report({
-          message: `${name} (${String(done + 1)}/${String(total)})`,
+          message: plainText(`${name} (${String(done + 1)}/${String(total)})`),
           increment: total === 0 ? 0 : 100 / total,
         });
       }
@@ -564,9 +567,11 @@ export function registerFolderExport(module: ModuleBuilder): void {
         listed.push(context.l10n.t('…and {0} more', String(documents.length - listed.length)));
       }
       const answer = await context.notify.info(
-        named === 1
-          ? context.l10n.t('Export the named diagram in {0}?', where)
-          : context.l10n.t('Export {0} named diagrams in {1}?', String(named), where),
+        plainText(
+          named === 1
+            ? context.l10n.t('Export the named diagram in {0}?', where)
+            : context.l10n.t('Export {0} named diagrams in {1}?', String(named), where)
+        ),
         {
           modal: true,
           detail: [context.l10n.t('Source files: {0}', String(documents.length)), ...listed].join('\n'),
@@ -606,7 +611,7 @@ export function registerFolderExport(module: ModuleBuilder): void {
                 }
                 const document = workspace.relativePath(plan.uri);
                 report.report({
-                  message: `${document} (${String(index + 1)}/${String(plans.length)})`,
+                  message: plainText(`${document} (${String(index + 1)}/${String(plans.length)})`),
                   increment: 100 / plans.length,
                 });
                 const documentDeps = exporterDeps(context, renderer, palettes, settings, exports, workspace, plan.uri, snapshot);

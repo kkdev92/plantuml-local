@@ -3,6 +3,18 @@ import { BUNDLED_LIBRARIES, bundledLibrary } from './libraries';
 /** The diagram would lose the pages that follow a break in a local file. */
 export const INCLUDED_PAGES = 'An included file introduces a page break (newpage). Split the pages into separate diagrams.';
 
+/**
+ * `message` as VS Code is to show it: as text. In a notification, a progress
+ * message and the prompt of an input box, VS Code draws `[text](target)` as a
+ * link, and one to `command:` runs the command. A diagram, a file name or an
+ * error can hold one, so a character of no width keeps the two brackets that
+ * make the link apart. The lint asks for this around every message that is
+ * not a fixed text (eslint.config.mjs).
+ */
+export function plainText(message: string): string {
+  return message.replaceAll('](', ']\u200B(');
+}
+
 /** Localises known renderer errors and warnings, preserving unknown details. */
 export interface MessageLocalizer {
   t(message: string, ...args: string[]): string;

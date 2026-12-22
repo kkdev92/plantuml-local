@@ -4,6 +4,7 @@ import { Workspace, type ModuleBuilder, type OperationContext, type WorkspaceSer
 import * as vscode from 'vscode';
 
 import { CONFIG } from '../core/constants';
+import { plainText } from '../core/messages';
 import type { DrawnInputs } from '../core/types';
 import { checkDiagrams, type FolderCheck, type FoundProblem } from '../diagnostics/folder-check';
 import { MAX_BULK_DIAGRAMS } from '../export/exporter';
@@ -146,9 +147,11 @@ async function goToProblem(
   }
   if (changed) {
     void context.notify.warn(
-      l10n.t(
-        '{0} changed after its diagrams were checked, so the problem may be on another line now. Check the folder again.',
-        workspace.relativePath(uri)
+      plainText(
+        l10n.t(
+          '{0} changed after its diagrams were checked, so the problem may be on another line now. Check the folder again.',
+          workspace.relativePath(uri)
+        )
       )
     );
   }
@@ -271,7 +274,7 @@ export function registerFolderCheck(module: ModuleBuilder): void {
         return;
       }
       if (total === 0 && !hasFragments) {
-        void context.notify.info(l10n.t('No diagrams to check in {0}.', where));
+        void context.notify.info(plainText(l10n.t('No diagrams to check in {0}.', where)));
         return;
       }
 
@@ -330,7 +333,7 @@ export async function checkFolderSources(
         stopped: () => signal.aborted,
         progress: (document, done, total) => {
           report.report({
-            message: `${workspace.relativePath(vscode.Uri.parse(document))} (${String(done + 1)}/${String(total)})`,
+            message: plainText(`${workspace.relativePath(vscode.Uri.parse(document))} (${String(done + 1)}/${String(total)})`),
             increment: 100 / total,
           });
         },

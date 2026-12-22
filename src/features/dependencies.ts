@@ -10,6 +10,7 @@ import {
 import * as vscode from 'vscode';
 
 import { CONFIG } from '../core/constants';
+import { plainText } from '../core/messages';
 import { hasStartLine } from '../core/shape';
 import { checkSource, type ProblemLabels } from '../diagnostics/problems';
 import { DependencyView, type ViewDiagram } from '../includes/dependency-view';
@@ -110,7 +111,7 @@ export function registerDependencies(module: ModuleBuilder): void {
     execute: async (context: OperationContext, args, { view }): Promise<void> => {
       const said = await view.open(args[0]);
       if (said !== undefined) {
-        void context.notify.info(said);
+        void context.notify.info(plainText(said));
       }
     },
   });
@@ -120,7 +121,7 @@ export function registerDependencies(module: ModuleBuilder): void {
     execute: async (context: OperationContext, args, { view }): Promise<void> => {
       const said = await view.goToInclude(args[0]);
       if (said !== undefined) {
-        void context.notify.info(said);
+        void context.notify.info(plainText(said));
       }
     },
   });

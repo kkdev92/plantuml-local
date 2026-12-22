@@ -4,6 +4,7 @@ import type { OperationContext } from '@kkdev92/vscode-ext-kit';
 import * as vscode from 'vscode';
 
 import { EXTENSION_ID, EXTENSION_NAME, PACKAGE_ID } from '../core/constants';
+import { plainText } from '../core/messages';
 
 /** A button on a notification, and what it does. */
 export interface NoticeAction {
@@ -22,7 +23,7 @@ export async function notifyWith(
   message: string,
   actions: readonly NoticeAction[]
 ): Promise<void> {
-  const choice = await context.notify[severity](message, {
+  const choice = await context.notify[severity](plainText(message), {
     actions: actions.map((action, index) => ({ title: action.title, value: index })),
   });
   if (choice !== undefined) {

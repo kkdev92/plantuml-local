@@ -18,7 +18,7 @@ import {
   waitFor,
   waitForRender,
 } from './helpers/extension-harness';
-import type { TextEditorStub, WebviewPanelStub } from './helpers/vscode-stub';
+import { asSeen, MESSAGE_LINK, type TextEditorStub, type WebviewPanelStub } from './helpers/vscode-stub';
 import { isInputManifest, shippedRenderer } from '../../src/export/manifest';
 import { HELP_ENGINE } from '../../src/language/hover';
 
@@ -3303,6 +3303,21 @@ describe('export (dist)', () => {
         expect(vscodeStub._test.diagnostics.has('file:///c/checked/a.md')).toBe(false);
         expect(vscodeStub._test.diagnostics.has('file:///c/checked/sub/b.puml')).toBe(false);
       });
+    });
+
+    it('names the file being checked as it is named, with no link in it', async () => {
+      const uri = 'file:///c/linked/[here](command:one).puml';
+      vscodeStub._test.writtenFiles.set(uri, '@startuml\nA -> B\n@enduml');
+      const before = vscodeStub._test.progressMessages.length;
+      try {
+        await check('file:///c/linked');
+      } finally {
+        vscodeStub._test.writtenFiles.delete(uri);
+      }
+      const [message, ...rest] = vscodeStub._test.progressMessages.slice(before);
+      expect(rest).toEqual([]);
+      expect(asSeen(message)).toBe('linked/[here](command:one).puml (1/1)');
+      expect(message).not.toMatch(MESSAGE_LINK);
     });
 
     it('lists the problems from its message, and goes to the line of the one picked', async () => {

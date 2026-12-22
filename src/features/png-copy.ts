@@ -13,6 +13,7 @@ import {
 import * as vscode from 'vscode';
 
 import { EXTENSION_ID } from '../core/constants';
+import { plainText } from '../core/messages';
 import { notationNotes, preparePng, type PngSource } from '../export/exporter';
 import { parsePngCopyRequest, pngCopyBody } from '../viewer/png-copy';
 import { CopyPng, Settings } from './contracts';
@@ -204,7 +205,7 @@ export function registerPngCopy(module: ModuleBuilder): void {
         void operations.run(`${EXTENSION_ID}.pngCopy.copied`, async (copied) => {
           const message = copied.l10n.t('Copied the diagram to the clipboard.');
           copied.logger.info(message);
-          await copied.notify.info(message);
+          await copied.notify.info(plainText(message));
         });
       });
       panel.show({

@@ -76,6 +76,22 @@ const importDirection = Object.entries(READS).map(([folder, { folders, vscode = 
   },
 }));
 
+// VS Code draws `[text](command:…)` as a link that runs the command in a
+// notification, a progress message and the prompt of an input box. So a text
+// goes there as a fixed one, `l10n.t('…')` with no values, or through
+// plainText (src/core/messages.ts).
+const FIXED_OR_PLAIN = (at) =>
+  `:not([${at}.callee.name='plainText']):not([${at}.callee.property.name='t'][${at}.arguments.length=1])`;
+const plainMessages = [
+  `CallExpression:matches([callee.object.name='notify'], [callee.object.property.name='notify'])${FIXED_OR_PLAIN('arguments.0')}`,
+  `CallExpression[callee.property.name='report'] > ObjectExpression > Property[key.name='message']${FIXED_OR_PLAIN('value')}`,
+  `CallExpression[callee.object.property.name='progress'] > ObjectExpression > Property[key.name='title']${FIXED_OR_PLAIN('value')}`,
+  `CallExpression[callee.object.property.name='ask'] > ObjectExpression > Property[key.name='prompt']${FIXED_OR_PLAIN('value')}`,
+].map((selector) => ({
+  selector,
+  message: 'VS Code would draw a link written in this text: pass it through plainText (src/core/messages.ts).',
+}));
+
 export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
@@ -100,6 +116,10 @@ export default tseslint.config(
     },
   },
   ...importDirection,
+  {
+    files: ['src/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...plainMessages] },
+  },
   {
     // The tests are held to the same rules, but for these, which their idioms break.
     files: ['test/**/*.ts'],

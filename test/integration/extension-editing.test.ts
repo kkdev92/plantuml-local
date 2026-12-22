@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { makeEditor, NAMED_BLOCK, vscodeStub, waitFor } from './helpers/extension-harness';
-import type {
-  CodeActionStub,
-  CodeLensStub,
-  CompletionItemStub,
-  DiagnosticStub,
-  TextEditorStub,
-  WebviewPanelStub,
+import {
+  asSeen,
+  MESSAGE_LINK,
+  type CodeActionStub,
+  type CodeLensStub,
+  type CompletionItemStub,
+  type DiagnosticStub,
+  type TextEditorStub,
+  type WebviewPanelStub,
 } from './helpers/vscode-stub';
 
 describe('Insert Diagram Template (dist)', () => {
@@ -594,6 +596,46 @@ describe('copying SVG text (dist)', () => {
     expect(vscodeStub._test.notifications.error.slice(errors)).toEqual([
       expect.stringMatching(/^Could not copy the diagram: PlantUML error on line 4: /) as unknown,
     ]);
+  });
+
+  const HOSTILE = '[here](command:workbench.action.quickOpen?%5B%22seen%22%5D)';
+
+  it.each([
+    ['an assertion', `!assert 1 == 2 : "Press ${HOSTILE} to repair"`],
+    ['the path of an include', `!include ${HOSTILE}`],
+    ['the name of a theme', `!theme ${HOSTILE}`],
+  ])('says %s as written, with no link in it', async (_what, line) => {
+    vscodeStub._test.setActiveEditor(
+      makeEditor('file:///c/copylink/flows.puml', ['@startuml', line, 'Alice -> Bob', '@enduml'].join('\n'), 2, { languageId: 'plantuml' })
+    );
+    const errors = vscodeStub._test.notifications.error.length;
+    try {
+      await run();
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+    }
+    const [message, ...rest] = vscodeStub._test.notifications.error.slice(errors);
+    expect(rest).toEqual([]);
+    expect(message).toMatch(/^Could not copy the diagram: /);
+    expect(asSeen(message)).toContain(HOSTILE);
+    expect(message).not.toMatch(MESSAGE_LINK);
+  });
+
+  it('asks for a new name in the place of one that holds a link', async () => {
+    const editor = makeEditor('file:///c/namelink/doc.md', [`\`\`\`plantuml ${HOSTILE}`, '@startuml', 'A -> B', '@enduml', '```'].join('\n'), 0);
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.openDocument(editor.document);
+    const prompts = vscodeStub._test.inputBoxPrompts.length;
+    try {
+      await vscodeStub._test.registeredCommands.get('plantumlLocal.assignDiagramName')?.('file:///c/namelink/doc.md', 0, 1);
+    } finally {
+      vscodeStub._test.setActiveEditor(undefined);
+      vscodeStub._test.closeDocument(editor.document);
+    }
+    const [prompt, ...rest] = vscodeStub._test.inputBoxPrompts.slice(prompts);
+    expect(rest).toEqual([]);
+    expect(asSeen(prompt)).toContain(`replaces ${HOSTILE} and`);
+    expect(prompt).not.toMatch(MESSAGE_LINK);
   });
 
   it('says when the clipboard does not take the text, and asks where to put the cursor', async () => {

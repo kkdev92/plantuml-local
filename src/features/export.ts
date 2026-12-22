@@ -10,6 +10,7 @@ import {
 import * as vscode from 'vscode';
 
 import { COMMANDS, CONFIG, CONTEXT_KEYS } from '../core/constants';
+import { plainText } from '../core/messages';
 import { blockAtLine, cachedBlocks, isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { exportOne, prepareSvg, type ExportFormat, type ExporterDeps, type ExportResult } from '../export/exporter';
 import type { ExportLedger } from '../export/history';
@@ -36,10 +37,11 @@ import { exportDirectory, type L10n, type SettingsReader } from './settings';
 /** Prompts for a file name for a block that does not carry one. */
 async function askForName(context: OperationContext, format: ExportFormat): Promise<string | null> {
   const name = await context.ask.text({
-    prompt:
+    prompt: plainText(
       format === 'svg'
         ? context.l10n.t('File name for the exported SVG (without .svg)')
-        : context.l10n.t('File name for the exported PNG (without .png)'),
+        : context.l10n.t('File name for the exported PNG (without .png)')
+    ),
     placeHolder: 'my-diagram',
     validate: (value: string) =>
       isValidBlockName(value)
@@ -264,7 +266,7 @@ export async function copyBlock(
   // What the diagram was drawn without, if anything, is said with it.
   const message = [context.l10n.t('Copied the diagram as SVG text.'), ...prepared.notes].join(' ');
   context.logger.info(message);
-  await (prepared.notes.length > 0 ? context.notify.warn(message) : context.notify.info(message));
+  await (prepared.notes.length > 0 ? context.notify.warn(plainText(message)) : context.notify.info(plainText(message)));
 }
 
 /** Declares the commands that export a diagram or copy its SVG, and the action of a diagram's lens. */

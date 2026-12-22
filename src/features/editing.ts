@@ -13,6 +13,7 @@ import { COMMANDS, CONFIG, EXTENSION_ID, EXTENSION_NAME } from '../core/constant
 import { isValidBlockName } from '../document/blocks';
 import { findColors, hexOf, rgbOf } from '../core/colors';
 import { splitLines } from '../core/lines';
+import { plainText } from '../core/messages';
 import { documentColumnOf, documentLineOf } from '../core/positions';
 import { TEMPLATES } from '../language/completion';
 import { templatePlace } from '../language/templates';
@@ -296,7 +297,7 @@ export function registerEditing(module: ModuleBuilder): void {
           logger.info(message);
         },
         warn: (message: string, buttons: readonly string[]): Promise<number | undefined> =>
-          notify.warn(message, { actions: buttons.map((title, value) => ({ title, value })) }),
+          notify.warn(plainText(message), { actions: buttons.map((title, value) => ({ title, value })) }),
         openExcludeSetting: (): Promise<unknown> =>
           commands.execute('workbench.action.openSettings', `@id:${EXTENSION_ID}.${CONFIG.WORKSPACE_SYMBOLS_EXCLUDE}`),
         enabled: (folder: vscode.Uri): boolean =>
@@ -429,9 +430,11 @@ export function registerEditing(module: ModuleBuilder): void {
     if (place.kind === 'refused') {
       // Short enough for the one line a notification without a button shows.
       void context.notify.warn(
-        place.reason === 'diagram'
-          ? context.l10n.t('Templates cannot be inserted inside an existing diagram.')
-          : context.l10n.t('Templates cannot be inserted in comments or other code blocks.')
+        plainText(
+          place.reason === 'diagram'
+            ? context.l10n.t('Templates cannot be inserted inside an existing diagram.')
+            : context.l10n.t('Templates cannot be inserted in comments or other code blocks.')
+        )
       );
       return;
     }
@@ -553,10 +556,11 @@ export function registerDiagramCommands(module: ModuleBuilder): void {
     }
 
     const name = await context.ask.text({
-      prompt:
+      prompt: plainText(
         target.current === null
           ? context.l10n.t('Diagram name (used as the exported file name)')
-          : context.l10n.t('New diagram name (replaces {0} and is used as the exported file name)', target.current),
+          : context.l10n.t('New diagram name (replaces {0} and is used as the exported file name)', target.current)
+      ),
       placeHolder: 'my-diagram',
       validate: (value: string) =>
         isValidBlockName(value)

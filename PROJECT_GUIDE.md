@@ -388,6 +388,13 @@ A hover in a diagram can show text from the document and the files it includes: 
 - The built-in help of directives, kinds of diagram, themes, icons, the snippets of the completion, and style properties and skinparams ships with the extension, and nothing is fetched to show it; the names of the style properties are read from the bundled engine when the extension is built.
 - To say which file an include reads, a hover asks for it as a render does, under the checks of *Included files are chosen by the extension* below.
 
+### Messages show the text of documents as text
+
+VS Code reads its notifications, progress messages and the prompts of its input boxes for links: `[text](target)` is drawn as one, and a `command:` target runs that VS Code command, with the arguments it carries, when the link is clicked. What an error, a file name or the name of a diagram says there comes from the documents: the message of an `!assert`, the path of an `!include`, the name of a `!theme`.
+
+- Each message that is not a fixed text goes through `plainText` (`src/core/messages.ts`), which puts a character of no width between the two brackets that make a link. The text is shown as it is written, and nothing in it can be clicked.
+- `npm run lint` refuses a message that does neither (`plainMessages` in `eslint.config.mjs`).
+
 ### Remote references are rejected up front
 
 `!include https://…` and `!theme … from https://…` never reach the engine; the block renders an explanatory message instead.

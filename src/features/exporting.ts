@@ -11,7 +11,7 @@ import type { OutputRead } from '../export/freshness';
 import type { ExportLedger } from '../export/history';
 import { shippedRenderer } from '../export/manifest';
 import { recheckInputs, type InputChange } from '../export/recheck';
-import { errorMessage } from '../core/messages';
+import { errorMessage, plainText } from '../core/messages';
 import { replaceFile } from '../export/rename';
 import type { ReplayReason } from '../export/replay';
 import { HELP_ENGINE } from '../language/hover';
@@ -412,7 +412,7 @@ function confirmReplace(
         : []),
     ];
     return context.notify.warn(
-      context.l10n.t('{0} already exists and has different contents. Overwrite it?', fileOf(only)),
+      plainText(context.l10n.t('{0} already exists and has different contents. Overwrite it?', fileOf(only))),
       { modal: true, ...(detail.length > 0 ? { detail: detail.join('\n\n') } : {}), actions }
     );
   }
@@ -429,7 +429,7 @@ function confirmReplace(
       : []),
   ];
   return context.notify.warn(
-    context.l10n.t('{0} files already exist and have different contents. Overwrite them?', String(targets.length)),
+    plainText(context.l10n.t('{0} files already exist and have different contents. Overwrite them?', String(targets.length))),
     { modal: true, detail: detail.join('\n\n'), actions }
   );
 }
