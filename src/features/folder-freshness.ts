@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 
 import { COMMANDS } from '../core/constants';
 import { sha256 } from '../core/digest';
+import { plainText } from '../core/messages';
 import { MAX_BULK_DIAGRAMS } from '../export/exporter';
 import { MAX_DOCUMENTS } from '../export/folder';
 import { checkFreshness, FRESHNESS_LIMITS, type FreshnessReport, type FreshnessRow } from '../export/freshness';
@@ -224,7 +225,7 @@ function registerCheck(module: ModuleBuilder, command: typeof CheckFolderExportF
             return 'cancelled';
           }
           const uri = vscode.Uri.parse(path);
-          report.report({ message: workspace.relativePath(uri), increment: 100 / documents.length });
+          report.report({ message: plainText(workspace.relativePath(uri)), increment: 100 / documents.length });
           const source = await readFolderSource(uri, plantUml).catch(() => undefined);
           if (source === undefined) {
             unreadable.push(workspace.relativePath(uri));

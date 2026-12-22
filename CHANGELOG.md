@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-22
+
+### Security
+
+- **A link written in a diagram is no longer a link in the extension's
+  messages.** VS Code draws `[text](target)` in a notification or a prompt as
+  a link, and one to a `command:` runs that VS Code command when it is
+  clicked. The message of an `!assert`, the path of an `!include`, the name
+  of a `!theme`, the name of a Markdown diagram and the name of a file were
+  put there as written, so copying, exporting or naming a diagram of someone
+  else's could show a link that ran a command of their choice, in Restricted
+  Mode too. Nothing ran without a click. These texts are now shown as text.
+
 ## [1.3.0] - 2026-12-22
 
 **After updating**, check existing exports and enable SVG auto export
@@ -1819,7 +1832,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/kkdev92/plantuml-local/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/kkdev92/plantuml-local/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/kkdev92/plantuml-local/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/kkdev92/plantuml-local/compare/v1.2.0...v1.2.1

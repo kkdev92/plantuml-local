@@ -15,7 +15,7 @@ import * as vscode from 'vscode';
 
 import { CONFIG, EXTENSION_ID, VIEWER_DEBOUNCE_MS, VIEWER_TYPE, VIEWER_URI_CONTEXT } from '../core/constants';
 import { preparePng, type ExportFormat } from '../export/exporter';
-import { errorMessage } from '../core/messages';
+import { errorMessage, plainText } from '../core/messages';
 import { openSession } from '../includes/host';
 import { diagramCalls } from '../language/diagram-calls';
 import { macroSources } from '../language/macro-sources';
@@ -217,7 +217,7 @@ export function registerViewers(module: ModuleBuilder): void {
                     return write('svg', context, capture(now), now);
                   }
                 }
-                await context.notify.warn(changed);
+                await context.notify.warn(plainText(changed));
               }));
             },
             // Chosen on the page, which this viewer has just read the file for.
@@ -228,7 +228,7 @@ export function registerViewers(module: ModuleBuilder): void {
                   return;
                 }
                 if (line === null) {
-                  await context.notify.warn(changed);
+                  await context.notify.warn(plainText(changed));
                   return;
                 }
                 await showAt(live, line);
@@ -260,7 +260,7 @@ export function registerViewers(module: ModuleBuilder): void {
             }
             const line = viewer.elementLine(place);
             if (line === null) {
-              await context.notify.warn(changed);
+              await context.notify.warn(plainText(changed));
               return;
             }
             await showAt(live, line);
@@ -277,7 +277,7 @@ export function registerViewers(module: ModuleBuilder): void {
             return undefined;
           }
           if (!live || live !== available()) {
-            await context.notify.warn(l10n.t('{0} was not opened: it is no longer there.', name));
+            await context.notify.warn(plainText(l10n.t('{0} was not opened: it is no longer there.', name)));
             return undefined;
           }
           synchronize(live);

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 
 import { COMMANDS } from '../core/constants';
+import { plainText } from '../core/messages';
 import {
   checkFreshness,
   type FreshnessDeps,
@@ -284,7 +285,7 @@ async function showFreshness(
     ),
   ];
   if (items.length === 0) {
-    void context.notify.info(l10n.t('No exported images were found for the diagrams of {0}.', file));
+    void context.notify.info(plainText(l10n.t('No exported images were found for the diagrams of {0}.', file)));
     return;
   }
   const picked = await context.ask.one(items, {

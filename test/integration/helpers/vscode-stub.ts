@@ -10,6 +10,16 @@
  */
 
 /**
+ * What VS Code draws as a link in a notification, a progress message and the
+ * prompt of an input box, where a `command:` link runs the command
+ * (src/vs/base/common/linkedText.ts).
+ */
+export const MESSAGE_LINK = /\[([^\]]+)\]\(((?:https?:\/\/|command:|file:)[^)\s]+)(?: (["'])(.+?)(\3))?\)/i;
+
+/** A message as it is seen: without the character of no width that keeps a link from being one. */
+export const asSeen = (message: string | undefined): string => (message ?? '').replaceAll('\u200B', '');
+
+/**
  * Shape of `vscode.LogOutputChannel`. The kit's logger defaults to
  * `channelMode: 'log'`, so it creates the channel with `{ log: true }` and
  * calls the per-level methods instead of `appendLine`.
@@ -930,6 +940,8 @@ export interface VscodeStub {
     inputBoxReply: string | null;
     /** Prompts shown, for asserting that one was (or was not) raised. */
     inputBoxPrompts: string[];
+    /** What the progress notifications were told, in order. */
+    progressMessages: string[];
     /**
      * What the next quick pick answers with: the label to accept, `null`
      * dismisses. Defaults to dismissal, like the input box.
@@ -1135,6 +1147,7 @@ export function createVscodeStub(): VscodeStub {
   const hooks = {
     inputBoxReply: null as string | null,
     inputBoxPrompts: [] as string[],
+    progressMessages: [] as string[],
     quickPickReply: null as string | null,
     quickPicksShown: [] as { title: string | undefined; labels: string[] }[],
     shownDocuments: [] as { uri: string; line: number | undefined; column?: number }[],
@@ -1772,7 +1785,14 @@ export function createVscodeStub(): VscodeStub {
       },
       withProgress: async (_options, task) =>
         task(
-          { report: () => undefined },
+          {
+            report: (value) => {
+              const { message } = value as { message?: string };
+              if (message !== undefined) {
+                hooks.progressMessages.push(message);
+              }
+            },
+          },
           { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => undefined }) }
         ),
       createQuickPick: () => {
@@ -2103,6 +2123,7 @@ export function createVscodeStub(): VscodeStub {
         hooks.inputBoxReply = value;
       },
       inputBoxPrompts: hooks.inputBoxPrompts,
+      progressMessages: hooks.progressMessages,
       get quickPickReply() {
         return hooks.quickPickReply;
       },

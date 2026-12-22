@@ -3,6 +3,7 @@
 import type { OperationContext, WorkspaceService } from '@kkdev92/vscode-ext-kit';
 import * as vscode from 'vscode';
 
+import { plainText } from '../core/messages';
 import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
 import type { ArtifactKey } from '../export/history';
 import { refuseUntrusted } from './notices';
@@ -84,7 +85,7 @@ async function chooseMarkdownDocument(
 
   const open = vscode.workspace.textDocuments.filter(isMarkdownFile);
   if (open.length === 0) {
-    void context.notify.warn(words.none);
+    void context.notify.warn(plainText(words.none));
     return null;
   }
   if (open.length === 1) {
@@ -229,9 +230,11 @@ export async function diagramAtCursor(context: OperationContext, document: Activ
   const block = atCursor ?? (blocks.length === 1 ? (blocks[0] ?? null) : null);
   if (block === null) {
     await context.notify.warn(
-      document.textDocument.languageId === 'plantuml'
-        ? context.l10n.t('Place the cursor in the source code of the diagram you want to export.')
-        : context.l10n.t('Place the cursor inside the PlantUML code block you want to export.')
+      plainText(
+        document.textDocument.languageId === 'plantuml'
+          ? context.l10n.t('Place the cursor in the source code of the diagram you want to export.')
+          : context.l10n.t('Place the cursor inside the PlantUML code block you want to export.')
+      )
     );
   }
   return block;

@@ -14,7 +14,7 @@ import { realpath } from 'node:fs/promises';
 import * as vscode from 'vscode';
 
 import { AUTO_EXPORT_DELAY_MS, COMMANDS, CONFIG } from '../core/constants';
-import { RENDER_STOPS } from '../core/messages';
+import { plainText, RENDER_STOPS } from '../core/messages';
 import { blockAtLine, isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { lookAtOutput, sameLook, type OutputLook, type OutputRefusal } from '../export/auto-export';
 import { SaveSync, stopsToTell, watchedFiles, type SyncOutcome, type SyncStop } from '../export/auto-sync';
@@ -559,7 +559,7 @@ export function registerAutoExport(module: ModuleBuilder): void {
         'A later version of PlantUML Local keeps the SVG auto export permissions of this workspace, so they are left as they are.'
       );
       if (!permits.writable()) {
-        void context.notify.warn(laterVersion);
+        void context.notify.warn(plainText(laterVersion));
         return;
       }
       const disableButton: NoticeAction = {
@@ -668,7 +668,7 @@ export function registerAutoExport(module: ModuleBuilder): void {
           : [l10n.t('Automatic export is turned off on this computer: nothing is exported until it is turned on in Settings.')]),
       ];
       // VS Code adds a Cancel button to a modal, which answers undefined.
-      const answer = await context.notify.warn(l10n.t('Allow SVG auto export for {0}?', name), {
+      const answer = await context.notify.warn(plainText(l10n.t('Allow SVG auto export for {0}?', name)), {
         modal: true,
         detail: detail.join('\n\n'),
         actions: [{ title: l10n.t('Allow'), value: 'allow' as const }],
@@ -739,14 +739,14 @@ export function registerAutoExport(module: ModuleBuilder): void {
         }
         case 'changed':
           void context.notify.warn(
-            l10n.t('{0} or its SVG file changed while asking, so SVG auto export was not allowed. Run the command again.', name)
+            plainText(l10n.t('{0} or its SVG file changed while asking, so SVG auto export was not allowed. Run the command again.', name))
           );
           return;
         case 'full':
           await refuse(full, [disableButton]);
           return;
         case 'later-version':
-          void context.notify.warn(laterVersion);
+          void context.notify.warn(plainText(laterVersion));
           return;
         case 'not-saved':
           await notifyWith(
@@ -758,19 +758,23 @@ export function registerAutoExport(module: ModuleBuilder): void {
           return;
         case 'history-full':
           void context.notify.warn(
-            l10n.t(
-              'SVG auto export was not allowed for {0}: the export history of this workspace is full, so {1} could not be recorded as its export.',
-              name,
-              svgFile
+            plainText(
+              l10n.t(
+                'SVG auto export was not allowed for {0}: the export history of this workspace is full, so {1} could not be recorded as its export.',
+                name,
+                svgFile
+              )
             )
           );
           return;
         case 'history-later-version':
           void context.notify.warn(
-            l10n.t(
-              'SVG auto export was not allowed for {0}: a later version of PlantUML Local keeps the export history of this workspace, so {1} could not be recorded as its export.',
-              name,
-              svgFile
+            plainText(
+              l10n.t(
+                'SVG auto export was not allowed for {0}: a later version of PlantUML Local keeps the export history of this workspace, so {1} could not be recorded as its export.',
+                name,
+                svgFile
+              )
             )
           );
           return;
@@ -865,9 +869,11 @@ export function registerAutoExport(module: ModuleBuilder): void {
       }
       const [only] = chosen;
       await context.notify.info(
-        chosen.length === 1 && only !== undefined
-          ? l10n.t('SVG auto export is disabled for {0}. Its SVG file is left as it is.', only.key.name)
-          : l10n.t('SVG auto export is disabled for {0} diagrams. Their SVG files are left as they are.', String(chosen.length))
+        plainText(
+          chosen.length === 1 && only !== undefined
+            ? l10n.t('SVG auto export is disabled for {0}. Its SVG file is left as it is.', only.key.name)
+            : l10n.t('SVG auto export is disabled for {0} diagrams. Their SVG files are left as they are.', String(chosen.length))
+        )
       );
     },
   });
