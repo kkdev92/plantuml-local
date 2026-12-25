@@ -58,6 +58,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   comment further right, keeps its colours in the editor. From about twenty
   spaces in a row it could lose them, and colouring the line took some tenths
   of a second at each edit.
+- **A diagram with a no-break space is drawn whole.** With one (U+00A0) in a
+  label, a title or an included file, a Markdown preview showed the error
+  `Entity 'nbsp' not defined` in place of the diagram. The preview of a
+  PlantUML file and an export had only the part before that text, and nothing
+  said so. It is now drawn as a space. One written as `<U+00A0>` or `&#160;`
+  shows a message that says what to write in its place.
 - **A document that is not open is read as VS Code would open it.** Exporting
   or checking a folder, and an export on save, read it as UTF-8 whatever
   `files.encoding` says. The text of a Shift_JIS document was drawn as
@@ -100,6 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engine takes for it first, and count the arguments after the cursor too. In a
   title, a header or a footer, the completion offers only names that start with
   `$`, as in a note.
+- An `!includesub` whose file is in a variable, and an `!include` after a
+  no-break space, are now read.
 - With the search of a preview open, a diagram drawn again as you type keeps
   its place and its zoom. A preview hidden right after scrolling comes back at
   the place it was scrolled to.

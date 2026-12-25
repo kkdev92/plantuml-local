@@ -16,6 +16,9 @@ the line it is on:
   written inline, or a diagram embedded with `{{ … }}`. Formulas in
   `<math>` or `<latex>` tags and in `@startmath` and `@startlatex` blocks
   appear as plain text.
+- a no-break space written as `<U+00A0>` or `&#160;`, or an empty line in a C4
+  label, at which the drawing would be cut short: `<U+0020>` draws a space
+  there. One typed as the character itself is drawn as a space;
 - content the bundled engine does not render: a second diagram in a block,
   the pages after `newpage` or `@newpage`, including forms such as `newpage: Next`;
 - a diagram with no `@enduml` line, which is drawn anyway — a quick fix on that

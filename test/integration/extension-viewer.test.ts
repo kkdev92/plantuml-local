@@ -812,6 +812,27 @@ describe('viewer (dist)', () => {
     panel.dispose();
   });
 
+  it('says why a diagram whose drawing is cut short is not shown, and draws none', async () => {
+    const text = ['@startuml', '!include <C4/C4_Container>', 'Person(u, "User")', 'System(s, "Shop")', 'Rel(u, s, "one\\n\\ntwo")', '@enduml'].join('\n');
+    vscodeStub._test.setActiveEditor(makeEditor('file:///c/viewcut/c4.puml', text, 0, { languageId: 'plantuml' }));
+    const before = vscodeStub._test.webviewPanels.length;
+    await run('plantumlLocal.openPreview');
+    const panel = vscodeStub._test.webviewPanels[before]!;
+    try {
+      panel.receive({ type: 'ready' });
+      const statuses = (): { text?: string; error?: boolean; clear?: boolean }[] =>
+        posted(panel, 'status') as { text?: string; error?: boolean; clear?: boolean }[];
+      await waitFor(() => statuses().at(-1)?.error === true);
+      expect(statuses().at(-1)).toMatchObject({
+        text: expect.stringMatching(/^The drawing is cut short at a no-break space \(U\+00A0\), which C4 writes for an empty line in a label\./),
+        clear: true,
+      });
+      expect(posted(panel, 'render')).toEqual([]);
+    } finally {
+      panel.dispose();
+    }
+  });
+
   it('with onSave, says a changed file is not updated, and draws it again once it is saved', async () => {
     const editor = makeEditor('file:///c/viewsave/flows.puml', FLOWS, 1, { languageId: 'plantuml' });
     vscodeStub._test.setActiveEditor(editor);

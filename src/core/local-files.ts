@@ -11,14 +11,16 @@ import { codeLines } from './lines';
  * A line that may ask for a local file: `!include`, `!include_once` or
  * `!include_many` with anything but a library (`<…>`) or a URL, a variable
  * included; `!includesub` of a file (`file!PART`, where the sub of the
- * diagram itself has no `!`); `!theme … from` a folder rather than a
+ * diagram itself has no `!`), or of what a variable or a function gives,
+ * which may be one; `!theme … from` a folder rather than a
  * library or a URL. A source without one never makes the engine ask, so it
- * is drawn without a loader and shared between documents as before.
+ * is drawn without a loader and shared between documents as before. The
+ * engine skips a no-break space before a directive too.
  */
 const LOCAL_FILE_LINES: readonly RegExp[] = [
-  /^[ \t]*!include(?:_once|_many)?\b(?![ \t]*(?:<|https?:\/\/))/i,
-  /^[ \t]*!includesub[ \t]+[^<\s][^!\n]*!/i,
-  /^[ \t]*!theme[ \t]+\S.*?[ \t]from[ \t]+(?!<|https?:\/\/)\S/i,
+  /^[ \t\u00a0]*!include(?:_once|_many)?\b(?![ \t]*(?:<|https?:\/\/))/i,
+  /^[ \t\u00a0]*!includesub[ \t]+(?:[^<\s][^!\n]*!|[^<\s]*[$%])/i,
+  /^[ \t\u00a0]*!theme[ \t]+\S.*?[ \t]from[ \t]+(?!<|https?:\/\/)\S/i,
 ];
 
 const asksForLocalFile = (line: string): boolean => LOCAL_FILE_LINES.some((pattern) => pattern.test(line));

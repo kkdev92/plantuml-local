@@ -1254,6 +1254,28 @@ describe('DiagramViewer and the lines its drawing leads to', () => {
     expect(sent().areas).toEqual({ width: 200, height: 100, boxes: [10, 10, 40, 20, 10, 60, 40, 20, 30, 30, 0, 12, 30, 42, 0, 18] });
   });
 
+  it('leads to the line of a name written with a no-break space, which the engine is given as a space', async () => {
+    const { viewer, drawn, sent, choose } = make();
+    const text = ORDERS.replaceAll('Order', `"Order${String.fromCharCode(0xa0)}form"`);
+    drawn.render = {
+      ...drawing(),
+      elements: {
+        ...elements,
+        elements: [
+          { line: 1, kind: 'entity', name: 'Order form', uid: 'e1', ends: null, texts: ['C', 'Order form'], boxes: [10, 10, 40, 20] },
+          { line: 2, kind: 'entity', name: 'Line', uid: 'e2', ends: null, texts: ['C', 'Line'], boxes: [10, 60, 40, 20] },
+          { line: 3, kind: 'link', name: null, uid: 'l1', ends: ['e1', 'e2'], texts: [], boxes: [30, 30, 0, 12] },
+        ],
+      },
+    };
+    await viewer.show(text, 0);
+
+    expect(sent().areas?.boxes).toEqual([10, 10, 40, 20, 10, 60, 40, 20, 30, 30, 0, 12]);
+    // Found in the text as it is written.
+    expect(await choose(0, text)).toBe(1);
+    expect(await choose(2, text)).toBe(3);
+  });
+
   it('sends no places with a drawing that names no line', async () => {
     const { viewer, drawn, sent, choose } = make();
     drawn.render = '<svg>plain</svg>';

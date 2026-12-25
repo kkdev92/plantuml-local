@@ -315,6 +315,15 @@ describe('extension (dist)', () => {
     expect(html).toContain('not supported');
   });
 
+  it('says why a diagram whose drawing is cut short is not shown, and what to write', async () => {
+    const md = makeMd(() => '<pre></pre>');
+    api.extendMarkdownIt(md);
+    const html = await waitForRender(md, 'plantuml', '@startuml\nAlice -> Bob : one<U+00A0>two\nBob -> Carol : last\n@enduml');
+    expect(html).toContain('plantuml-error');
+    expect(html).toContain('The drawing is cut short at a no-break space (U+00A0). Write &lt;U+0020&gt; in its place.');
+    expect(html).not.toContain('<svg');
+  });
+
   it('re-renders in the dark palette after a theme change', async () => {
     const md = makeMd(() => '<pre></pre>');
     api.extendMarkdownIt(md);

@@ -237,6 +237,9 @@ The guides say how each part works, with examples:
   writes shows as an error under *Window* in the Output panel, not in the
   *PlantUML Local* output
 - Hyperlinks (`[[https://…]]`) are drawn as text, not as links
+- A no-break space (U+00A0) is drawn as a space. One written as `<U+00A0>`
+  or `&#160;`, or an empty line in a C4 label, shows a message instead of a
+  drawing cut short at it: write `<U+0020>` in its place
 - A diagram wider or taller than `plantumlLocal.maxSvgSize` pixels is not
   drawn; the setting defaults to PlantUML's 8192-pixel limit
 - Only the first error in a diagram is reported

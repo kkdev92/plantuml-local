@@ -231,6 +231,8 @@
   "Using a light background to keep this diagram readable.": "図が見やすくなるよう、明るい背景に切り替えて表示しています。",
   "Select a diagram": "表示する図を選択",
   "Rendering timed out. Try simplifying the diagram or reducing the number of included files.": "図の描画が制限時間内に完了しませんでした。図を簡略化するか、読み込むファイル数を減らしてみてください。",
+  "The drawing is cut short at a no-break space (U+00A0). Write <U+0020> in its place.": "図がノーブレークスペース（U+00A0）の所で途切れています。代わりに <U+0020> と書いてください。",
+  "The drawing is cut short at a no-break space (U+00A0), which C4 writes for an empty line in a label. Write <U+0020> on that line, also where \\n starts or ends the label.": "図がノーブレークスペース（U+00A0）の所で途切れています。C4 は、ラベルの中の空の行にこの文字を入れます。その行に <U+0020> と書いてください。ラベルの先頭や末尾に \\n があるときも同じです。",
   "The diagram renderer stopped unexpectedly. Run \"PlantUML Local: Clear Render Cache and Re-render\" to try again.": "図の描画処理が予期せず終了しました。「PlantUML Local: 描画キャッシュをクリアして再描画する」を実行して、もう一度試してください。",
   "Rendering stopped because PlantUML Local was deactivated.": "PlantUML Local が停止したため、図の描画を中止しました。",
   "PlantUML could not render this diagram. Check its source code and try again.": "図を描画できませんでした。ソースコードを確認して、もう一度試してください。",

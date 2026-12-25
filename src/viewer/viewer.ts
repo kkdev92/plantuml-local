@@ -46,6 +46,7 @@ import { DrawingFailure } from '../includes/drawings';
 import { changeTo } from '../includes/tracking';
 import { drawReadable } from '../render/palette';
 import { blamesSource, recognizeEngineError, recognizeEngineWarnings } from '../render/engine-error';
+import { forEngine } from '../render/no-break-spaces';
 import { drawnTitle } from '../render/title';
 
 /** What the viewer needs of its panel. */
@@ -734,7 +735,8 @@ export class DiagramViewer {
         return;
       }
       this.renderedToken = this.targetToken;
-      const places = before === null ? elementLines(elements, shape.source, read) : null;
+      // By the lines as the engine had them, which are where the document has them.
+      const places = before === null ? elementLines(elements, forEngine(shape.source), read) : null;
       this.places =
         places === null ? null : { targetToken: this.targetToken, generation, lines: places.lines, text: splitLines(shape.source) };
       await this.send({

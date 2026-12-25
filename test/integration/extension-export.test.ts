@@ -1820,6 +1820,29 @@ describe('export (dist)', () => {
       expect(vscodeStub._test.writtenFiles.has('file:///c/problems/images/broken-one.svg')).toBe(false);
     });
 
+    it('writes no part of a diagram whose drawing is cut short, and says what to write, as the Problems panel does', async () => {
+      const uri = 'file:///c/cutshort/doc.md';
+      const block = ['```plantuml cut-short', '@startuml', 'A -> B : one<U+00A0>two', 'B -> C : last', '@enduml', '```'].join('\n');
+      const editor = makeEditor(uri, block, 1);
+      const reason = 'The drawing is cut short at a no-break space (U+00A0). Write <U+0020> in its place.';
+      vscodeStub._test.setActiveEditor(editor);
+
+      await exportSvg();
+
+      expect(vscodeStub._test.notifications.error.at(-1)).toBe(`Could not export the diagram: ${reason}`);
+      expect(vscodeStub._test.writtenFiles.has('file:///c/cutshort/images/cut-short.svg')).toBe(false);
+
+      vscodeStub._test.openDocument(editor.document);
+      try {
+        await waitFor(() => (vscodeStub._test.diagnostics.get(uri) ?? []).length > 0, 30_000);
+        expect(vscodeStub._test.diagnostics.get(uri)).toMatchObject([
+          { code: 'PLLOCAL-RUN002', message: reason, severity: vscodeStub.DiagnosticSeverity.Error, range: { start: { line: 1 } } },
+        ]);
+      } finally {
+        vscodeStub._test.closeDocument(editor.document);
+      }
+    });
+
     it('writes the diagram and reports that the formula is plain text', async () => {
       const block = ['```plantuml formula', '@startuml', 'A -> B : <math>x</math>', '@enduml', '```'].join('\n');
       vscodeStub._test.setActiveEditor(makeEditor('file:///c/formula/doc.md', block, 1));
