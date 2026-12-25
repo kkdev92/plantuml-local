@@ -108,6 +108,26 @@ export interface LinkCall {
 }
 
 /**
+ * What the local files a diagram includes may draw
+ * (src/language/diagram-calls.ts). The engine names a line of a file as it
+ * names one of the diagram, by its number alone.
+ */
+export interface IncludedText {
+  /** The lines the includes read of each file, by their number in it, counted from 0; '' for one they do not read. */
+  files: readonly (readonly string[])[];
+  /**
+   * The texts that calls and values give, in the files and in the diagram,
+   * for what may draw one from a line that does not write it: the line of a
+   * file's procedure that `$service(shop)` runs. Each has the line of the
+   * diagram that gives it first, that of the first include for one in a
+   * file. What a line of the diagram declares with a keyword is left out.
+   */
+  given: ReadonlyMap<string, number>;
+  /** The names that lines above the first include declare with a keyword, each with its line: there before any file was read. */
+  above: ReadonlyMap<string, number>;
+}
+
+/**
  * What the calls of a diagram tell of what is drawn, which the engine names
  * a line of a library or of a procedure for (src/language/diagram-calls.ts).
  */
@@ -118,6 +138,8 @@ export interface DiagramCalls {
   linked: readonly LinkCall[];
   /** The calls of the procedures the diagram defines, in their order. */
   procedures: readonly ProcedureCall[];
+  /** What the local files it includes may draw, when it includes any. */
+  included?: IncludedText;
 }
 
 /** A file of a bundled library the engine read, by the key it looked up. */

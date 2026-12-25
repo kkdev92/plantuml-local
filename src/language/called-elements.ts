@@ -78,12 +78,19 @@ const QUOTED = /^"([^"]*)"$/;
  */
 const PUT_TOGETHER = /[$"]|%\p{L}/u;
 
+/** What the call that starts the line `text` calls, and the column of that name; null where none does. */
+export function callAtStart(text: string): { name: string; start: number } | null {
+  const call = CALL.exec(text);
+  const name = call?.[1];
+  return call === null || name === undefined ? null : { name, start: call[0].length - 1 - name.length };
+}
+
 /**
- * Where a call starts a line of `read`, by the index of the line: a line
- * of the diagram itself, outside a comment, a note and the like, and
- * outside the body of a definition.
+ * Where a call starts a line of `read`, by the index of the line, with the
+ * name called: a line of the diagram itself, outside a comment, a note and
+ * the like, and outside the body of a definition, or in one (`inBodies`).
  */
-function callLines(read: DiagramText): { index: number; start: number }[] {
+export function callLines(read: DiagramText, inBodies = false): { index: number; name: string; start: number }[] {
   const { lines, numbers } = read.diagram;
   const bodies = declarationsOf(lines, numbers).filter(
     (declaration): declaration is Definition => declaration.type === 'definition' && hasBody(declaration)
@@ -91,17 +98,17 @@ function callLines(read: DiagramText): { index: number; start: number }[] {
   // A body never closed holds every line after it.
   const inBody = (line: number): boolean =>
     bodies.some(({ line: from, last }) => from < line && (last === from || line <= last));
-  const found: { index: number; start: number }[] = [];
+  const found: { index: number; name: string; start: number }[] = [];
   lines.forEach((text, index) => {
-    const call = CALL.exec(text);
+    const call = callAtStart(text);
     if (
       call !== null &&
       read.code.has(index) &&
       read.typed[index]?.whole === false &&
       lineType(text) === 'plain' &&
-      !inBody(numbers[index] ?? index)
+      inBody(numbers[index] ?? index) === inBodies
     ) {
-      found.push({ index, start: call[0].length - 1 - (call[1] ?? '').length });
+      found.push({ index, ...call });
     }
   });
   return found;

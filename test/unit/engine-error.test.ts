@@ -84,6 +84,7 @@ describe('recognizeEngineError', () => {
           line: null,
           origin: 'parts/broken.puml',
           trail: [{ origin: 'parts/broken.puml', line: 4 }],
+          sourceLine: 3,
         });
       });
 
@@ -97,6 +98,7 @@ describe('recognizeEngineError', () => {
             { origin: 'inc/outer.iuml', line: 2 },
             { origin: 'deep/inner.iuml', line: 3 },
           ],
+          sourceLine: 4,
         });
       });
 

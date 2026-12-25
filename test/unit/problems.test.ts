@@ -308,6 +308,26 @@ describe('renderProblems', () => {
       ]);
     });
 
+    it.each([
+      ['the second of two alike', ['!$x = 1', '!include_many part.puml', '!$x = 2', '!include_many part.puml'], 5],
+      ['one on the side of a condition that is read', ['!if (1 == 2)', '!include part.puml', '!else', '!include part.puml', '!endif'], 5],
+      ['one whose path is a variable', ['!$file = "part.puml"', 'Alice -> Bob', '!include $file'], 4],
+      ['one in a procedure, whose path is an argument', ['!procedure $load($file)', '!include $file', '!endprocedure', '$load("part.puml")'], 3],
+    ])('puts the problem on the include the engine came to the file by: %s', (_which, lines, sourceLine) => {
+      const { block, check } = at('@startuml', ...lines, '@enduml');
+      const requests = [{ path: 'part.puml', from: null, id: '/real/part.puml', file: '/ws/part.puml' }];
+      const svg = tracedImage('Syntax Error?', sourceLine, ['part.puml', 2]);
+      expect(renderProblems(block, check, { svg, requests }, LABELS)).toEqual([
+        {
+          line: 2 + sourceLine,
+          severity: 'error',
+          code: PROBLEM_CODES.SYN001,
+          message: 'Syntax Error? (part.puml, line 2)',
+          related: { file: '/ws/part.puml', line: 1, message: 'Syntax Error?' },
+        },
+      ]);
+    });
+
     it('names none when the requests do not tell which file it is, or the engine names no file', () => {
       const { block, check } = at('@startuml', '!include parts/broken.puml', '@enduml');
       const svg = tracedImage('Syntax Error?', 2, ['parts/broken.puml', 4]);

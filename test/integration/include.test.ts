@@ -10,6 +10,8 @@ import { drawReadable, ThemePalettes } from '../../src/render/palette';
 import { includeDirectives, includedFileOf, includeLineOf, includePathOf } from '../../src/includes/directives';
 import { IncludeSession, type IncludeAccess } from '../../src/includes/session';
 import { withIncludeReason } from '../../src/includes/describe';
+import { diagramCalls } from '../../src/language/diagram-calls';
+import { LibraryDeclarations, macroSources } from '../../src/language/macro-sources';
 import { elementLines } from '../../src/viewer/element-lines';
 
 /**
@@ -102,6 +104,51 @@ describe('local includes through the built worker', () => {
     expect(places?.lines.filter((line) => line === 3)).toHaveLength(1);
   });
 
+  it('leads nowhere from what an included file draws, though the line of that number uses it', async () => {
+    const libraries = new LibraryDeclarations(join(__dirname, '../../dist/declarations'));
+    /** The line of the diagram each element with a name leads to, after `!include model.puml` on its line 1. */
+    const led = async (file: readonly string[], ...lines: string[]): Promise<Record<string, number | null>> => {
+      await writeFile(join(root, 'docs', 'model.puml'), file.join('\n'));
+      const source = ['@startuml', '!include model.puml', ...lines, '@enduml'].join('\n');
+      const session = new IncludeSession(access, () => undefined);
+      const { svg, elements } = await client.draw(source, false, session.load);
+      expect(recognizeEngineError(svg)).toBeNull();
+      const calls = await diagramCalls(source, () =>
+        Promise.resolve(macroSources(new IncludeSession(access, () => undefined), libraries, () => false))
+      );
+      const places = elementLines(elements, source, calls);
+      return Object.fromEntries(
+        (elements?.elements ?? []).flatMap(({ name, boxes }) => {
+          const at = places?.boxes.findIndex((_, index) => index % 4 === 0 && [0, 1, 2, 3].every((side) => places.boxes[index + side] === boxes[side])) ?? -1;
+          return name === null || boxes.length === 0 ? [] : [[name, places?.lines[at / 4] ?? null]];
+        })
+      );
+    };
+
+    // Declared in the file, used on the lines of those numbers here.
+    expect(
+      await led(["' shared", 'participant shop', 'participant customer', 'participant db'], 'shop -> customer : order', 'customer -> db : save', 'db -> web : ask')
+    ).toEqual({ shop: null, customer: null, db: null, web: 4 });
+    // Drawn by a line of a procedure of the file, a value or a constant of it.
+    const procedure = ["' shared", '', '!procedure $service($name)', 'participant $name', '!endprocedure'];
+    expect(await led(procedure, '$service(shop)', 'shop -> web : ask', 'web -> db : save')).toEqual({ shop: null, web: 3, db: 4 });
+    expect(await led(['!$name = "shop"', '', 'participant $name'], 'shop -> web : ask')).toEqual({ shop: null, web: 2 });
+    expect(await led(['!define SHOP shop', '', 'participant SHOP'], 'shop -> web : ask')).toEqual({ shop: null, web: 2 });
+    // An icon of a bundled library, named by the line of the file that calls it.
+    expect(
+      await led(
+        ['!include <azure/AzureCommon>', '!include <azure/Compute/AzureFunction>', 'AzureFunction(fn, "Orders", "Node")'],
+        'fn --> [store]',
+        'rectangle web'
+      )
+    ).toEqual({ fn: null, store: 2, web: 3 });
+    // A file that only sets the look takes nothing from the diagram.
+    expect(await led(['skinparam shadowing false', '!$color = "red"', 'skinparam participant {', 'BackgroundColor $color', '}'], 'participant shop', 'shop -> web : ask')).toEqual({
+      shop: 2,
+      web: 3,
+    });
+  });
+
   it('keeps only local message boxes when an include reuses both the line and the participants', async () => {
     const source = ['@startuml', 'participant A', 'participant B', 'A -> B : local', '!include events.iuml',
       'A -> B : reply', '@enduml'].join('\n');
@@ -178,6 +225,7 @@ describe('local includes through the built worker', () => {
       // A byte order mark, CRLF, a comment over two lines and an empty line above the wrong one.
       const marked = ["/' shared", "lines '/", '', 'Oda -> Pat', WRONG, ''].join('\r\n');
       await writeFile(join(docs, 'marked.puml'), `${String.fromCharCode(0xfeff)}${marked}`);
+      await writeFile(join(docs, 'again.puml'), `!if ($again == 1)\n${WRONG}\n!endif\nSam -> Tia\n`);
       await writeFile(join(docs, 'macro.puml'), `!procedure $wrong()\n${WRONG}\n!endprocedure\n`);
       await writeFile(join(docs, 'faulty-whole.puml'), `@startuml\nQuin -> Rae\n${WRONG}\n@enduml\n`);
       await writeFile(join(docs, 'faulty-two.puml'), `@startuml\nA -> B\n@enduml\n@startuml(id=SECOND)\n${WRONG}\n@enduml\n`);
@@ -205,6 +253,19 @@ describe('local includes through the built worker', () => {
       const trail = recognizeEngineError(svg)?.trail;
       expect(trail).toBeDefined();
       expect(includedFileOf(trail ?? [], asked)).toEqual({ file: join(root, 'docs', ...file), line });
+    });
+
+    it.each([
+      ['a file', ['Zed -> Yan', '!include faulty.puml'], 3],
+      ['a file included by an included file', ['Zed -> Yan', '!include parts/through.puml'], 3],
+      ['a file named through a variable', ['!$file = "faulty.puml"', '!include $file'], 3],
+      ['a file wrong the second time it is included', ['!$again = 0', '!include_many again.puml', '!$again = 1', '!include_many again.puml'], 5],
+      ['a file included on the other side of a condition', ['!if (1 == 2)', '!include faulty.puml', '!else', '!include faulty.puml', '!endif'], 5],
+      ['a file a procedure includes', ['!procedure $load($file)', '!include $file', '!endprocedure', '$load("faulty.puml")'], 3],
+      ['a file of a list', ['!$files = ["parts/inner.puml", "faulty.puml"]', '!foreach $file in $files', '!include $file', '!endfor'], 4],
+    ])('is traced to the line of the diagram that includes %s', async (_what, lines, line) => {
+      const { svg } = await draw(...lines);
+      expect(recognizeEngineError(svg)).toMatchObject({ line: null, sourceLine: line });
     });
 
     it.each([

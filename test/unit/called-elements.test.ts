@@ -463,7 +463,63 @@ describe('diagramCalls', () => {
     expect((await read([CONTEXT, 'Person(customer, "Customer")']))?.declared).toEqual([{ name: 'customer', line: 1 }]);
   });
 
-  it('reads nothing, and tells nothing, where no line of the diagram starts with a call', async () => {
+  it('tells the lines of the local files a diagram includes, and the texts that calls and values give, but for what the diagram declares', async () => {
+    const files = {
+      'parts.iuml': ['@startuml', 'participant other', '@enduml', '@startuml', '!$name = "shop"', 'participant $name', '$box(  db, "Orders" )', '@enduml'],
+    };
+    const found = await read(
+      ['@startuml', '!define WEB web', '!include parts.iuml!1', 'participant "The queue" as queue', '$box($alias = [Web app], $label="The queue")', '$box(queue)', 'shop -> db : ask', '@enduml'],
+      () => Promise.resolve(sourcesOf(files))
+    );
+    expect(found?.included?.files).toEqual([['', '', '', '', '!$name = "shop"', 'participant $name', '$box(  db, "Orders" )', '']]);
+    const given = new Map(found?.included?.given);
+    expect(['shop', 'db', 'Orders', 'web', 'Web app', 'The queue'].map((text) => given.get(text))).toEqual([2, 2, 2, 1, 4, 4]);
+    // Declared by its line, and only written in a message.
+    expect(['queue', 'ask', ''].map((text) => given.has(text))).toEqual([false, false, false]);
+    // What stood before a file was read: a line that always runs, above the first include.
+    const above = ['@startuml', 'package "All" {', 'participant one', '}', '!if %true()', 'participant two', '!endif', '!include parts.iuml', 'participant three', '@enduml'];
+    expect([...((await read(above, () => Promise.resolve(sourcesOf(files))))?.included?.above ?? [])]).toEqual([['All', 1], ['one', 2]]);
+    // Nothing to tell where no file was read.
+    expect(await read(['@startuml', '!include gone.iuml', '@enduml'], () => Promise.resolve(sourcesOf()))).toEqual({ declared: [], linked: [], procedures: [] });
+  });
+
+  it('leaves out a call the text may leave out, where the body of another definition or a file calls the same with a text of it', async () => {
+    const lines = [
+      '@startuml',
+      CONTEXT,
+      '!procedure $make($n, $t)',
+      'rectangle "$t" as $n',
+      '!endprocedure',
+      '!procedure $both($n, $to)',
+      '$make($n, "Shop")',
+      'System($to, "To")',
+      'Rel($n, $to, "asks")',
+      '!endprocedure',
+      '!if %true()',
+      '$both(shop, db)',
+      '!else',
+      '$make(shop, "Shop")',
+      'System(db, "DB")',
+      'Rel(shop, db, "asks")',
+      '$make(web, "Web")',
+      '!endif',
+      '$make(own, "Own")',
+      '@enduml',
+    ];
+    const told = async (source: readonly string[], files: Record<string, string[]> = {}): Promise<number[][]> => {
+      const found = await read(source, () => Promise.resolve(sourcesOf(files)));
+      return [found?.declared ?? [], found?.linked ?? [], found?.procedures ?? []].map((calls) => calls.map(({ line }) => line));
+    };
+    // The one no other line gives a text of is the one that makes it, and so is one that always runs.
+    expect(await told(lines)).toEqual([[], [], [11, 16, 18]]);
+    // Without the call in a body, each is the only one that runs its lines.
+    expect(await told(lines.map((line, index) => (index > 5 && index < 9 ? '' : line)))).toEqual([[14], [15], [11, 13, 16, 18]]);
+    // A file calls it too.
+    const included = ['@startuml', '!procedure $make($n)', 'class $n', '!endprocedure', '!include uses.iuml', '!if %true()', '$make(shop)', '$make(web)', '!endif', '@enduml'];
+    expect(await told(included, { 'uses.iuml': ['$make(shop)'] })).toEqual([[], [], [7]]);
+  });
+
+  it('reads nothing, and tells nothing, where no line of the diagram starts with a call or includes a local file', async () => {
     expect(await read(['@startuml', 'class Order', 'Order --> Line : add(x)', '@enduml'], asked)).toBeNull();
     // A call before the start line is not the diagram's.
     expect(await read(['Person(early, "E")', '@startuml', 'class Order', '@enduml'], asked)).toBeNull();

@@ -106,6 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engine takes for it first, and count the arguments after the cursor too. In a
   title, a header or a footer, the completion offers only names that start with
   `$`, as in a note.
+- An error in a file that a diagram includes twice is shown at the include that
+  led to it. *Go to Element Source* no longer leads from what an included file
+  draws to an unrelated line of the diagram.
 - An `!includesub` whose file is in a variable, and an `!include` after a
   no-break space, are now read.
 - With the search of a preview open, a diagram drawn again as you type keeps
