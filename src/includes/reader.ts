@@ -3,6 +3,7 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
 import type { InputOrigin } from '../core/types';
+import { entersVersionControl } from './path-policy';
 import { isWithin } from './resolver';
 
 /**
@@ -13,8 +14,9 @@ import { isWithin } from './resolver';
  * with `lstat`, and a symbolic link or a junction anywhere on the way is
  * refused: a link inside the folder can point anywhere. Checking only the
  * file would not do, because a file reached through a Windows junction is
- * not a link itself. The real path then has to lie under the root too, and
- * it is the file's identity: two spellings of one file are one file. Going
+ * not a link itself. The real path then has to lie under the root too, in
+ * no folder of version control, whatever short name led there, and it is
+ * the file's identity: two spellings of one file are one file. Going
  * to the file an include names (targets.ts) finds it the same way, without
  * reading it.
  *
@@ -31,6 +33,8 @@ export type ReadRefusal =
   | 'link'
   /** Its real path is outside the workspace folder. */
   | 'outside'
+  /** Its real path is in a `.git`, `.hg` or `.svn` folder. */
+  | 'vcs'
   /** A folder, a device, a pipe: not a regular file. */
   | 'not-a-file'
   /** Larger than the bytes left to read. */
@@ -94,7 +98,7 @@ export async function reach(root: string, path: string): Promise<Reached> {
 export type Located =
   | { kind: 'file'; id: string; size: number }
   | { kind: 'missing' }
-  | { kind: 'refused'; refusal: Extract<ReadRefusal, 'link' | 'outside' | 'not-a-file' | 'unreadable'> };
+  | { kind: 'refused'; refusal: Extract<ReadRefusal, 'link' | 'outside' | 'vcs' | 'not-a-file' | 'unreadable'> };
 
 /** Finds `candidate`, a path under `root`, which is a real path, without reading it. */
 export async function locateIncludeFile(root: string, candidate: string): Promise<Located> {
@@ -113,6 +117,9 @@ export async function locateIncludeFile(root: string, candidate: string): Promis
   }
   if (!isWithin(root, id)) {
     return { kind: 'refused', refusal: 'outside' };
+  }
+  if (entersVersionControl(relative(root, id).split(sep))) {
+    return { kind: 'refused', refusal: 'vcs' };
   }
   return { kind: 'file', id, size: reached.info.size };
 }

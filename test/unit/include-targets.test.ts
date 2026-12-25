@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,6 +70,14 @@ describe('includeTarget', () => {
     ['/etc/hosts.txt', 'not relative'],
   ])('finds nothing for %j: %s', async (path) => {
     await expect(includeTarget(path, scope)).resolves.toBeNull();
+  });
+
+  it('goes into no folder of version control by the short name Windows gives it', async (context) => {
+    if (!existsSync(join(docs, 'GIT~1'))) {
+      context.skip();
+    }
+    await expect(includeTarget('GIT~1/x.puml', scope)).resolves.toBeNull();
+    await expect(includeEntries('GIT~1/', scope)).resolves.toEqual([]);
   });
 
   it('looks in the search folders in their order', async () => {

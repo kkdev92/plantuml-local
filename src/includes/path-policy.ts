@@ -8,7 +8,9 @@
  * are names that Windows reads differently from what they say — a reserved
  * device name, a trailing dot or space, an alternate data stream — and the
  * folders of version control. Whether what is left stays inside the
- * workspace folder is decided against real paths (resolver.ts, reader.ts).
+ * workspace folder is decided against real paths (resolver.ts, reader.ts),
+ * as is whether it goes into such a folder under a short name of Windows,
+ * `GIT~1` ({@link entersVersionControl}).
  *
  * `\` separates names as `/` does. Nothing is decoded: `%2f` is three
  * characters of a name, and no environment variable is expanded.
@@ -55,6 +57,11 @@ const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 /** With any extension: `nul.txt` and `nul.tar.gz` are `NUL` too. */
 const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?$/i;
 const VCS = /^\.(?:git|hg|svn)$/i;
+
+/** Whether one of `names`, those of a real path under the workspace folder, is a folder of version control. */
+export function entersVersionControl(names: readonly string[]): boolean {
+  return names.some((name) => VCS.test(name));
+}
 
 function hasControlCharacter(text: string): boolean {
   for (let index = 0; index < text.length; index++) {

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -225,6 +226,19 @@ describe('readIncludeFile', () => {
       kind: 'refused',
       refusal: 'link',
     });
+  });
+
+  it('refuses a file in a folder of version control, whatever the path calls it', async (context) => {
+    await mkdir(join(root, 'parts', '.git'));
+    await writeFile(join(root, 'parts', '.git', 'x.puml'), 'Eve -> Bob\n');
+    const refused = { kind: 'refused', refusal: 'vcs' };
+    expect(await readIncludeFile(root, join(root, 'parts', '.git', 'x.puml'), options())).toEqual(refused);
+    // The name Windows gives the folder beside its own, where the drive keeps such names.
+    const short = join(root, 'parts', 'GIT~1', 'x.puml');
+    if (!existsSync(short)) {
+      context.skip();
+    }
+    expect(await readIncludeFile(root, short, options())).toEqual(refused);
   });
 
   it('refuses a linked file', async (context) => {
