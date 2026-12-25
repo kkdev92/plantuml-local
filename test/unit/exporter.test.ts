@@ -1012,6 +1012,17 @@ describe('writeDocuments', () => {
     expect(deps.writeFile).toHaveBeenCalledOnce();
   });
 
+  it('draws no further diagram of a document once told to stop', async () => {
+    const deps = makeDeps();
+    const plan = planDocument(deps, DOC, 'images', findPlantUmlBlocks('```plantuml one\na\n```\n\n```plantuml two\nb\n```\n\n```plantuml three\nc\n```'));
+    let asked = 0;
+
+    const drawn = await drawDocument(deps, deps.buffer, plan, undefined, () => (asked += 1) > 1);
+
+    expect(drawn.drawings.map((drawing) => drawing.name)).toEqual(['one']);
+    expect(deps.render).toHaveBeenCalledOnce();
+  });
+
   it('stops writing once told to, and counts what it did not write', async () => {
     const deps = makeDeps();
     const drawn = [await drawMarkdown(deps, DOC, '```plantuml one\na\n```\n\n```plantuml two\nb\n```\n\n```plantuml three\nc\n```')];

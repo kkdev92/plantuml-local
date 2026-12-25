@@ -728,5 +728,59 @@ describe('diagram dependencies (dist)', () => {
         vscodeStub._test.openDocuments.splice(vscodeStub._test.openDocuments.indexOf(editor.document), 1);
       }
     });
+
+    it('is drawn from its document as VS Code opens it once that is closed, and left as it is when the document is not text in its encoding', async () => {
+      await mkdir(pathOf('docs/sync-closed'), { recursive: true });
+      await writeFile(pathOf('docs/sync-closed/part.iuml'), 'Alice -> Bob : before\n');
+      const lines = ['```plantuml orders', '@startuml', '!include part.iuml', 'Alice -> Bob : 注文', '@enduml', '```'];
+      const editor = onDisk('docs/sync-closed/doc.md', lines, 1);
+      const doc = uriOf('docs/sync-closed/doc.md');
+      const target = uriOf('docs/sync-closed/images/orders.svg');
+      const { warn } = vscodeStub._test.notifications;
+      const permits = (): unknown[] | undefined =>
+        (context.workspaceState.get('svgAutoExport') as { value: { permits: unknown[] } } | undefined)?.value.permits;
+      vscodeStub._test.openDocument(editor.document);
+      vscodeStub._test.setActiveEditor(editor);
+      await run('plantumlLocal.exportSvg');
+      vscodeStub._test.messageReply = 'Allow';
+      try {
+        await run('plantumlLocal.enableSvgAutoExport');
+      } finally {
+        vscodeStub._test.messageReply = null;
+      }
+      expect(permits()).toHaveLength(1);
+      vscodeStub._test.setConfiguration('autoExport.enabled', true);
+      vscodeStub._test.setActiveEditor(undefined);
+      vscodeStub._test.closeDocument(editor.document);
+      // 注文 in Shift_JIS.
+      const [before = '', after = ''] = lines.join('\n').split('注文');
+      vscodeStub._test.writtenFiles.set(doc, '');
+      vscodeStub._test.writtenBytes.set(doc, Buffer.concat([Buffer.from(before), Buffer.from([0x92, 0x8d, 0x95, 0xb6]), Buffer.from(after)]));
+      vscodeStub._test.encodings.set(doc, 'shift_jis');
+      try {
+        await save('docs/sync-closed/part.iuml', 'Alice -> Bob : after\n');
+        await until(() => vscodeStub._test.writtenFiles.get(target)?.includes('after') === true, 'exported once the included file was saved');
+        expect(vscodeStub._test.writtenFiles.get(target)).toContain('注文');
+
+        // Read as UTF-8 now, which it is not.
+        vscodeStub._test.encodings.delete(doc);
+        const svg = vscodeStub._test.writtenFiles.get(target);
+        const warns = warn.length;
+        await save('docs/sync-closed/part.iuml', 'Alice -> Bob : again\n');
+        await until(() => warn.length > warns, 'told');
+
+        expect(warn.slice(warns)).toEqual([
+          expect.stringMatching(
+            /^SVG auto export skipped orders\. .*docs\/sync-closed\/doc\.md could not be read: The file is not text in the encoding VS Code reads it with\. /
+          ),
+        ]);
+        expect(vscodeStub._test.writtenFiles.get(target)).toBe(svg);
+        expect(permits()).toHaveLength(1);
+      } finally {
+        vscodeStub._test.encodings.delete(doc);
+        vscodeStub._test.writtenFiles.delete(doc);
+        vscodeStub._test.writtenBytes.delete(doc);
+      }
+    });
   });
 });

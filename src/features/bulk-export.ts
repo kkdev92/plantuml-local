@@ -27,13 +27,13 @@ import { ReadSnapshot } from '../includes/snapshot';
 import type { RendererClient } from '../render/client';
 import type { ThemePalettes } from '../render/palette';
 import { ExportAllAndUpdateRefs, ExportAllSvg, ExportFolderPng, ExportFolderSvg, Settings } from './contracts';
-import { activeDocument, diagramsOf, withoutExtension, type ActiveDocument } from './documents';
+import { activeDocument, diagramsOf, textOnDisk, withoutExtension, type ActiveDocument } from './documents';
 import { announceExport, untrackedMessage } from './export';
 import { exporterDeps } from './exporting';
 import { notifyWith, refuseUntrusted, type NoticeAction } from './notices';
 import { lazyPngPanel } from './png-panel';
 import { Exports, Palettes, Renderer } from './services';
-import { exportDirectory, type SettingsReader } from './settings';
+import { exportDirectory, type L10n, type SettingsReader } from './settings';
 import { engineErrorMessage } from './words';
 
 /**
@@ -106,7 +106,7 @@ async function runBulkExport(
  * One summary notification for a bulk export, warnings when warranted.
  * `unnamedDiagrams` says how many of the unnamed are diagrams of PlantUML
  * files, which are named differently; `unnamedIn` is a document with one
- * of the unnamed.
+ * of the unnamed; `unread` counts what could not be read ({@link unreadCounts}).
  */
 async function reportOutcome(
   context: OperationContext,
@@ -114,7 +114,8 @@ async function reportOutcome(
   extra: readonly string[],
   forceWarn: boolean,
   unnamedDiagrams = 0,
-  unnamedIn?: vscode.Uri
+  unnamedIn?: vscode.Uri,
+  unread: readonly string[] = []
 ): Promise<void> {
   const messages: string[] = [];
   const exported = [...outcome.written, ...outcome.untracked];
@@ -162,6 +163,7 @@ async function reportOutcome(
       context.logger.warn(context.l10n.t('Could not export {0}: {1}', failure.name, String(failure.error)));
     }
   }
+  messages.push(...unread);
   // Naming is what keeps a file tied to its block across edits; a
   // positional name would move the moment a block is inserted above.
   const unnamedBlocks = outcome.unnamed - unnamedDiagrams;
@@ -188,7 +190,7 @@ async function reportOutcome(
 
   const summary = messages.join(' · ');
   context.logger.info(summary);
-  const incomplete = outcome.failed.length > 0 || outcome.untracked.length > 0 || leftOut.length > 0;
+  const incomplete = outcome.failed.length > 0 || outcome.untracked.length > 0 || leftOut.length > 0 || unread.length > 0;
   await announceExport(
     context,
     summary,
@@ -256,50 +258,99 @@ export async function chosenFolder(
  * open. A PlantUML file with no start line has none: it is lines for other
  * files to include.
  */
-export async function readFolderSource(uri: vscode.Uri, plantUml: boolean): Promise<FolderSource & { text: string; isDirty: boolean }> {
+export async function readFolderSource(
+  l10n: L10n,
+  uri: vscode.Uri,
+  plantUml: boolean
+): Promise<FolderSource & { text: string; isDirty: boolean }> {
   const open = vscode.workspace.textDocuments.find((candidate) => candidate.uri.toString() === uri.toString());
-  const text = open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+  const text = open?.getText() ?? (await textOnDisk(l10n, uri));
   const name = withoutExtension(uri.path.slice(uri.path.lastIndexOf('/') + 1));
   const blocks = !plantUml ? findPlantUmlBlocks(text) : hasStartLine(text) ? findFileDiagrams(text, name) : [];
   return { uri, blocks, plantUml, text, isDirty: open?.isDirty ?? false };
 }
 
 /** Keep only the diagrams when collecting many documents. */
-export async function folderSource(uri: vscode.Uri, plantUml: boolean): Promise<FolderSource> {
-  const { blocks } = await readFolderSource(uri, plantUml);
+export async function folderSource(l10n: L10n, uri: vscode.Uri, plantUml: boolean): Promise<FolderSource> {
+  const { blocks } = await readFolderSource(l10n, uri, plantUml);
   return { uri, blocks, plantUml };
+}
+
+/** A file or a folder under the one looked in that could not be read, and why. */
+export interface Unread {
+  uri: vscode.Uri;
+  kind: 'file' | 'folder';
+  error: unknown;
+}
+
+/**
+ * Names in the Output panel what of a folder could not be read, and why,
+ * and says how many files and folders that is, for the message about it.
+ */
+export function unreadCounts(context: OperationContext, workspace: WorkspaceService, unread: readonly Unread[]): string[] {
+  const { l10n, logger } = context;
+  for (const { uri, error } of unread) {
+    logger.warn(l10n.t('{0} could not be read: {1}', workspace.relativePath(uri), error instanceof Error ? error.message : String(error)));
+  }
+  const folders = unread.filter(({ kind }) => kind === 'folder').length;
+  const files = unread.length - folders;
+  return [
+    ...(files > 0 ? [l10n.t('Unreadable files: {0}', String(files))] : []),
+    ...(folders > 0 ? [l10n.t('Unreadable folders: {0}', String(folders))] : []),
+  ];
 }
 
 /**
  * The Markdown and PlantUML documents under `folder`, with or without
- * diagrams; null when there are too many, undefined once cancelled.
+ * diagrams, and the folders in it that could not be read; null when there
+ * are too many, undefined once cancelled.
  */
-export async function folderFiles(folder: vscode.Uri, signal: AbortSignal): Promise<FoundDocument[] | null | undefined> {
+export async function folderFiles(
+  folder: vscode.Uri,
+  signal: AbortSignal
+): Promise<{ documents: FoundDocument[]; unread: Unread[] } | null | undefined> {
+  const unread: Unread[] = [];
   const documents = await findDocuments(
     {
       readDirectory: async (path) => vscode.workspace.fs.readDirectory(vscode.Uri.parse(path)),
       join: (path, name) => vscode.Uri.joinPath(vscode.Uri.parse(path), name).toString(),
+      unread: (path, error) => {
+        unread.push({ uri: vscode.Uri.parse(path), kind: 'folder', error });
+      },
     },
     folder.toString(),
     () => signal.aborted
   );
-  return signal.aborted ? undefined : documents;
+  return signal.aborted ? undefined : documents === null ? null : { documents, unread };
 }
 
-/** Collect the diagrams in the files under the same limits as folderFiles. */
-export async function folderDocuments(folder: vscode.Uri, signal: AbortSignal): Promise<FolderSource[] | null | undefined> {
-  const documents = await folderFiles(folder, signal);
-  if (documents === null || documents === undefined) {
-    return documents;
+/**
+ * Collect the diagrams in the files under the same limits as folderFiles. A
+ * file that cannot be read does not keep the others from being: it is told of.
+ */
+export async function folderDocuments(
+  l10n: L10n,
+  folder: vscode.Uri,
+  signal: AbortSignal
+): Promise<{ sources: FolderSource[]; unread: Unread[] } | null | undefined> {
+  const found = await folderFiles(folder, signal);
+  if (found === null || found === undefined) {
+    return found;
   }
   const sources: FolderSource[] = [];
-  for (const document of documents) {
+  const unread = [...found.unread];
+  for (const document of found.documents) {
     if (signal.aborted) {
       return undefined;
     }
-    sources.push(await folderSource(vscode.Uri.parse(document.path), document.plantUml));
+    const uri = vscode.Uri.parse(document.path);
+    try {
+      sources.push(await folderSource(l10n, uri, document.plantUml));
+    } catch (error: unknown) {
+      unread.push({ uri, kind: 'file', error });
+    }
   }
-  return signal.aborted ? undefined : sources;
+  return signal.aborted ? undefined : { sources, unread };
 }
 
 /**
@@ -498,7 +549,7 @@ export function registerFolderExport(module: ModuleBuilder): void {
 
       const found = await context.progress.run(
         { title: context.l10n.t('Looking for diagrams…'), cancellable: true },
-        (_report, signal) => folderDocuments(folder, signal)
+        (_report, signal) => folderDocuments(context.l10n, folder, signal)
       );
       if (found === undefined) {
         return;
@@ -522,7 +573,7 @@ export function registerFolderExport(module: ModuleBuilder): void {
         );
         return;
       }
-      const sources = found.filter((source) => source.blocks.length > 0);
+      const sources = found.sources.filter((source) => source.blocks.length > 0);
       const named = sources.reduce((sum, source) => sum + source.blocks.filter((block) => block.name !== null).length, 0);
       if (named > MAX_BULK_DIAGRAMS) {
         void notifyWith(
@@ -538,6 +589,7 @@ export function registerFolderExport(module: ModuleBuilder): void {
         return;
       }
       const unnamedIn = sources.find((source) => source.blocks.some((block) => block.name === null))?.uri;
+      const unread = unreadCounts(context, workspace, found.unread);
       if (named === 0) {
         const unnamed = sources.reduce((sum, source) => sum + source.blocks.length, 0);
         await reportOutcome(
@@ -546,7 +598,8 @@ export function registerFolderExport(module: ModuleBuilder): void {
           [],
           false,
           unnamedDiagrams(sources),
-          unnamedIn
+          unnamedIn,
+          unread
         );
         return;
       }
@@ -574,7 +627,7 @@ export function registerFolderExport(module: ModuleBuilder): void {
         ),
         {
           modal: true,
-          detail: [context.l10n.t('Source files: {0}', String(documents.length)), ...listed].join('\n'),
+          detail: [context.l10n.t('Source files: {0}', String(documents.length)), ...listed, ...unread].join('\n'),
           actions: [{ title: context.l10n.t('Export'), value: 'export' as const }],
         }
       );
@@ -604,10 +657,12 @@ export function registerFolderExport(module: ModuleBuilder): void {
           try {
             // One panel draws every PNG: opened at the first, closed after the last.
             const pngs = lazyPngPanel(context.l10n, context.l10n.t('Creating PNG images…'));
+            // Closing the panel stops the export, as cancelling it does.
+            const stopped = (): boolean => signal.aborted || pngs.closed();
             try {
               for (const [index, plan] of plans.entries()) {
-                if (signal.aborted) {
-                  return undefined;
+                if (stopped()) {
+                  break;
                 }
                 const document = workspace.relativePath(plan.uri);
                 report.report({
@@ -618,20 +673,23 @@ export function registerFolderExport(module: ModuleBuilder): void {
                 const result = await drawDocument(
                   { ...documentDeps, toPng: (svg, width, height, background) => pngs.draw(svg, width, height, background) },
                   buffer,
-                  plan
+                  plan,
+                  undefined,
+                  stopped
                 );
-                // Several documents are exported, so each failure names its own.
-                drawn.push({
-                  ...result,
-                  failed: result.failed.map((failure) => ({ ...failure, name: `${document}: ${failure.name}` })),
-                });
+                // Several documents are exported, so what is said of each diagram names its own.
+                const named = <T extends { readonly name: string }>(diagram: T): T => ({ ...diagram, name: `${document}: ${diagram.name}` });
+                drawn.push({ ...result, drawings: result.drawings.map(named), failed: result.failed.map(named) });
               }
             } finally {
               pngs.dispose();
             }
-            // Nothing is written once cancelled before writing, and nothing more once cancelled during it.
+            // Nothing is written once stopped before writing, and nothing more once cancelled during it.
             if (signal.aborted) {
               return undefined;
+            }
+            if (pngs.closed()) {
+              return 'closed' as const;
             }
             return await writeDocuments(deps, buffer, drawn, () => signal.aborted);
           } finally {
@@ -642,7 +700,11 @@ export function registerFolderExport(module: ModuleBuilder): void {
       if (outcome === undefined || outcome === null) {
         return;
       }
-      await reportOutcome(context, outcome, [], false, unnamedDiagrams(sources), unnamedIn);
+      if (outcome === 'closed') {
+        await context.notify.warn(context.l10n.t('PNG export stopped because its panel was closed.'));
+        return;
+      }
+      await reportOutcome(context, outcome, [], false, unnamedDiagrams(sources), unnamedIn, unread);
     };
 
   module.commands.handle(ExportFolderSvg, {

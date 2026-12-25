@@ -46,7 +46,16 @@ import { ReadSnapshot } from '../includes/snapshot';
 import { pathKey } from '../includes/tracking';
 import type { ThemePalettes } from '../render/palette';
 import { DisableSvgAutoExport, EnableSvgAutoExport, Settings } from './contracts';
-import { diagramAtCursor, diagramsInText, diagramsOf, exportTarget, isDiagramFile, outputCandidates, pickDocument } from './documents';
+import {
+  diagramAtCursor,
+  diagramsInText,
+  diagramsOf,
+  exportTarget,
+  isDiagramFile,
+  outputCandidates,
+  pickDocument,
+  textOnDisk,
+} from './documents';
 import { problemsOrOutput } from './export';
 import { REPLAY_NAMED, exporterDeps, isDirtyAt, readOutputFile, replayReasonText } from './exporting';
 import { notifyWith, outputButton, problemsButton, settingsButton, type NoticeAction } from './notices';
@@ -278,7 +287,7 @@ async function exportOnSave(context: OperationContext, deps: SaveExportDeps, gen
   }
   let text: string;
   try {
-    text = open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+    text = open?.getText() ?? (await textOnDisk(l10n, uri));
   } catch (error: unknown) {
     return error instanceof vscode.FileSystemError && error.code === 'FileNotFound'
       ? end('gone', goneText(l10n, documentName, 0))

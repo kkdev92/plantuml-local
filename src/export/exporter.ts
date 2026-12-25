@@ -1165,17 +1165,22 @@ export interface DrawnDocument {
 
 /**
  * Draws what {@link planDocument} planned for a document, holding the
- * drawings in `buffer`, which the export lets go of once it ends.
+ * drawings in `buffer`, which the export lets go of once it ends. `stop` is
+ * asked before each diagram is drawn; the rest are left out once it says so.
  */
 export async function drawDocument(
   deps: ExporterDeps,
   buffer: OutputBuffer,
   plan: PlannedDocument,
-  onProgress?: (done: number, total: number, name: string) => void
+  onProgress?: (done: number, total: number, name: string) => void,
+  stop?: () => boolean
 ): Promise<DrawnDocument> {
   const drawings: Drawing[] = [];
   const failed: ExportResult[] = [...plan.failed];
   for (const [index, diagram] of plan.diagrams.entries()) {
+    if (stop?.() === true) {
+      break;
+    }
     onProgress?.(index, plan.diagrams.length, diagram.name);
     const drawing = await drawBlock(deps, buffer, plan.document, diagram, plan.format);
     if ('content' in drawing) {

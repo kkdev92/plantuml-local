@@ -99,7 +99,8 @@ an error in an included file has the place in that file after it, in the same
 form. *Go to Problem…* on the message lists the problems, and selecting one
 opens its file at the line. The lines are those of the files as they were
 checked: for a file whose diagrams have changed since, the list still goes to
-the line and says that the problem may have moved.
+the line and says that the problem may have moved. A file or a subfolder that
+could not be read is counted too, and the Output panel names it and says why.
 
 When the same problem code and message recur, the Output panel first
 lists each repeated problem with its count and first location, most

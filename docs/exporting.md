@@ -194,18 +194,23 @@ on its own *Copy* button.
 *Export All Diagrams in Folder as SVG*, also on a folder's right-click menu in
 the Explorer, does what *Export All Diagrams in File as SVG* does for every Markdown and
 PlantUML file under a folder, each into its own export directory, with the
-unsaved edits of open files. It skips `.git`, `.hg`, `.svn`, `node_modules`,
+unsaved edits of open files; the others are read as VS Code would open them, in
+the encoding `files.encoding` sets. It skips `.git`, `.hg`, `.svn`, `node_modules`,
 `dist` and `build` folders, follows no symbolic link or junction, and leaves out
 a PlantUML file without a start line, which only other files include. It asks
 before drawing, naming the documents, and then once for all the files it would
 replace. Diagrams headed for the same file — two documents beside each other
 naming a block alike — are all reported before anything is drawn, and none of
-them is written. A folder of more than 500 documents or 1,000 named diagrams is
-refused rather than exported in part. Cancelling while it draws writes nothing;
-cancelling while it writes stops before the next file. *Export All
-Diagrams in Folder as PNG*, beside it in the menu, writes PNGs instead, as
+them is written. A file or a subfolder that cannot be read is counted in the
+message and named in the Output panel, and the rest is exported. A folder of
+more than 500 documents or 1,000 named diagrams is refused rather than
+exported in part. Cancelling while it draws stops before the next diagram and
+writes nothing; cancelling while it writes stops before the next file. *Export
+All Diagrams in Folder as PNG*, beside it in the menu, writes PNGs instead, as
 *Export Diagram as PNG* does, drawing them one after another in a single panel
-that closes once the last is drawn.
+that closes once the last is drawn; closing it by hand stops the export as
+cancelling does. One that takes longer than 30 seconds is given up and
+reported, and the rest are drawn in a panel opened anew.
 
 `plantumlLocal.exportDirectory` (default `images`) decides where files go,
 relative to the Markdown file rather than to the workspace root, so moving a
@@ -246,7 +251,7 @@ For a whole folder, right-click it in the Explorer and choose *Check Export
 Freshness in Folder*. It uses the same checks, including unsaved edits, and
 also reports conflicts when diagrams in different files target the same
 image. The [folder limits](problems.md) apply. Cancelling discards the
-results. A file that could not be read is counted separately.
+results. Files and folders that could not be read are counted separately.
 
 *Review Images…* lists images that need attention first. Filter by file,
 diagram name or state and select a result to go to its source. This list

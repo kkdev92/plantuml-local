@@ -376,7 +376,7 @@ The preview of a `.puml` file is a webview of this extension's own. It runs `med
 - It receives the same sanitised SVG and reads it as an image from a Blob URL, so nothing in it can run; it draws that image onto a canvas and sends the PNG back as bytes.
 - The panel's Content-Security-Policy is `default-src 'none'` with scripts allowed by nonce only and images from the panel's own source, `data:` and `blob:`; it may load files from `media/png` only, and has forms disabled.
 - It keeps its page while hidden behind another tab, so the PNG still comes back, and it is closed once it does, or after 30 seconds without it.
-- *Export All Diagrams in Folder as PNG* draws its PNGs one after another in one such panel, which it closes after the last, or after 30 seconds without one.
+- *Export All Diagrams in Folder as PNG* draws its PNGs one after another in one such panel, which it closes after the last, or after 30 seconds without one: the rest are then drawn in another. Closed by hand, it stops the export, and nothing is written.
 - The page acts only on messages carrying its own origin.
 - What it sends back is untrusted input: only a ready notice, the PNG's bytes and an error are acted on, and the bytes are written only when they begin with the PNG signature and a header of the size that was asked for, and come to no more than 64 MiB.
 

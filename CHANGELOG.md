@@ -58,6 +58,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   comment further right, keeps its colours in the editor. From about twenty
   spaces in a row it could lose them, and colouring the line took some tenths
   of a second at each edit.
+- **A document that is not open is read as VS Code would open it.** Exporting
+  or checking a folder, and an export on save, read it as UTF-8 whatever
+  `files.encoding` says. The text of a Shift_JIS document was drawn as
+  replacement characters, over the image exported before, and a UTF-16 one had
+  no diagrams. A document that is not text in its encoding is now left alone,
+  and the message says what to set.
+- **Exporting or checking a folder goes on past what cannot be read.** A file
+  that is locked, or a subfolder that may not be opened, is counted in the
+  message and named in the Output panel, and the rest is exported or checked.
+  A PNG that takes longer than 30 seconds no longer fails those after it.
+  Cancelling, or closing the panel that draws the PNGs, now stops the export
+  before the next diagram. The Output panel names the document of each diagram
+  that was not written.
 - With the search of a preview open, a diagram drawn again as you type keeps
   its place and its zoom. A preview hidden right after scrolling comes back at
   the place it was scrolled to.
