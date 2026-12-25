@@ -15,7 +15,7 @@
  * Lines and columns are counted from 0.
  */
 
-import { forEachCodeLine } from './shape';
+import { forEachShapeLine } from './shape';
 import { readStyleSheet } from './style-sheet';
 
 /**
@@ -269,7 +269,7 @@ export function findColors(source: string): ColorUse[] {
       }
     }
   };
-  forEachCodeLine(source, (line, index) => {
+  forEachShapeLine(source, (line, index) => {
     const trimmed = line.trim();
     if (style !== null) {
       if (/^<\/style>$/i.test(trimmed)) {

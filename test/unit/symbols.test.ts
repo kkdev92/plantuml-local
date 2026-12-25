@@ -100,6 +100,84 @@ describe('declarations', () => {
     ]);
   });
 
+  it('keeps what is declared after a label that ends in a brace where it is', () => {
+    expect(outline(['package Shop {', 'class A', 'A --> B : {', 'class C', '}', 'class D'])).toEqual([
+      { name: 'Shop', keyword: 'package', lines: [0, 4], children: [{ name: 'A', keyword: 'class', lines: [1, 1] }, { name: 'C', keyword: 'class', lines: [3, 3] }] },
+      { name: 'D', keyword: 'class', lines: [5, 5] },
+    ]);
+  });
+
+  it('takes no member of a class, an object or a map for a declaration, whatever its type is called', () => {
+    expect(
+      outline([
+        '@startuml',
+        'class LinkedList {',
+        '  Node head',
+        '  State state',
+        '  {field} queue items',
+        '}',
+        'entity Order {',
+        '  * id : number',
+        '  --',
+        '  state text',
+        '}',
+        'enum Kind {',
+        '  node a',
+        '}',
+        'object order {',
+        '  package p',
+        '}',
+        'class Node',
+        '@enduml',
+      ])[0]?.children
+    ).toEqual([
+      { name: 'LinkedList', keyword: 'class', lines: [1, 5] },
+      { name: 'Order', keyword: 'entity', lines: [6, 10] },
+      { name: 'Kind', keyword: 'enum', lines: [11, 13] },
+      { name: 'Node', keyword: 'class', lines: [17, 17] },
+    ]);
+    // A body left open ends with its diagram.
+    expect(outline(['@startuml', 'class A {', '  Node head', '@enduml', '@startuml', 'node B', '@enduml'])).toEqual([
+      { name: '@startuml', keyword: 'diagram', lines: [0, 3], children: [{ name: 'A', keyword: 'class', lines: [1, 2] }] },
+      { name: '@startuml', keyword: 'diagram', lines: [4, 6], children: [{ name: 'B', keyword: 'node', lines: [5, 5] }] },
+    ]);
+  });
+
+  it('takes no line of the text of an action for a declaration, in an activity diagram only', () => {
+    expect(
+      outline(['@startuml', 'start', ':Initialize the', 'state machine;', '#pink:Read the', 'queue items; <<input>>', 'stop', '@enduml'])
+    ).toEqual([{ name: '@startuml', keyword: 'diagram', lines: [0, 7] }]);
+    // An actor being typed hides nothing after it.
+    expect(outline(['@startuml', ':Customer', 'usecase Buy', '@enduml'])[0]?.children).toEqual([
+      { name: 'Buy', keyword: 'usecase', lines: [2, 2] },
+    ]);
+  });
+
+  it('takes no line of a text over several lines for a declaration', () => {
+    expect(
+      outline([
+        '@startuml',
+        'component Web [',
+        '  Node runtime',
+        ']',
+        'usecase Buy as "Order',
+        'actor pays"',
+        'caption',
+        'state of the art',
+        'end caption',
+        'note right of Web #pink;line:blue',
+        'node text',
+        'end note',
+        'node Last',
+        '@enduml',
+      ])[0]?.children
+    ).toEqual([
+      { name: 'Web', keyword: 'component', lines: [1, 1] },
+      { name: 'Buy', keyword: 'usecase', lines: [4, 4] },
+      { name: 'Last', keyword: 'node', lines: [12, 12] },
+    ]);
+  });
+
   it('puts what a { … } body declares under the declaration it belongs to', () => {
     expect(
       outline([

@@ -21,7 +21,7 @@
  */
 
 import { maskLeadingComment, splitLines } from '../core/lines';
-import { DATA, END, PROCEDURE, START, textEnd } from '../core/shape';
+import { DATA, descriptionStart, END, opensBody, PROCEDURE, START, textEnd } from '../core/shape';
 
 /** A range to fold: the lines after `start`, up to and including `end`. */
 export interface Fold {
@@ -36,9 +36,9 @@ export interface Fold {
  * A line closes the first kind whose closing line it matches, or failing
  * that, opens the first kind whose opening line it matches.
  */
-const SECTIONS: readonly { open: RegExp; close: RegExp }[] = [
+const SECTIONS: readonly { open: Pick<RegExp, 'test'>; close: RegExp }[] = [
   // Class, package, state and other bodies, skinparam and style blocks.
-  { open: /\{\s*$/, close: /^\s*\}/ },
+  { open: { test: opensBody }, close: /^\s*\}/ },
   { open: /^\s*!(?:if|ifdef|ifndef)\b/i, close: /^\s*!endif\b/i },
   { open: /^\s*!while\b/i, close: /^\s*!endwhile\b/i },
   { open: /^\s*!foreach\b/i, close: /^\s*!endfor\b/i },
@@ -50,7 +50,7 @@ const SECTIONS: readonly { open: RegExp; close: RegExp }[] = [
   // Sequence groups: `end`, or `end` and a word that names no other block.
   {
     open: /^\s*(?:&\s*)?(?:opt|alt|loop|par2?|break|critical|group|partition)(?:#\w+)?(?:\s|$)/i,
-    close: /^\s*end(?:\s+(?!(?:note|hnote|rnote|ref|box|legend|title|header|footer|split|switch)\b)\S.*)?$/i,
+    close: /^\s*end(?:\s+(?!(?:note|hnote|rnote|ref|box|legend|title|caption|header|footer|split|switch)\b)\S.*)?$/i,
   },
 ];
 
@@ -118,7 +118,7 @@ export function foldingRanges(source: string): Fold[] {
       return;
     }
 
-    const close = textEnd(line);
+    const close = textEnd(line) ?? descriptionStart(line)?.close ?? null;
     if (close !== null) {
       text = { start: index, close };
       return;
