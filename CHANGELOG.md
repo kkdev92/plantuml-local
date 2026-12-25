@@ -106,6 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engine takes for it first, and count the arguments after the cursor too. In a
   title, a header or a footer, the completion offers only names that start with
   `$`, as in a note.
+- The name in an argument such as `$to = "Shop"` leads to the parameter it
+  names. Go to Definition, hovers and Find All References took it for a
+  variable of the same name, where the diagram had one.
 - The colour swatches appear only where a colour is read, not at the end of a
   label, a description or a member of a class. In a `skinparam` block, the
   colours after a block inside it now have one too.

@@ -1,6 +1,14 @@
 import { lineType } from '../core/engine-lines';
 import type { CalledElement } from './called-elements';
-import { callNamedAt, goesOnFrom, inExpression, writtenArguments } from './calls';
+import {
+  callGivenAt,
+  callNamedAt,
+  goesOnFrom,
+  inExpression,
+  writtenArguments,
+  type Call,
+  type Reading,
+} from './calls';
 import { declarationsOf, ownTextStart } from './declarations';
 import { diagramLinesAt, placeIn, readDiagram, type DiagramText } from './macro-help';
 import {
@@ -8,6 +16,7 @@ import {
   macroOf,
   mayDefineMore,
   parameterOf,
+  parametersNamed,
   readingOf,
   variableNamed,
   type DiagramLines,
@@ -238,19 +247,31 @@ export function elementDeclaredAt(diagram: DiagramLines, here: number, column: n
  * whole on its line `text`, as the engine picks one; those of a variable by
  * its name. A name in text that a `(` follows is a variable's too, once no
  * procedure, function or macro has it (TContext.applyFunctionsAndVariables
- * looks for a function first, then for a variable). Null when nothing
- * defines it.
+ * looks for a function first, then for a variable). The name in
+ * `$name = value`, an argument given by name, is the parameter's of what
+ * the call stands for; in an expression, that of a variable first, as the
+ * engine puts the value of one there. Null when nothing defines it.
  */
 export function definitionsOfName(
   macros: Macros,
   at: Pick<NameAt, 'name' | 'start' | 'call'>,
   text: string
 ): MacroEntry | null {
+  const reading = (name: string): Reading | null => readingOf(macros, name);
+  const definitionsOf = (call: Call): MacroEntry | null => {
+    const { count, named } = writtenArguments(call, text);
+    return definitionsFor(macros, call.name, count, named);
+  };
+  const given = callGivenAt(text, at.start, reading);
+  const called = given === null ? null : definitionsOf(given);
+  const parameter = called === null ? null : parametersNamed(called, at.name);
+  if (given !== null && !inExpression(text, given.start, reading)) {
+    return parameter;
+  }
   if (at.call) {
-    const call = callNamedAt(text, at.start, (name) => readingOf(macros, name));
+    const call = callNamedAt(text, at.start, reading);
     if (call !== null) {
-      const { count, named } = writtenArguments(call, text);
-      return definitionsFor(macros, at.name, count, named);
+      return definitionsOf(call);
     }
     // After a `%`, the name is a built-in function's.
     if (readingOf(macros, at.name) !== null || text.charAt(at.start - 1) === '%') {
@@ -260,14 +281,11 @@ export function definitionsOfName(
   /** What one of `variables` this is, spelled as it is kept, or otherwise where that finds it too. */
   const among = (variables: ReadonlyMap<string, MacroEntry>): MacroEntry | null => {
     const found = variableNamed(variables, at.name, true);
-    return found === variableNamed(variables, at.name, false) ||
-      inExpression(text, at.start, (name) => readingOf(macros, name))
-      ? found
-      : null;
+    return found === variableNamed(variables, at.name, false) || inExpression(text, at.start, reading) ? found : null;
   };
   const own =
     macros.parameters !== undefined && at.start >= (ownTextStart(text) ?? Infinity) ? among(macros.parameters) : null;
-  const variable = own ?? among(macros.variables);
+  const variable = own ?? among(macros.variables) ?? parameter;
   return variable !== null && at.call && mayDefineMore(macros) ? { ...variable, certainty: 'unresolved' } : variable;
 }
 

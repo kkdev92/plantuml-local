@@ -288,8 +288,9 @@ keywords of each kind of diagram and the other names of `skinparam` and
 style items have no help.
 
 On a call of a procedure, a function or a macro, on a variable, and on a
-parameter in the body of its procedure or function, the hover shows the
-definitions the name may stand for, found as Go to Definition finds them:
+parameter, in the body of its procedure or function or as the name of an
+argument, the hover shows the definitions the name may stand for, found as
+Go to Definition finds them:
 each as declared, where — this diagram, a file of the workspace or a file of
 a library such as `<C4/C4_Context>`, with its line — and the comment lines
 above it as written, up to 20 lines and 2,000 characters. It shows ten at

@@ -396,6 +396,24 @@ export function callNamedAt(line: string, start: number, reading: (name: string)
 }
 
 /**
+ * The call that the name at column `start` of `line` names an argument of,
+ * as `$to` does in `$send($to = "B")`, with all its arguments. `reading`
+ * is as for {@link callAt}. Null for a name written anywhere else, and for
+ * one that is compared (`==`).
+ */
+export function callGivenAt(line: string, start: number, reading: (name: string) => Reading | null): Call | null {
+  const written = NAMED.exec(line.slice(start));
+  if (written === null || line.charAt(start + written[0].length) === '=') {
+    return null;
+  }
+  const call = callAt(line, start, reading);
+  const argument = call?.arguments.at(-1);
+  return call === null || argument?.name === undefined || line.slice(argument.start, start).trim() !== ''
+    ? null
+    : callNamedAt(line, call.start, reading);
+}
+
+/**
  * Whether what is at column `column` of `line` is a word of an expression,
  * outside its strings, rather than text the engine puts values in.
  * `reading` is as for {@link callAt}.
