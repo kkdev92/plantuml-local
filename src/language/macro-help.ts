@@ -1,12 +1,13 @@
 import { ANALYSIS_LIMITS } from '../core/constants';
-import { lineType } from '../core/engine-lines';
+import { columnOut, lineType, withoutInnerComment } from '../core/engine-lines';
 import { libraryFileName } from '../core/libraries';
 import { splitLines } from '../core/lines';
 import { forEachCodeLine } from '../core/shape';
-import { goesOnFrom, readsFrom, type Call } from './calls';
+import { afterWrittenBreak, goesOnFrom, readsFrom, writtenArguments, type Call } from './calls';
 import { diagramAt } from './completion';
 import type { Parameter } from './declarations';
-import { callablesNamed, type DiagramLines, type Macro, type MacroEntry, type MacroKind, type Macros, type Origin } from './macros';
+import { inTitle } from './diagram-kind';
+import { callablesNamed, definitionsFor, type DiagramLines, type Macro, type MacroEntry, type MacroKind, type Macros, type Origin } from './macros';
 import { protect, protectedAt, type CodeLine } from './protected';
 
 /**
@@ -90,7 +91,7 @@ export function diagramLinesAt(
 /** The name the cursor is at or in, as the engine reads a name: from its `$`, up to where it ends. */
 export function nameAround(text: string, column: number): { start: number; end: number } {
   let start = column;
-  while (start > 0 && goesOnFrom(text.charAt(start - 1))) {
+  while (start > 0 && goesOnFrom(text.charAt(start - 1)) && !afterWrittenBreak(text, start)) {
     start -= 1;
   }
   if (start > 0 && text.charAt(start - 1) === '$') {
@@ -107,7 +108,7 @@ export function nameAround(text: string, column: number): { start: number; end: 
  * Where the completion offers definitions at column `column` of line
  * `line` of `source`: on a line of a diagram where the preprocessor reads
  * calls and variables, from where it starts reading them. In quoted text,
- * notes and the like, and in the path of an include, only names starting
+ * notes, titles and the like, and in the path of an include, only names starting
  * with `$` are offered: the engine puts a variable's value there too, but a
  * word typed there is seldom a call. Null in a comment, on the name a line
  * declares, and where nothing is offered.
@@ -122,8 +123,12 @@ export function macroPlace(
   if (found === null) {
     return null;
   }
-  const place = placeIn(readDiagram(found.diagram), found.diagram.numbers.indexOf(found.cursor), column);
-  return place === null ? null : { ...found, ...place };
+  const read = readDiagram(found.diagram);
+  const here = found.diagram.numbers.indexOf(found.cursor);
+  const place = placeIn(read, here, column);
+  return place === null
+    ? null
+    : { ...found, ...place, dollarOnly: place.dollarOnly || inTitle(read.typed, here, column) };
 }
 
 /** The lines of a diagram, with what is read of them once for any column: which are code, and the protected text of each. */
@@ -156,8 +161,8 @@ export function placeIn(
     return null;
   }
   const name = nameAround(text, column);
-  // Before where the line is read, and on the name a line declares as it is typed.
-  if (name.start < from) {
+  // Before where the line is read, and on the name a line declares as it is typed; and in a comment taken out of it.
+  if (name.start < from || columnOut(withoutInnerComment(text), name.start) === null) {
     return null;
   }
   const type = lineType(text);
@@ -289,7 +294,8 @@ const GROUPS: Readonly<Record<Origin['source'], string>> = { document: '1', file
 
 const CALLS: ReadonlySet<MacroKind> = new Set<MacroKind>(['procedure', 'function', 'define', 'definelong']);
 
-function suggestionOf(entry: MacroEntry, callOpen: boolean, labels: MacroLabels): MacroSuggestion | null {
+/** What is offered for `entry`: under `kept`, for a variable, the spelling the engine keeps it by, and puts its value in place of. */
+function suggestionOf(entry: MacroEntry, callOpen: boolean, labels: MacroLabels, kept?: string): MacroSuggestion | null {
   const first = entry.candidates[0]?.macro;
   if (first === undefined) {
     return null;
@@ -298,7 +304,8 @@ function suggestionOf(entry: MacroEntry, callOpen: boolean, labels: MacroLabels)
   const lists = new Set(entry.candidates.map(({ macro }) => parameterTexts(macro.parameters ?? []).join(', ')));
   const count = first.parameters?.length ?? 0;
   const parameters = lists.size === 1 ? (first.parameters ?? []) : null;
-  let snippet = escaped(first.name);
+  const name = kept ?? first.name;
+  let snippet = escaped(name);
   if (call && !callOpen) {
     // Each parameter up to the last that has no default; or else one place to type in.
     let last = -1;
@@ -315,14 +322,14 @@ function suggestionOf(entry: MacroEntry, callOpen: boolean, labels: MacroLabels)
   }
   const group = first.kind === 'parameter' ? '0' : GROUPS[first.origin.source];
   return {
-    name: first.name,
+    name,
     kind: first.kind,
     ...(call ? { parameters: lists.size === 1 ? `(${[...lists][0] ?? ''})` : `(${count > 0 ? '…' : ''})` } : {}),
     description: describeEntry(entry, labels),
     definitions: definitionsOf(entry, labels),
     snippet,
     call,
-    sortText: `2${group}${first.name} ${String(count).padStart(3, '0')}`,
+    sortText: `2${group}${name} ${String(count).padStart(3, '0')}`,
   };
 }
 
@@ -336,8 +343,10 @@ export function macroSuggestions(
   labels: MacroLabels,
   limit: number = ANALYSIS_LIMITS.results
 ): { items: MacroSuggestion[]; cut: boolean } {
-  const items = [...macros.callables.values(), ...macros.variables.values()]
-    .map((entry) => suggestionOf(entry, place.callOpen, labels))
+  const items = [
+    ...[...macros.callables.values()].map((entry) => suggestionOf(entry, place.callOpen, labels)),
+    ...[...macros.variables].map(([name, entry]) => suggestionOf(entry, place.callOpen, labels, name)),
+  ]
     .filter((item): item is MacroSuggestion => item !== null && (!place.dollarOnly || item.name.startsWith('$')))
     .sort((one, other) => (one.sortText < other.sortText ? -1 : one.sortText > other.sortText ? 1 : 0));
   return { items: items.slice(0, limit), cut: items.length > limit };
@@ -361,24 +370,27 @@ export interface SignatureSuggestion {
  * while it takes the arguments written so far, or else the first that
  * does, or else the first. The arguments by name are matched by name, and
  * those by position go to the other parameters in order
- * (TFunctionImpl.getNewMemory upstream). Null when the name has no
- * definition.
+ * (TFunctionImpl.getNewMemory upstream). With `whole`, the same call with
+ * the arguments after the cursor too, these count once it has its `)`, and
+ * the one shown first is the one the engine takes for them, when it is sure
+ * ({@link definitionsFor}). Null when the name has no definition.
  */
 export function signaturesFor(
   macros: Macros,
   call: Call,
   line: string,
   labels: MacroLabels,
-  chosen?: number
+  chosen?: number,
+  whole: Call | null = null
 ): { signatures: SignatureSuggestion[]; active: number } | null {
   const args = call.arguments;
   const current = args[args.length - 1];
-  const named = args.flatMap((argument) => (argument.name === undefined ? [] : [argument.name]));
+  const closed = whole !== null && line.charAt(whole.arguments.at(-1)?.end ?? line.length) === ')';
+  const { count: positional, named } = writtenArguments(closed ? whole : call, line);
   const before = args.slice(0, -1).filter((argument) => argument.name === undefined).length;
-  // `name()` has no argument, and `name(` with the cursor right after it none yet.
-  const none =
-    args.length === 1 && current?.name === undefined && line.slice(current?.start, current?.end).trim() === '';
-  const positional = before + (current?.name === undefined && !none ? 1 : 0);
+
+  const picked = closed ? definitionsFor(macros, call.name, positional, named) : null;
+  const only = picked?.candidates.length === 1 ? picked.candidates[0]?.macro : undefined;
 
   const signatures: (SignatureSuggestion & { takes: boolean })[] = [];
   for (const entry of callablesNamed(macros, call.name)) {
@@ -403,7 +415,10 @@ export function signaturesFor(
           current?.name !== undefined
             ? parameters.findIndex((parameter) => parameter.name === current.name)
             : (free[before] ?? -1),
-        takes: named.every((name) => parameters.some((parameter) => parameter.name === name)) && positional <= free.length,
+        takes:
+          only === undefined
+            ? named.every((name) => parameters.some((parameter) => parameter.name === name)) && positional <= free.length
+            : macro === only,
       });
     }
   }

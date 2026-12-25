@@ -11,7 +11,7 @@
       },
       "declarations": {
         "path": "assets/declarations/azure.json",
-        "sha256": "235701b6d4c181fec04cd1dbb706d17e67d2037793b68408a50fae79876406f2"
+        "sha256": "143f2eb534f9ec58cb1c8b591e76d3994b4bca9ad3eb79160bf94c622300c83f"
       },
       "files": {
         "stdlib/azure/AIMachineLearning/AzureBatchAI.puml": "145c0f949dc52f3f1e4f61b8e42953b17dcc91b34942c9cff9347b649727c0c2",
@@ -317,7 +317,7 @@
       },
       "declarations": {
         "path": "assets/declarations/c4.json",
-        "sha256": "4768cc62f6fbd3fcc9e2922ef6a8477b11154fed24834ac441d7ac192b34df0f"
+        "sha256": "0578bca8b14670063f9766cad6cddb20fd4a752198abff8e6b8307d4979a8a19"
       },
       "files": {
         "stdlib/C4/C4.puml": "1bf26aa82d178d530bf08878ac822add555b99296b7998919001ef9fde589041",

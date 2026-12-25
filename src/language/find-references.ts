@@ -12,7 +12,7 @@ import {
   type Occurrence,
 } from './definitions';
 import { readDiagram, type DiagramText } from './macro-help';
-import { sameMacro, type DiagramLines, type DiagramReading, type Macro, type Macros } from './macros';
+import { sameMacro, spellingsOf, type DiagramLines, type DiagramReading, type Macro, type Macros } from './macros';
 
 /**
  * Find All References: each place where Go to Definition
@@ -137,10 +137,14 @@ export async function referencesTo(
       entry.candidates.some(({ macro }) => goal.macros.some((one) => sameMacro(one, macro)))
     );
   };
-  const name = 'element' in goal ? goal.element : (goal.macros[0]?.name ?? '');
+  const names = 'element' in goal ? [goal.element] : goal.macros.slice(0, 1).flatMap(spellingsOf);
+  const namedIn = (text: DiagramText): Occurrence[] =>
+    names
+      .flatMap((name) => occurrencesIn(text, name))
+      .sort((one, other) => one.index - other.index || one.start - other.start);
   const places: ReferencePlace[] = [];
 
-  for (const occurrence of occurrencesIn(read, name)) {
+  for (const occurrence of namedIn(read)) {
     const line = diagram.numbers[occurrence.index] ?? 0;
     const { start, end } = 'element' in goal && occurrence.element !== null ? occurrence.element : occurrence;
     if (declarations.some((declared) => declared.line === line && declared.start === start)) {
@@ -163,7 +167,7 @@ export async function referencesTo(
       const all = splitLines(written);
       const lines = [...numbers].sort((one, other) => one - other);
       const inFile = readDiagram({ lines: lines.map((line) => all[line] ?? ''), numbers: lines });
-      for (const occurrence of occurrencesIn(inFile, name)) {
+      for (const occurrence of namedIn(inFile)) {
         const line = lines[occurrence.index] ?? 0;
         const macros = await whole.inFile(id, line);
         if (stale() || macros?.status === 'cancelled') {

@@ -109,16 +109,18 @@ export function goesOnFrom(unit: string): boolean {
   return unit === '_' || (unit >= '0' && unit <= '9') || (code >= 0xd800 && code <= 0xdfff) || /^\p{L}$/u.test(unit);
 }
 
+/** VariableManager.justAfterBackslashN: whether a written `\n` ends at `at`, so that a name can start there though a letter comes before it. */
+export function afterWrittenBreak(text: string, at: number): boolean {
+  return at > 1 && text.charAt(at - 2) === '\\' && text.charAt(at - 1) === 'n';
+}
+
 /**
  * TContext.getFunctionNameAt: the end of the name of a call in text that
  * starts at `at`, or -1. The name of a built-in function starts with `%`.
  */
 function callNameEnd(line: string, at: number): number {
   const char = line.charAt(at);
-  const afterLetter =
-    at > 0 &&
-    goesOnFrom(line.charAt(at - 1)) &&
-    !(at >= 2 && line.charAt(at - 2) === '\\' && line.charAt(at - 1) === 'n');
+  const afterLetter = at > 0 && goesOnFrom(line.charAt(at - 1)) && !afterWrittenBreak(line, at);
   if (afterLetter && char !== '%' && char !== '$') {
     return -1;
   }
@@ -391,6 +393,21 @@ export function callNamedAt(line: string, start: number, reading: (name: string)
     last.end = text.length;
   }
   return inLineCall(read.cut, call);
+}
+
+/**
+ * Whether what is at column `column` of `line` is a word of an expression,
+ * outside its strings, rather than text the engine puts values in.
+ * `reading` is as for {@link callAt}.
+ */
+export function inExpression(line: string, column: number, reading: (name: string) => Reading | null): boolean {
+  const read = readable(line);
+  const cursor = read === null ? null : columnOut(read.cut, column);
+  if (read === null || cursor === null) {
+    return false;
+  }
+  const frame = readCalls(read.cut.text, read.root, cursor, reading).open.at(-1);
+  return frame !== undefined && (frame.call?.reading ?? 'quoted') === 'quoted' && frame.quote === null;
 }
 
 /**

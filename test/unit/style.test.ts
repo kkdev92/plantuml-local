@@ -149,6 +149,16 @@ describe('settingAt', () => {
     }
   });
 
+  it('leaves the comment a line ends with out of a value, and finds nothing in it', () => {
+    expect(placeOf(participant("FontColor re|d /' warm '/"))).toMatchObject({ kind: 'value', start: 14, end: 17 });
+    expect(placeOf(participant("FontColor | /' warm '/"))).toMatchObject({ kind: 'value', start: 14, end: 14 });
+    expect(placeOf(participant("FontColor red /' wa|rm '/"))).toBeNull();
+    expect(placeOf(participant("FontColor red; /' Font|Size '/"))).toBeNull();
+    const at = (text: string): SettingPlace | null => placeOf(['@startuml', text, '@enduml']);
+    expect(at("skinparam backgroundColor re|d /' warm '/")).toMatchObject({ kind: 'skinparam value', start: 26, end: 29 });
+    expect(at("skinparam backgroundColor red /' wa|rm '/")).toBeNull();
+  });
+
   it('finds nothing in a style block that is text: in a note, quoted, or in data', () => {
     expect(placeOf(['@startuml', 'note over A', '<style>', 'element {', '  Font|', '}', '</style>', 'end note', '@enduml'])).toBeNull();
     expect(placeOf(['@startuml', 'A -> B : "<style>"', 'element {', '  Font|', '}', '@enduml'])).toBeNull();

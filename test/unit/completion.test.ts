@@ -279,6 +279,17 @@ describe('suggestNames', () => {
     expect(at(['@startuml', 'A -> B', '', '@enduml'], 2, 0)?.words).toEqual(['A', 'B']);
   });
 
+  it('offers nothing in the text of a title or the like on one line, and goes on in a member of a class', () => {
+    const titled = (line: string): ReturnType<typeof suggestNames> => at([...D01.slice(0, 4), line, '@enduml'], 4);
+
+    for (const line of ['title Overview of Se', 'header Se', 'left footer: Se', 'caption Se', 'mainframe Se']) {
+      expect(titled(line)).toBeNull();
+    }
+    expect(titled('title')?.aliases).toHaveLength(1);
+    const member = ['@startuml', 'class "Server" as S', 'class Book {', '  title : Se', '}', '@enduml'];
+    expect(at(member, 3)?.aliases).toEqual([{ name: 'S', display: 'Server' }]);
+  });
+
   it('takes nothing from another diagram of the same source, whether or not the first one ends', () => {
     const two = ['@startuml(id=alpha)', 'participant "Alpha" as a1', 'a1 -> a2', '@enduml', '@startuml(id=beta)', 'participant "Beta" as b1', 'b1 -> ', '@enduml'];
     expect(at(two, 6)).toMatchObject({ aliases: [{ name: 'b1', display: 'Beta' }], words: ['participant', 'as'] });
@@ -319,6 +330,16 @@ describe('suggestNames', () => {
     expect(at(lines, 9)).toBeNull();
     // Lines above the start line, which the engine leaves out.
     expect(at(['x', '@startuml', 'A', '@enduml'], 0)).toBeNull();
+  });
+
+  it('takes nothing from the comment a line ends with, offers nothing in it, and reads the line without it', () => {
+    const lines = ['@startuml', "participant \"Shop\" as S /' was \"Store\" as T '/", "S -> S : pay /' later '/", '', '@enduml'];
+
+    expect(at(lines, 3)?.aliases).toEqual([{ name: 'S', display: 'Shop' }]);
+    expect(at(lines, 3)?.words).toEqual(['participant', 'as', 'pay']);
+    expect(at(lines, 2, 19)).toBeNull();
+    // A marker with a comment after it still tells the type.
+    expect(labels(at(['@startuml', "start /' here '/", '', '@enduml'], 2))).toEqual(['if', 'while', 'repeat', 'fork']);
   });
 
   it('takes a source without a start line for one diagram only where it is drawn as one', () => {

@@ -3,7 +3,7 @@ import type { LinkCall, ProcedureCall } from '../core/types';
 import { callNamedAt, writtenArguments, type Call, type CallArgument } from './calls';
 import { declarationsOf, hasBody, type Definition, type Parameter } from './declarations';
 import type { DiagramText } from './macro-help';
-import { definitionsFor, readingOf, type Macro, type MacroEntry, type Macros } from './macros';
+import { definitionsFor, readingOf, variableNamed, type Macro, type MacroEntry, type Macros } from './macros';
 
 /**
  * The elements a diagram declares by calling a bundled library:
@@ -139,6 +139,15 @@ function valueOf(argument: CallArgument, text: string): { value: string; start: 
   return { value: value.trim(), start: argument.start + from + value.length - value.trimStart().length };
 }
 
+/**
+ * Whether the text gives `name`, an argument written as a plain word, a
+ * value, which it then stands for, here as anywhere: `$name` is the same
+ * variable in an argument read as an expression.
+ */
+function hasValue(name: string, call: Call, macros: Macros): boolean {
+  return variableNamed(macros.variables, name, call.reading === 'quoted') !== null;
+}
+
 /** The argument `call` gives the parameter of `parameters` that `wanted` tells, as written on the line `text`; undefined without one. */
 function writtenFor(
   call: Call,
@@ -218,8 +227,7 @@ export async function calledElements(
     const parameters = entry.candidates[0]?.macro.parameters ?? [];
     const given = argumentFor(call, parameters, 0);
     const alias = given === undefined ? null : valueOf(given, text);
-    // A name the text gives a value stands for that value, here as anywhere.
-    if (alias === null || !PLAIN_NAME.test(alias.value) || macros.variables.has(alias.value)) {
+    if (alias === null || !PLAIN_NAME.test(alias.value) || hasValue(alias.value, call, macros)) {
       continue;
     }
     const shown = writtenFor(call, parameters, (name) => LABEL.has(name), text) ?? '';
@@ -246,9 +254,8 @@ function linkOf(call: Call, macro: Macro, text: string, macros: Macros): Omit<Li
   if (macro.origin.source !== 'library' || !parameters.some(({ name }) => LABEL.has(name))) {
     return null;
   }
-  // A name the text gives a value stands for that value, here as anywhere.
   const plain = (end: string | undefined): end is string =>
-    end !== undefined && PLAIN_NAME.test(end) && !macros.variables.has(end);
+    end !== undefined && PLAIN_NAME.test(end) && !hasValue(end, call, macros);
   const from = writtenFor(call, parameters, (name) => name === FROM, text);
   const to = writtenFor(call, parameters, (name) => name === TO, text);
   if (!plain(from) || !plain(to)) {
@@ -259,7 +266,7 @@ function linkOf(call: Call, macro: Macro, text: string, macros: Macros): Omit<Li
   return {
     from,
     to,
-    label: label === undefined || PUT_TOGETHER.test(label) || macros.variables.has(label) ? null : label,
+    label: label === undefined || PUT_TOGETHER.test(label) || hasValue(label, call, macros) ? null : label,
   };
 }
 
@@ -294,12 +301,12 @@ export async function calledLinks(read: DiagramText, at: (line: number) => Promi
 }
 
 /** The text an argument written as `written` stands for, as {@link ProcedureCall.values} has it; undefined for one put together when the text runs. */
-function textOf(written: string, unquoted: boolean, macros: Macros): string | undefined {
+function textOf(written: string, unquoted: boolean, call: Call, macros: Macros): string | undefined {
   const quoted = QUOTED.exec(written);
   if (quoted !== null) {
     return quoted[1];
   }
-  if (PLAIN_NAME.test(written) && !macros.variables.has(written)) {
+  if (PLAIN_NAME.test(written) && !hasValue(written, call, macros)) {
     return written;
   }
   return unquoted ? written : undefined;
@@ -331,7 +338,7 @@ export async function procedureCalls(
     parameters.forEach((parameter, place) => {
       const given = argumentFor(call, parameters, place);
       const written = given === undefined ? parameter.default : valueOf(given, text).value;
-      const value = written === undefined ? undefined : textOf(written, macro.unquoted === true, macros);
+      const value = written === undefined ? undefined : textOf(written, macro.unquoted === true, call, macros);
       if (value !== undefined) {
         values.set(parameter.name, value);
       }

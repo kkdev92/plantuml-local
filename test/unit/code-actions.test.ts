@@ -131,6 +131,14 @@ describe('missingEndAt', () => {
     expect(missingEndAt(md('```plantuml', '@startuml', 'A -> B', '', '```'), 2, false, 'doc')).toBeUndefined();
   });
 
+  it('offers nothing in a comment left open, of which an end line would be part', () => {
+    const open = md('@startuml', 'A -> B', "/' a note", 'B -> A', '@enduml');
+    expect(missingEndAt(open, 0, true, 'flows')).toBeUndefined();
+    expect(missingEndAt(md('```plantuml', open, '```'), 1, false, 'doc')).toBeUndefined();
+    // Closed, it is no reason.
+    expect(missingEndAt(md('@startuml', "/' a note '/", 'B -> A'), 0, true, 'flows')).toEqual({ end: '@enduml', afterLine: 2, prefix: '' });
+  });
+
   it('ends a diagram of a PlantUML file before the next diagram, or at the end of the file', () => {
     const file = md('@startuml(id=one)', 'A -> B', '', '@startuml(id=two)', 'C -> D', '@enduml');
     expect(missingEndAt(file, 0, true, 'flows')).toEqual({ end: '@enduml', afterLine: 1, prefix: '' });

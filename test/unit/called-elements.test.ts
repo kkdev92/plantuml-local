@@ -165,6 +165,8 @@ describe('calledElements', () => {
         '!$name = "n"',
         'Person("quoted", "Q")',
         'Person($name, "N")',
+        // The same variable, in an argument read as an expression.
+        'Person(name, "N")',
         'Person(DB, "D")',
         'Person(a + b, "sum")',
         'Person(%upper("x"), "X")',
@@ -173,7 +175,7 @@ describe('calledElements', () => {
         'Person(tooFew)',
         'Person(plain.name_1, "P")',
       ])
-    ).toEqual(['plain.name_1 12:7-19 Person [P]']);
+    ).toEqual(['plain.name_1 13:7-19 Person [P]']);
   });
 
   it('reads a call under !if, as a line with a keyword there is read', async () => {
@@ -304,6 +306,7 @@ describe('calledLinks', () => {
         '!define DB db1',
         'Rel("a", b, "x")',
         'Rel(a, $end, "x")',
+        'Rel(a, end, "x")',
         'Rel(a, DB, "x")',
         'Rel(a + b, c, "x")',
         'Rel(a)',

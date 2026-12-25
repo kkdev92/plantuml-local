@@ -34,7 +34,7 @@ import {
   type Suggestions,
 } from '../language/completion';
 import { calledElements, startsCalls, type CalledElement } from '../language/called-elements';
-import { callAt } from '../language/calls';
+import { callAt, callNamedAt, type Reading } from '../language/calls';
 import {
   definitionsOf,
   describeEntry,
@@ -878,9 +878,13 @@ export function registerCompletion(module: ModuleBuilder): void {
         }
         report(document, { reasons: read.reasons, cut: false });
         const line = text.slice(where.offset);
-        const call = callAt(line, position.character - where.offset, (name) => readingOf(read.macros, name));
+        const reading = (name: string): Reading | null => readingOf(read.macros, name);
+        const call = callAt(line, position.character - where.offset, reading);
         const chosen = context.isRetrigger ? context.activeSignatureHelp?.activeSignature : undefined;
-        const shown = call === null ? null : signaturesFor(read.macros, call, line, read.labels, chosen);
+        const shown =
+          call === null
+            ? null
+            : signaturesFor(read.macros, call, line, read.labels, chosen, callNamedAt(line, call.start, reading));
         if (shown === null) {
           return undefined;
         }
