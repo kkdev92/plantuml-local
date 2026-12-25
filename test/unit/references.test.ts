@@ -42,7 +42,7 @@ describe('planReferenceEdits', () => {
       expect(decodeURIComponent(url.pathname)).toBe('/docs/' + folder + '/orders.svg');
       expect(url.hash).toBe('#plantuml-local');
       expect(planReferenceEdits(once, exported('orders'), directory)).toEqual([]);
-      expect(unreadReferences(once, exported('orders'))).toEqual([]);
+      expect(unreadReferences(once, exported('orders'), directory)).toEqual([]);
     }
   );
 
@@ -248,7 +248,7 @@ describe('planReferenceEdits', () => {
       const text = md(...quoted, '>', caption('old folder/old.svg'));
       const once = apply(text, planReferenceEdits(text, exported('orders'), 'new folder'));
       expect(once).toBe(md(...quoted, '>', caption('new folder/orders.svg')));
-      expect(unreadReferences(once, exported('orders'))).toEqual([]);
+      expect(unreadReferences(once, exported('orders'), 'new folder')).toEqual([]);
       expect(planReferenceEdits(once, exported('orders'), 'new folder')).toEqual([]);
     }
   );
@@ -276,6 +276,43 @@ describe('planReferenceEdits', () => {
     expect(planReferenceEdits(text, exported('orders'), 'images')).toEqual([]);
   });
 
+  it.each([
+    ['a reference definition', '![Order][drawing]', '[drawing]: images/orders.svg#plantuml-local'],
+    ['a definition named after the description', '![orders]', '[orders]: ./images/orders.svg#plantuml-local "Orders"'],
+    ['a definition with the marker escaped', '![Order][drawing]', '[drawing]: images/orders.svg&#35;plantuml-local'],
+  ])('leaves a marked image that leads to the file through %s alone', (_what, image, definition) => {
+    const text = md(...BLOCK, '', image, '', definition);
+    expect(planReferenceEdits(text, exported('orders'), 'images')).toEqual([]);
+    expect(unreadReferences(text, exported('orders'), 'images')).toEqual([]);
+  });
+
+  it('adds no second reference where a definition leads a marked image to another file, and names its line', () => {
+    for (const target of ['old/orders.svg#plantuml-local', 'images/former-name.svg#plantuml-local', 'images/orders.svg?raw#plantuml-local']) {
+      const text = md(...BLOCK, '', '![Order][drawing]', '', `[drawing]: ${target}`);
+      expect(planReferenceEdits(text, exported('orders'), 'images'), target).toEqual([]);
+      expect(unreadReferences(text, exported('orders'), 'images'), target).toEqual([6]);
+    }
+  });
+
+  it.each(['&#35;plantuml-local', '&#x23;plantuml-local', '&num;plantuml-local', '\\#plantuml-local', '#plantuml&#45;local', '#plantuml\\-local'])(
+    'knows its marker spelled %s, as the Markdown reader does',
+    (marker) => {
+      const text = md(...BLOCK, '', `![orders](old/orders.svg${marker} "Title")`);
+      const image = new MarkdownIt().parse(text, {}).flatMap((token) => token.children ?? []).find((token) => token.type === 'image');
+      expect(image?.attrGet('src')).toBe('old/orders.svg#plantuml-local');
+
+      const moved = apply(text, planReferenceEdits(text, exported('orders'), 'images'));
+      expect(moved).toBe(md(...BLOCK, '', '![orders](images/orders.svg#plantuml-local "Title")'));
+      // The name the export wrote is told from a description all the same.
+      const renamed = text.replace('```plantuml orders', '```plantuml bookings');
+      expect(apply(renamed, planReferenceEdits(renamed, exported('bookings'), 'images'))).toContain('![bookings](images/bookings.svg#plantuml-local "Title")');
+
+      const captioned = text.replace('"Title")', ') and more');
+      expect(planReferenceEdits(captioned, exported('orders'), 'images')).toEqual([]);
+      expect(unreadReferences(captioned, exported('orders'), 'images')).toEqual([6]);
+    }
+  );
+
   it('uses the destination of a reference definition without decoding Markdown twice', () => {
     const text = md(...BLOCK, '', '![Order][drawing]', '', '[drawing]: A&amp;amp;B/orders.svg');
     expect(planReferenceEdits(text, exported('orders'), 'A&amp;B')).toEqual([]);
@@ -286,7 +323,7 @@ describe('planReferenceEdits', () => {
   it('does not treat prose after an image as a marked destination', () => {
     const text = md(...BLOCK, '', '![`[`](manual.svg) ](images/old.svg#plantuml-local)');
     expect(planReferenceEdits(text, exported('orders'), 'images')).toEqual([]);
-    expect(unreadReferences(text, exported('orders'))).toEqual([6]);
+    expect(unreadReferences(text, exported('orders'), 'images')).toEqual([6]);
   });
 
   it('adds no second reference where a marked one cannot be read', () => {
@@ -298,7 +335,7 @@ describe('planReferenceEdits', () => {
     ]) {
       const text = md(...BLOCK, '', ...lines, '', 'after');
       expect(planReferenceEdits(text, exported('orders'), 'images'), lines[0]).toEqual([]);
-      expect(unreadReferences(text, exported('orders')), lines[0]).toEqual([6]);
+      expect(unreadReferences(text, exported('orders'), 'images'), lines[0]).toEqual([6]);
     }
   });
 
@@ -336,7 +373,7 @@ describe('planReferenceEdits', () => {
       expect(containersOfImage(text, 'q')).toEqual(['list_item_open', 'blockquote_open']);
       const [block] = findPlantUmlBlocks(text);
       expect(managedReferenceOf(text.split('\n'), block!)).toEqual({
-        line: 4, alt: 'Caption', target: 'images/q.svg#plantuml-local',
+        line: 4, alt: 'Caption', target: 'images/q.svg#plantuml-local', path: 'images/q.svg',
       });
       expect(planReferenceEdits(text, exported('q'), 'images')).toEqual([]);
       const moved = apply(text, planReferenceEdits(text, exported('q'), 'pictures'));
@@ -346,7 +383,7 @@ describe('planReferenceEdits', () => {
       expect(planReferenceEdits(manual, exported('q'), 'images')).toEqual([]);
       const split = md(fence, prefix + '![Caption', '       > continued](images/q.svg#plantuml-local)');
       expect(planReferenceEdits(split, exported('q'), 'images')).toEqual([]);
-      expect(unreadReferences(split, exported('q'))).toEqual([4]);
+      expect(unreadReferences(split, exported('q'), 'images')).toEqual([4]);
     });
 
     it('does not reach across a reference definition omitted from the paragraph tokens', () => {
@@ -415,6 +452,21 @@ describe('planReferenceEdits', () => {
       expect(planReferenceEdits(once, exported('q'), 'images')).toEqual([]);
     });
 
+    it.each([
+      ['> > ', '> text', '> >', '>'],
+      ['> > ', '>text', '> >', '>'],
+      ['> - > ', '>   text', '>   >', '>'],
+      ['> > ', 'text', '> >', ''],
+    ])('keeps a quote around the one a block is in in one piece: %j before %j', (lead, next, inner, outer) => {
+      const container = lead.replace('-', ' ');
+      const text = md(`${lead}\`\`\`plantuml q`, `${container}A -> B`, `${container}\`\`\``, next);
+      const once = apply(text, planReferenceEdits(text, exported('q'), 'images'));
+      expect(once.split('\n').slice(3)).toEqual([inner, `${container}![q](images/q.svg#plantuml-local)`, outer, next]);
+      const quotes = (source: string): number => new MarkdownIt().parse(source, {}).filter(({ type }) => type === 'blockquote_open').length;
+      expect(quotes(once)).toBe(quotes(text));
+      expect(planReferenceEdits(once, exported('q'), 'images')).toEqual([]);
+    });
+
     it('does not take a line outside the quote as the slot', () => {
       const text = md('> ```plantuml q', '> @startuml', '> ```', '', '![q](images/q.svg#plantuml-local)');
       const once = apply(text, planReferenceEdits(text, exported('q'), 'images'));
@@ -425,6 +477,7 @@ describe('planReferenceEdits', () => {
   it('gives an unclosed fence no reference, since a line after it would be code', () => {
     expect(planReferenceEdits(md('~~~plantuml open', 'A -> B', '    ~~~'), exported('open'), 'images')).toEqual([]);
     expect(planReferenceEdits(md('```plantuml open', '@startuml', 'A -> B'), exported('open'), 'images')).toEqual([]);
+    expect(planReferenceEdits(md('> ```plantuml open', '> @startuml', '> A -> B', '>'), exported('open'), 'images')).toEqual([]);
   });
 
   it('writes next to the document when the directory is "."', () => {
@@ -447,7 +500,22 @@ describe('managedReferenceOf', () => {
       line: 6,
       alt: 'orders',
       target: 'images/orders.svg#plantuml-local',
+      path: 'images/orders.svg',
     });
+  });
+
+  it('finds a marked image whose target is in a reference definition, or whose description runs over lines', () => {
+    expect(referenceOf(md(...BLOCK, '', '![Order][drawing]', '', '[drawing]: my%20images/orders.svg&#35;plantuml-local'))).toEqual({
+      line: 6,
+      target: 'my%20images/orders.svg#plantuml-local',
+      path: 'my images/orders.svg',
+    });
+    expect(referenceOf(md(...BLOCK, '', '![How an order', 'is placed](images/orders.svg#plantuml-local)'))).toEqual({
+      line: 6,
+      target: 'images/orders.svg#plantuml-local',
+      path: 'images/orders.svg',
+    });
+    expect(referenceOf(md(...BLOCK, '', '![Order][drawing]', '', '[drawing]: images/orders.svg'))).toBeNull();
   });
 
   it('reads the angle-bracket form and a line a block quote holds', () => {
@@ -458,6 +526,7 @@ describe('managedReferenceOf', () => {
       line: 4,
       alt: 'renamed',
       target: 'images/q.png#plantuml-local',
+      path: 'images/q.png',
     });
   });
 
@@ -468,6 +537,7 @@ describe('managedReferenceOf', () => {
       line: 6,
       alt: 'Order \\[API\\] [v2] flow',
       target: 'my diagrams/orders.svg#plantuml-local',
+      path: 'my diagrams/orders.svg',
     });
   });
 
@@ -534,16 +604,16 @@ describe('unreadReferences', () => {
       ['![a photo](photos/desk.png) of the desk'],
       ['Prose about #plantuml-local.'],
     ]) {
-      expect(unreadReferences(md(...BLOCK, '', ...lines), exported('orders')), lines[0]).toEqual([]);
+      expect(unreadReferences(md(...BLOCK, '', ...lines), exported('orders'), 'images'), lines[0]).toEqual([]);
     }
   });
 
   it('names the line of a marked reference it cannot read, for the exported diagrams only, where its container holds it', () => {
     const broken = '![orders](images/orders.svg#plantuml-local) and more';
 
-    expect(unreadReferences(md(...BLOCK, '', broken), exported('orders'))).toEqual([6]);
-    expect(unreadReferences(md(...BLOCK, '', broken), exported('other'))).toEqual([]);
-    expect(unreadReferences(md('> ```plantuml q', '> @startuml', '> ```', '>', `> ${broken}`), exported('q'))).toEqual([4]);
+    expect(unreadReferences(md(...BLOCK, '', broken), exported('orders'), 'images')).toEqual([6]);
+    expect(unreadReferences(md(...BLOCK, '', broken), exported('other'), 'images')).toEqual([]);
+    expect(unreadReferences(md('> ```plantuml q', '> @startuml', '> ```', '>', `> ${broken}`), exported('q'), 'images')).toEqual([4]);
   });
 });
 

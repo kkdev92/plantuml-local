@@ -588,6 +588,16 @@ describe('the marked image links after the blocks', () => {
     expect(await problems(linked('images/orders.svg#plantuml-local'), new Map())).toEqual(['orders:6:no-image']);
   });
 
+  it('checks a link that goes through a reference definition, and its marker however it is spelled', async () => {
+    const defined = (target: string): string => [fence('orders'), '', '![How an order is placed][drawing]', '', `[drawing]: ${target}`].join('\n');
+    expect(await problems(defined('images/orders.svg#plantuml-local'))).toEqual([]);
+    expect(await problems(defined('images/old.svg#plantuml-local'))).toEqual(['orders:6:elsewhere']);
+    expect(await problems(defined('images/orders.svg#plantuml-local'), new Map())).toEqual(['orders:6:no-image']);
+    expect(await problems(defined('https://example.com/orders.svg#plantuml-local'))).toEqual(['orders:6:invalid']);
+    expect(await problems(defined('images/old.svg'))).toEqual([]);
+    expect(await problems(linked('images/old.svg&#35;plantuml-local'))).toEqual(['orders:6:elsewhere']);
+  });
+
   it('leaves a link written by hand alone, and one after a block that is not the block\'s', async () => {
     expect(await problems(linked('images/old.svg'))).toEqual([]);
     expect(await problems([fence('orders'), '', 'Prose.', '', '![orders](images/old.svg#plantuml-local)'].join('\n'))).toEqual([]);

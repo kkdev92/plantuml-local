@@ -73,6 +73,19 @@ describe('findPlantUmlBlocks', () => {
     }
   });
 
+  it.each([
+    ['a quote', ['> ~~~plantuml open', '> A -> B', '>']],
+    ['a quote', ['> ~~~plantuml open', '> A -> B', '> ']],
+    ['a list item', ['- ~~~plantuml open', '  A -> B', '  ']],
+  ])('keeps a fence open in %s that ends with an empty line, the last of the document', (_container, lines) => {
+    for (const eol of ['\n', '\r\n', '\r']) {
+      const text = lines.join(eol);
+      expect(findPlantUmlBlocks(text)[0]).toMatchObject({ source: 'A -> B', closed: false });
+      expect(findPlantUmlBlocks(text + eol)[0]).toMatchObject({ source: 'A -> B', closed: false });
+      expect(findPlantUmlBlocks([...lines.slice(0, 2), `${lines[1]?.slice(0, 2) ?? ''}~~~`].join(eol))[0]).toMatchObject({ closed: true, closeLine: 2 });
+    }
+  });
+
   it('runs an unclosed fence to the end of the document', () => {
     const blocks = findPlantUmlBlocks(md('```plantuml', '@startuml', 'A -> B'));
     expect(blocks).toHaveLength(1);
