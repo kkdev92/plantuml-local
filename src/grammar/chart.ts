@@ -13,7 +13,7 @@ const kw = named('keyword.other');
 
 /** "Title" — charts take straight double quotes only. */
 const TITLE = re`"[^"]+"`;
-const RANGE = re`-?[0-9.]+\s*-?->\s*-?[0-9.]+`;
+const RANGE = re`-?[0-9.]+\s*+-?->\s*+-?[0-9.]+`;
 const SERIES_COLOR = re`#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}|\w+)`;
 
 export const chartRepository: Record<string, Rule> = {
@@ -25,7 +25,7 @@ export const chartRepository: Record<string, Rule> = {
     patterns: [
       // h-axis "Title" 0 --> 100 [a, b, c] spacing 20 label-right grid
       {
-        match: re`(?i)${BOL}\s*([hx]-axis)${SP}*(${TITLE})?${SP}*(${RANGE})?${SP}*(\[.*\])?${SP}*(?:(spacing)${SP}+([0-9]+))?${SP}*(label-right)?${SP}*(grid)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+([hx]-axis)${SP}*+(${TITLE})?${SP}*+(${RANGE})?${SP}*+(\[.*\])?${SP}*+(?:(spacing)${SP}++([0-9]+))?${SP}*+(label-right)?${SP}*+(grid)?${SP}*+$`,
         captures: {
           1: kw,
           2: nested('#chart-string'),
@@ -39,7 +39,7 @@ export const chartRepository: Record<string, Rule> = {
       },
       // v-axis / y-axis / v2-axis / y2-axis "Title" 0 --> 100 [labels] ticks [..] spacing 10 label-top grid
       {
-        match: re`(?i)${BOL}\s*([vy]2?-axis)${SP}*(${TITLE})?${SP}*(${RANGE})?${SP}*(\[[^\]]+\])?${SP}*(?:(ticks)${SP}+(\[.*\]))?${SP}*(?:(spacing)${SP}+([0-9.]+))?${SP}*(label-top)?${SP}*(grid)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+([vy]2?-axis)${SP}*+(${TITLE})?${SP}*+(${RANGE})?${SP}*+(\[[^\]]+\])?${SP}*+(?:(ticks)${SP}++(\[.*\]))?${SP}*+(?:(spacing)${SP}++([0-9.]+))?${SP}*+(label-top)?${SP}*+(grid)?${SP}*+$`,
         captures: {
           1: kw,
           2: nested('#chart-string'),
@@ -55,7 +55,7 @@ export const chartRepository: Record<string, Rule> = {
       },
       // bar|line|area|scatter <<stereo>> "Name" [1, 2, 3] #color v2 labels <<circle>>
       {
-        match: re`(?i)${BOL}\s*(bar|line|area|scatter)${SP}*(<<.+?>>)?${SP}*(${TITLE})?${SP}*(\[.*\])${SP}*(${SERIES_COLOR})?(?:${SP}+([vy]2))?(?:${SP}+(labels))?(?:${SP}+(<<(?:circle|square|triangle)>>))?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(bar|line|area|scatter)${SP}*+(<<.+?>>)?${SP}*+(${TITLE})?${SP}*+(\[.*\])${SP}*(${SERIES_COLOR})?(?:${SP}++([vy]2))?(?:${SP}++(labels))?(?:${SP}++(<<(?:circle|square|triangle)>>))?${SP}*+$`,
         captures: {
           1: named('storage.type'),
           2: nested('#stereotype'),
@@ -68,20 +68,20 @@ export const chartRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(?i)${BOL}\s*(legend)${SP}+(left|right|top|bottom)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(legend)${SP}++(left|right|top|bottom)${SP}*+$`,
         captures: { 1: kw, 2: kw },
       },
       {
-        match: re`(?i)${BOL}\s*(stackMode)${SP}+(grouped|stacked)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(stackMode)${SP}++(grouped|stacked)${SP}*+$`,
         captures: { 1: kw, 2: named('support.constant.mode') },
       },
       {
-        match: re`(?i)${BOL}\s*(orientation)${SP}+(vertical|horizontal)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(orientation)${SP}++(vertical|horizontal)${SP}*+$`,
         captures: { 1: kw, 2: named('support.constant.mode') },
       },
       // annotation "Peak" at (Mar, 42) <<arrow>>
       {
-        match: re`(?i)${BOL}\s*(annotation)${SP}+(${TITLE})${SP}+(at)${SP}*(\()${SP}*([^,]+?)${SP}*(,)${SP}*([^)]+?)${SP}*(\))${SP}*(<<arrow>>)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(annotation)${SP}++(${TITLE})${SP}++(at)${SP}*+(\()${SP}*([^,]+?)${SP}*+(,)${SP}*([^)]+?)${SP}*+(\))${SP}*+(<<arrow>>)?${SP}*+$`,
         captures: {
           1: kw,
           2: nested('#chart-string'),
@@ -130,7 +130,7 @@ export const chartRepository: Record<string, Rule> = {
       { name: scope('punctuation.separator.key-value'), match: re`:` },
       { name: scope('constant.numeric'), match: re`-?\d+(?:\.\d+)?(?![\w.])` },
       include('inline-preprocessor'),
-      { name: scope('string.unquoted.category'), match: re`[^,\[\]\s][^,\[\]]*?(?=\s*(?:,|\]|$))` },
+      { name: scope('string.unquoted.category'), match: re`[^,\[\]\s][^,\[\]]*?(?=\s*+(?:,|\]|$))` },
     ],
   },
 };

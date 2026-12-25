@@ -31,7 +31,7 @@ const actionEnd = named('punctuation.definition.action.end');
 /** `#color:` in front of if, while, repeat, switch and connectors. */
 const COLOR_PREFIX = re`(?:(${COLOR})(:))?`;
 /** Box styles after an action or a keyword: <<input>>, <<output>>, <<procedure>> … */
-const STEREOGROUP = re`<<[^<>]+>>(?:${SP}*<<[^<>]+>>)*`;
+const STEREOGROUP = re`<<[^<>]+>>(?:${SP}*+<<[^<>]+>>)*`;
 const URL = re`\[\[.*?\]\]`;
 /** Arrows of the current syntax: -> or -[#red,dashed;#blue]-> */
 const ARROW3 = re`->|-\[(?:${LINE_STYLE}(?:;${LINE_STYLE})*)?\]->`;
@@ -39,7 +39,7 @@ const ARROW3 = re`->|-\[(?:${LINE_STYLE}(?:;${LINE_STYLE})*)?\]->`;
 const CODE = re`[\p{L}\p{N}_.]+`;
 
 /** The last line of an action on several lines (CommandActivityLong3). */
-const ACTION_END = re`${BOL}(.*)(;)${SP}*(${STEREOGROUP})?${SP}*(${URL})?${EOL}`;
+const ACTION_END = re`${BOL}(.*)(;)${SP}*+(${STEREOGROUP})?${SP}*+(${URL})?${EOL}`;
 const ACTION_END_CAPTURES: Captures = {
   1: nested('#label'),
   2: actionEnd,
@@ -56,8 +56,8 @@ function parens(first: number): Record<number, Rule> {
 
 const L_STAR = re`\(\*(?:top|\d+)?\)`;
 const L_CODE = re`[\p{L}\p{N}][\p{L}\p{N}_.]*`;
-const L_BAR = re`==+${SP}*[\p{L}\p{N}_.]+${SP}*==+`;
-const L_QUOTED = re`${DQ}${NOT_DQ}+${DQ}(?:${SP}+(?i:as)${SP}+[\p{L}\p{N}_.]+)?`;
+const L_BAR = re`==+${SP}*+[\p{L}\p{N}_.]+${SP}*+==+`;
+const L_QUOTED = re`${DQ}${NOT_DQ}+${DQ}(?:${SP}++(?i:as)${SP}++[\p{L}\p{N}_.]+)?`;
 const L_SOURCE = re`(?:${L_STAR}|${L_BAR}|${L_QUOTED}|${L_CODE})`;
 /**
  * A target may also be unquoted text (`--> Next step`) or `{`. Text that
@@ -77,7 +77,7 @@ const L_BRACKET = re`\[[^\]*]+[^\]]*\]`;
  * legacy syntax reads `-> text` as a link to an activity named `text`, so
  * in a legacy diagram the label ends on the same line.
  */
-const ACTIVITY_LINE_AHEAD = re`(?=${BOL}\s*(?:[:|}(]|${DQ}|==|->|-\[|(?i:if|else|elseif|endif|end|while|endwhile|repeat|fork|split|start|stop|kill|detach|break|note|floating|partition|group|package|rectangle|card|swimlane|switch|case|endswitch|backward|label|goto|link)\b)|${BOL}[^;]*[-.]>)`;
+const ACTIVITY_LINE_AHEAD = re`(?=${BOL}\s*+(?:[:|}(]|${DQ}|==|->|-\[|(?i:if|else|elseif|endif|end|while|endwhile|repeat|fork|split|start|stop|kill|detach|break|note|floating|partition|group|package|rectangle|card|swimlane|switch|case|endswitch|backward|label|goto|link)\b)|${BOL}[^;]*[-.]>)`;
 
 export const activityRepository: Record<string, Rule> = {
   activity: {
@@ -98,7 +98,7 @@ export const activityRepository: Record<string, Rule> = {
   'activity-swimlane': {
     patterns: [
       {
-        match: re`${BOL}\s*(\|)(?:(${COLORS})(\|))?([^|]+)(\|)([^|]+)?${SP}*$`,
+        match: re`${BOL}\s*+(\|)(?:(${COLORS})(\|))?([^|]+)(\|)([^|]+)?${SP}*+$`,
         captures: {
           1: named('punctuation.separator.swimlane'),
           2: named('constant.other.color'),
@@ -109,7 +109,7 @@ export const activityRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(?i)${BOL}\s*(swimlane)${SP}+(${COLORS})?${SP}*([^|]+?)(?:${SP}+(as)${SP}+([^|]+?))?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(swimlane)${SP}+(${COLORS})?${SP}*([^|]+?)(?:${SP}++(as)${SP}+([^|]+?))?${SP}*+$`,
         captures: {
           1: named('storage.type'),
           2: named('constant.other.color'),
@@ -129,7 +129,7 @@ export const activityRepository: Record<string, Rule> = {
   'activity-partition': {
     patterns: [
       {
-        match: re`(?i)${BOL}\s*(partition|package|rectangle|card|group)${SP}+(?:(${COLORS})${SP}+)?(${DQ}${NOT_DQ}+${DQ}|.*?)(?:${SP}+(${COLORS}))?(${SP}*${STEREOGROUP})?${SP}*(\{)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(partition|package|rectangle|card|group)${SP}+(?:(${COLORS})${SP}+)?(${DQ}${NOT_DQ}+${DQ}|.*?)(?:${SP}++(${COLORS}))?(${SP}*+${STEREOGROUP})?${SP}*+(\{)${SP}*+$`,
         captures: {
           1: control,
           2: named('constant.other.color'),
@@ -140,7 +140,7 @@ export const activityRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(?i)${BOL}\s*(partition|package|rectangle|card)${SP}+(?:(${COLORS})${SP}+)?(${DQ}${NOT_DQ}+${DQ}|.*?)(?:${SP}+(${COLORS}))?(${SP}*${STEREOGROUP})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(partition|package|rectangle|card)${SP}+(?:(${COLORS})${SP}+)?(${DQ}${NOT_DQ}+${DQ}|.*?)(?:${SP}++(${COLORS}))?(${SP}*+${STEREOGROUP})?${SP}*+$`,
         captures: {
           1: control,
           2: named('constant.other.color'),
@@ -150,10 +150,10 @@ export const activityRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(?i)${BOL}\s*(end${SP}?group|group${SP}?end|end${SP}*partition)(;)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(end${SP}?group|group${SP}?end|end${SP}*+partition)(;)?${SP}*+$`,
         captures: { 1: control, 2: actionEnd },
       },
-      { match: re`${BOL}\s*(\})${SP}*$`, captures: { 1: named('punctuation.section.block.end') } },
+      { match: re`${BOL}\s*+(\})${SP}*+$`, captures: { 1: named('punctuation.section.block.end') } },
     ],
   },
 
@@ -163,7 +163,7 @@ export const activityRepository: Record<string, Rule> = {
 
   /** -> and -[style]-> with an optional `label;` (CommandArrow3). */
   'activity-arrow': {
-    match: re`${BOL}\s*(${ARROW3})${SP}*(?:(.*)(;))?${SP}*$`,
+    match: re`${BOL}\s*+(${ARROW3})${SP}*+(?:(.*)(;))?${SP}*+$`,
     captures: {
       1: nested('#activity-arrow-body'),
       2: nested('#label'),
@@ -173,8 +173,8 @@ export const activityRepository: Record<string, Rule> = {
 
   /** An arrow label on several lines, up to the line ending with `;`. */
   'activity-arrow-long': {
-    begin: re`${BOL}\s*(${ARROW3})${SP}*(?!${DQ}|\(\*|==|\{|\[)(.*[^;\s])${SP}*$`,
-    end: endOr(re`${BOL}(.*)(;)${SP}*$|${ACTIVITY_LINE_AHEAD}`),
+    begin: re`${BOL}\s*+(${ARROW3})${SP}*(?!${DQ}|\(\*|==|\{|\[)(.*[^;\s])${SP}*+$`,
+    end: endOr(re`${BOL}(.*)(;)${SP}*+$|${ACTIVITY_LINE_AHEAD}`),
     beginCaptures: { 1: nested('#activity-arrow-body'), 2: nested('#label') },
     endCaptures: { 1: nested('#label'), 2: actionEnd },
     patterns: [include('comment'), include('preprocessor'), include('label')],
@@ -208,7 +208,7 @@ export const activityRepository: Record<string, Rule> = {
     patterns: [
       {
         name: scope('meta.action'),
-        match: re`${BOL}\s*(${COLORS})?(?:(<<.+?>>)${SP}*)?(:)(.*?)(;)${SP}*(${STEREOGROUP})?${SP}*(${URL})?${EOL}`,
+        match: re`${BOL}\s*+(${COLORS})?(?:(<<.+?>>)${SP}*+)?(:)(.*?)(;)${SP}*+(${STEREOGROUP})?${SP}*+(${URL})?${EOL}`,
         captures: {
           1: named('constant.other.color invalid.deprecated'),
           2: named('entity.name.tag.stereotype invalid.deprecated'),
@@ -221,7 +221,7 @@ export const activityRepository: Record<string, Rule> = {
       },
       {
         name: scope('meta.action'),
-        begin: re`${BOL}\s*(${COLORS})(:)(.*)$`,
+        begin: re`${BOL}\s*+(${COLORS})(:)(.*)$`,
         end: endOr(ACTION_END),
         beginCaptures: {
           1: named('constant.other.color invalid.deprecated'),
@@ -233,7 +233,7 @@ export const activityRepository: Record<string, Rule> = {
       },
       {
         name: scope('meta.action'),
-        begin: re`${BOL}\s*(:)(?![^:;]*:(?:${SP}|$))(.*)$`,
+        begin: re`${BOL}\s*+(:)(?![^:;]*:(?:${SP}|$))(.*)$`,
         end: endOr(ACTION_END),
         beginCaptures: { 1: actionBegin, 2: nested('#label') },
         endCaptures: ACTION_END_CAPTURES,
@@ -246,7 +246,7 @@ export const activityRepository: Record<string, Rule> = {
     patterns: [
       // #color:if (test) is (value) then
       {
-        match: re`(?i)${BOL}\s*${COLOR_PREFIX}(if)${SP}*(\()(.*?)(\))${SP}*(is|equals?)${SP}*(\()(.+?)(\))${SP}*(then)${SP}*(;)?${SP}*(${STEREOGROUP})?${EOL}`,
+        match: re`(?i)${BOL}\s*+${COLOR_PREFIX}(if)${SP}*+(\()(.*?)(\))${SP}*+(is|equals?)${SP}*+(\()(.+?)(\))${SP}*+(then)${SP}*+(;)?${SP}*+(${STEREOGROUP})?${EOL}`,
         captures: {
           1: named('constant.other.color'),
           2: named('punctuation.separator'),
@@ -261,7 +261,7 @@ export const activityRepository: Record<string, Rule> = {
       },
       // [[url]] #color:if <<stereo>> (test) then (yes)
       {
-        match: re`(?i)${BOL}\s*(${URL})?${SP}*${COLOR_PREFIX}(if)(${SP}*<<.+?>>${SP}*)?${SP}*(\()(.*?)(\))${SP}*(?:(then)${SP}*(?:(\()(.+?)(\)))?)?${SP}*(;)?${SP}*(${STEREOGROUP})?${EOL}`,
+        match: re`(?i)${BOL}\s*+(${URL})?${SP}*+${COLOR_PREFIX}(if)(${SP}*+<<.+?>>${SP}*+)?${SP}*+(\()(.*?)(\))${SP}*+(?:(then)${SP}*+(?:(\()(.+?)(\)))?)?${SP}*+(;)?${SP}*+(${STEREOGROUP})?${EOL}`,
         captures: {
           1: nested('#creole-inline'),
           2: named('constant.other.color'),
@@ -277,14 +277,14 @@ export const activityRepository: Record<string, Rule> = {
       },
       // if (test) then when value — the oldest form
       {
-        match: re`(?i)${BOL}\s*(if)${SP}*(\()(.+?)(\))${SP}*(then)${SP}+(when)${SP}+(.*?)(;)?${EOL}`,
+        match: re`(?i)${BOL}\s*+(if)${SP}*+(\()(.+?)(\))${SP}*+(then)${SP}++(when)${SP}++(.*?)(;)?${EOL}`,
         captures: { 1: control, ...parens(2), 5: control, 6: control, 7: nested('#label'), 8: actionEnd },
       },
       // if spanning several lines: the condition closes on a later line.
       {
-        begin: re`(?i)${BOL}\s*(${URL})?${SP}*${COLOR_PREFIX}(if)(${SP}*<<.+?>>${SP}*)?${SP}*(\()(.*)$`,
+        begin: re`(?i)${BOL}\s*+(${URL})?${SP}*+${COLOR_PREFIX}(if)(${SP}*+<<.+?>>${SP}*+)?${SP}*+(\()(.*)$`,
         end: endOr(
-          re`(?i)${BOL}(.*?)(\))${SP}*(?:(then)${SP}*(?:(\()(.+?)(\)))?)?${SP}*(;)?${SP}*(${STEREOGROUP})?${SP}*$`
+          re`(?i)${BOL}(.*?)(\))${SP}*+(?:(then)${SP}*+(?:(\()(.+?)(\)))?)?${SP}*+(;)?${SP}*+(${STEREOGROUP})?${SP}*+$`
         ),
         beginCaptures: {
           1: nested('#creole-inline'),
@@ -307,7 +307,7 @@ export const activityRepository: Record<string, Rule> = {
       },
       // (incoming) elseif (test) is (value) then (->)
       {
-        match: re`(?i)${BOL}\s*${COLOR_PREFIX}${SP}*(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*(else)${SP}*(if)${SP}*(\()(.*?)(\))${SP}*(is|equals?)${SP}*(\()(.+?)(\))${SP}*(?:(then)${SP}*(?:(\()(${ARROW3})?(\)))?)?${SP}*(;)?${EOL}`,
+        match: re`(?i)${BOL}\s*+${COLOR_PREFIX}${SP}*+(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*+(else)${SP}*+(if)${SP}*+(\()(.*?)(\))${SP}*+(is|equals?)${SP}*+(\()(.+?)(\))${SP}*+(?:(then)${SP}*+(?:(\()(${ARROW3})?(\)))?)?${SP}*+(;)?${EOL}`,
         captures: {
           1: named('constant.other.color'),
           2: named('punctuation.separator'),
@@ -329,7 +329,7 @@ export const activityRepository: Record<string, Rule> = {
       },
       // (incoming) elseif (test) then (label)
       {
-        match: re`(?i)${BOL}\s*${COLOR_PREFIX}${SP}*(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*(else)${SP}*(if)${SP}*(\()(.*?)(\))${SP}*(?:(then)${SP}*(?:(\()(${ARROW3})?(.*?)(\)))?)?${SP}*(;)?${SP}*(${STEREOGROUP})?${EOL}`,
+        match: re`(?i)${BOL}\s*+${COLOR_PREFIX}${SP}*+(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*+(else)${SP}*+(if)${SP}*+(\()(.*?)(\))${SP}*+(?:(then)${SP}*+(?:(\()(${ARROW3})?(.*?)(\)))?)?${SP}*+(;)?${SP}*+(${STEREOGROUP})?${EOL}`,
         captures: {
           1: named('constant.other.color'),
           2: named('punctuation.separator'),
@@ -351,9 +351,9 @@ export const activityRepository: Record<string, Rule> = {
       },
       // elseif spanning several lines
       {
-        begin: re`(?i)${BOL}\s*${COLOR_PREFIX}${SP}*(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*(else)${SP}*(if)${SP}*(\()(.*)$`,
+        begin: re`(?i)${BOL}\s*+${COLOR_PREFIX}${SP}*+(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*+(else)${SP}*+(if)${SP}*+(\()(.*)$`,
         end: endOr(
-          re`(?i)${BOL}(.*?)(\))${SP}*(?:(then)${SP}*(?:(\()(${ARROW3})?(.*?)(\)))?)?${SP}*(;)?${SP}*(${STEREOGROUP})?${SP}*$`
+          re`(?i)${BOL}(.*?)(\))${SP}*+(?:(then)${SP}*+(?:(\()(${ARROW3})?(.*?)(\)))?)?${SP}*+(;)?${SP}*+(${STEREOGROUP})?${SP}*+$`
         ),
         beginCaptures: {
           1: named('constant.other.color'),
@@ -382,12 +382,12 @@ export const activityRepository: Record<string, Rule> = {
       },
       // else when value — the oldest form
       {
-        match: re`(?i)${BOL}\s*(else)${SP}+(when)${SP}+(.*?)(;)?${EOL}`,
+        match: re`(?i)${BOL}\s*+(else)${SP}++(when)${SP}++(.*?)(;)?${EOL}`,
         captures: { 1: control, 2: control, 3: nested('#label'), 4: actionEnd },
       },
       // else, else (label), else (-> label)
       {
-        match: re`(?i)${BOL}\s*(else)${SP}*(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*(;)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(else)${SP}*+(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*+(;)?${SP}*+$`,
         captures: {
           1: control,
           2: parenBegin,
@@ -399,8 +399,8 @@ export const activityRepository: Record<string, Rule> = {
       },
       // else ( label spanning several lines )
       {
-        begin: re`(?i)${BOL}\s*(else)${SP}*(\()(${ARROW3})?(.*)$`,
-        end: endOr(re`${BOL}(.*?)(\))${SP}*(;)?${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(else)${SP}*+(\()(${ARROW3})?(.*)$`,
+        end: endOr(re`${BOL}(.*?)(\))${SP}*+(;)?${SP}*+$`),
         beginCaptures: {
           1: control,
           2: parenBegin,
@@ -411,12 +411,12 @@ export const activityRepository: Record<string, Rule> = {
         patterns: [include('comment'), include('label')],
       },
       {
-        match: re`(?i)${BOL}\s*(end${SP}*if)(;)?${SP}*(${STEREOGROUP})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(end${SP}*+if)(;)?${SP}*+(${STEREOGROUP})?${SP}*+$`,
         captures: { 1: control, 2: actionEnd, 3: nested('#stereotype') },
       },
       // switch (test) / case (value) / endswitch
       {
-        match: re`(?i)${BOL}\s*${COLOR_PREFIX}(switch)${SP}*(\()(.*?)(\))${SP}*(${STEREOGROUP})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+${COLOR_PREFIX}(switch)${SP}*+(\()(.*?)(\))${SP}*+(${STEREOGROUP})?${SP}*+$`,
         captures: {
           1: named('constant.other.color'),
           2: named('punctuation.separator'),
@@ -426,16 +426,16 @@ export const activityRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(?i)${BOL}\s*(case)${SP}*(\()(.*?)(\))${SP}*$`,
+        match: re`(?i)${BOL}\s*+(case)${SP}*+(\()(.*?)(\))${SP}*+$`,
         captures: { 1: control, ...parens(2) },
       },
       {
-        match: re`(?i)${BOL}\s*(endswitch)${SP}*(${STEREOGROUP})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(endswitch)${SP}*+(${STEREOGROUP})?${SP}*+$`,
         captures: { 1: control, 2: nested('#stereotype') },
       },
       // repeat, repeat :label;
       {
-        match: re`(?i)${BOL}\s*${COLOR_PREFIX}(repeat)${SP}*(?:(:)(.*?)(;)${SP}*)?(${STEREOGROUP})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+${COLOR_PREFIX}(repeat)${SP}*+(?:(:)(.*?)(;)${SP}*+)?(${STEREOGROUP})?${SP}*+$`,
         captures: {
           1: named('constant.other.color'),
           2: named('punctuation.separator'),
@@ -449,7 +449,7 @@ export const activityRepository: Record<string, Rule> = {
       // repeat while (test) is (yes) not (no) -> label; — the engine keeps
       // the `;` in the label when there is one
       {
-        match: re`(?i)${BOL}\s*(repeat)${SP}*(while)${SP}*(?:(\()(.*?)(\))(?:${SP}*(is|equals?)${SP}*(\()(.+?)(\)))?(?:${SP}*(not)${SP}*(\()(.+?)(\)))?)?${SP}*(?:(${ARROW3})${SP}*(.*))?(;)?${SP}*(${STEREOGROUP})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(repeat)${SP}*+(while)${SP}*+(?:(\()(.*?)(\))(?:${SP}*+(is|equals?)${SP}*+(\()(.+?)(\)))?(?:${SP}*+(not)${SP}*+(\()(.+?)(\)))?)?${SP}*+(?:(${ARROW3})${SP}*+(.*))?(;)?${SP}*+(${STEREOGROUP})?${SP}*+$`,
         captures: {
           1: control,
           2: control,
@@ -467,15 +467,15 @@ export const activityRepository: Record<string, Rule> = {
       // repeat while (test spanning
       //   several lines);
       {
-        begin: re`(?i)${BOL}\s*(repeat)${SP}*(while)${SP}*(\()(.*)$`,
-        end: endOr(re`${BOL}(.*)(\))(;)?${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(repeat)${SP}*+(while)${SP}*+(\()(.*)$`,
+        end: endOr(re`${BOL}(.*)(\))(;)?${SP}*+$`),
         beginCaptures: { 1: control, 2: control, 3: parenBegin, 4: nested('#label') },
         endCaptures: { 1: nested('#label'), 2: parenEnd, 3: actionEnd },
         patterns: [include('comment'), include('label')],
       },
       // (incoming) backward :label; (outgoing), and its multi-line form
       {
-        match: re`(?i)${BOL}\s*(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*(backward)${SP}*(:)(.*?)(;)${SP}*(${STEREOGROUP})?${SP}*(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*+(backward)${SP}*+(:)(.*?)(;)${SP}*+(${STEREOGROUP})?${SP}*+(?:(\()(${ARROW3})?(.*?)(\)))?${SP}*+$`,
         captures: {
           1: parenBegin,
           2: nested('#activity-arrow-body'),
@@ -493,15 +493,15 @@ export const activityRepository: Record<string, Rule> = {
         },
       },
       {
-        begin: re`(?i)${BOL}\s*(backward)${SP}*(:)${SP}*(.*)$`,
-        end: endOr(re`${BOL}(.*)(;)${SP}*(${STEREOGROUP})?${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(backward)${SP}*+(:)${SP}*+(.*)$`,
+        end: endOr(re`${BOL}(.*)(;)${SP}*+(${STEREOGROUP})?${SP}*+$`),
         beginCaptures: { 1: control, 2: actionBegin, 3: nested('#label') },
         endCaptures: { 1: nested('#label'), 2: actionEnd, 3: nested('#stereotype') },
         patterns: [include('comment'), include('label')],
       },
       // while (test) is (yes) / endwhile (no) / while end
       {
-        match: re`(?i)${BOL}\s*${COLOR_PREFIX}(while)${SP}*(\()(.*?)(\))(?:${SP}*(is|equals?)${SP}*(\()(.+?)(\)))?(;)?${SP}*(${STEREOGROUP})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+${COLOR_PREFIX}(while)${SP}*+(\()(.*?)(\))(?:${SP}*+(is|equals?)${SP}*+(\()(.+?)(\)))?(;)?${SP}*+(${STEREOGROUP})?${SP}*+$`,
         captures: {
           1: named('constant.other.color'),
           2: named('punctuation.separator'),
@@ -514,30 +514,30 @@ export const activityRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(?i)${BOL}\s*(end${SP}*while|while${SP}*end)${SP}*(?:(\()(.+?)(\)))?(;)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(end${SP}*+while|while${SP}*+end)${SP}*+(?:(\()(.+?)(\)))?(;)?${SP}*+$`,
         captures: { 1: control, ...parens(2), 5: actionEnd },
       },
       // fork again / end fork {and} / end merge, split again / end split
       {
-        match: re`(?i)${BOL}\s*(fork${SP}*again|split${SP}*again|end${SP}*fork|fork${SP}*end|end${SP}*merge|end${SP}*split|split${SP}*end)${SP}*(\{.+\})?(;)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(fork${SP}*+again|split${SP}*+again|end${SP}*+fork|fork${SP}*+end|end${SP}*+merge|end${SP}*+split|split${SP}*+end)${SP}*+(\{.+\})?(;)?${SP}*+$`,
         captures: { 1: control, 2: named('constant.other.join-specification'), 3: actionEnd },
       },
       {
-        match: re`(?i)${BOL}\s*(fork|split)(;)?${SP}*(${STEREOGROUP})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(fork|split)(;)?${SP}*+(${STEREOGROUP})?${SP}*+$`,
         captures: { 1: control, 2: actionEnd, 3: nested('#stereotype') },
       },
       // start / stop / end (with a box style), kill / detach / break
       {
-        match: re`(?i)${BOL}\s*(start|stop|end)(;)?${SP}*(${STEREOGROUP})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(start|stop|end)(;)?${SP}*+(${STEREOGROUP})?${SP}*+$`,
         captures: { 1: control, 2: actionEnd, 3: nested('#stereotype') },
       },
       {
-        match: re`(?i)${BOL}\s*(kill|detach|break)(;)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(kill|detach|break)(;)?${SP}*+$`,
         captures: { 1: control, 2: actionEnd },
       },
       // (A): a connector, optionally #color:(A)
       {
-        match: re`${BOL}\s*${COLOR_PREFIX}(\()(\S)(\))(;)?${SP}*$`,
+        match: re`${BOL}\s*+${COLOR_PREFIX}(\()(\S)(\))(;)?${SP}*+$`,
         captures: {
           1: named('constant.other.color'),
           2: named('punctuation.separator'),
@@ -549,12 +549,12 @@ export const activityRepository: Record<string, Rule> = {
       },
       // link #color: the colour of the next arrow
       {
-        match: re`(?i)${BOL}\s*(link)${SP}+(#\w+)(;)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(link)${SP}++(#\w+)(;)?${SP}*+$`,
         captures: { 1: kw, 2: named('constant.other.color'), 3: actionEnd },
       },
       // label name / goto name
       {
-        match: re`(?i)${BOL}\s*(label|goto)${SP}+(${CODE})(;)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(label|goto)${SP}++(${CODE})(;)?${SP}*+$`,
         captures: { 1: control, 2: named('entity.name.label'), 3: actionEnd },
       },
     ],
@@ -562,7 +562,7 @@ export const activityRepository: Record<string, Rule> = {
 
   /** An activity list: `- step` or `* step`, one activity per line. */
   'activity-list': {
-    match: re`${BOL}\s*([-*])${SP}?(?![-*]*${SP}*$)(.*?)${SP}*(${STEREOGROUP})?${SP}*(${URL})?${EOL}`,
+    match: re`${BOL}\s*+([-*])${SP}?(?![-*]*${SP}*+$)(.*?)${SP}*+(${STEREOGROUP})?${SP}*+(${URL})?${EOL}`,
     captures: {
       1: named('punctuation.definition.list.begin'),
       2: nested('#label'),
@@ -587,7 +587,7 @@ export const activityRepository: Record<string, Rule> = {
   'activity-legacy-link': {
     patterns: [
       {
-        match: re`(?i)${BOL}\s*(${L_SOURCE})?(${SP}*<<.+?>>)?${SP}*(#\w+)?${SP}*(${URL})?(${L_ARROW})${SP}*(${L_BRACKET})?${SP}*(${L_TARGET})(${SP}*<<.+?>>)?(?:${SP}+(in)${SP}+(${DQ}${NOT_DQ}+${DQ}|\S+))?${SP}*(#\w+)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(${L_SOURCE})?(${SP}*+<<.+?>>)?${SP}*+(#\w+)?${SP}*+(${URL})?(${L_ARROW})${SP}*(${L_BRACKET})?${SP}*(${L_TARGET})(${SP}*+<<.+?>>)?(?:${SP}++(in)${SP}+(${DQ}${NOT_DQ}+${DQ}|\S+))?${SP}*+(#\w+)?${SP}*+$`,
         captures: {
           1: nested('#activity-legacy-endpoint'),
           2: nested('#stereotype'),
@@ -605,9 +605,9 @@ export const activityRepository: Record<string, Rule> = {
       // --> "a description on
       //      several lines" as Code
       {
-        begin: re`(?i)${BOL}\s*(${L_SOURCE})?(${SP}*<<.+?>>)?${SP}*(#\w+)?${SP}*(${URL})?(${L_ARROW})${SP}*(${L_BRACKET})?${SP}*(${DQ})([^"\x{201C}\x{201D}]*)$`,
+        begin: re`(?i)${BOL}\s*+(${L_SOURCE})?(${SP}*+<<.+?>>)?${SP}*+(#\w+)?${SP}*+(${URL})?(${L_ARROW})${SP}*+(${L_BRACKET})?${SP}*+(${DQ})([^"\x{201C}\x{201D}]*)$`,
         end: endOr(
-          re`(?i)${BOL}\s*([^"\x{201C}\x{201D}]*)(${DQ})(?:${SP}+(as)${SP}+([\p{L}\p{N}][\p{L}\p{N}_.]*))?${SP}*(<<.*>>)?${SP}*(?:(in)${SP}+(${DQ}${NOT_DQ}+${DQ}|\S+))?${SP}*(#\w+)?${SP}*$`
+          re`(?i)${BOL}\s*+([^"\x{201C}\x{201D}]*)(${DQ})(?:${SP}++(as)${SP}++([\p{L}\p{N}][\p{L}\p{N}_.]*))?${SP}*+(<<.*>>)?${SP}*+(?:(in)${SP}+(${DQ}${NOT_DQ}+${DQ}|\S+))?${SP}*+(#\w+)?${SP}*+$`
         ),
         beginCaptures: {
           1: nested('#activity-legacy-endpoint'),
@@ -646,7 +646,7 @@ export const activityRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(==+)${SP}*([\p{L}\p{N}_.]+)${SP}*(==+)`,
+        match: re`(==+)${SP}*+([\p{L}\p{N}_.]+)${SP}*+(==+)`,
         captures: {
           1: named('punctuation.definition.bar'),
           2: named('entity.name.type'),
@@ -654,7 +654,7 @@ export const activityRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(${DQ})(${NOT_DQ}+)(${DQ})(?:${SP}+((?i:as))${SP}+([\p{L}\p{N}_.]+))?`,
+        match: re`(${DQ})(${NOT_DQ}+)(${DQ})(?:${SP}++((?i:as))${SP}++([\p{L}\p{N}_.]+))?`,
         captures: {
           1: named('string.quoted.double punctuation.definition.string.begin'),
           2: { name: scope('string.quoted.double'), patterns: [include('label')] },
@@ -683,7 +683,7 @@ export const activityRepository: Record<string, Rule> = {
       // [(*)|"A"|===B===|Code] [--> [label]] if "test" [as X] then — a test
       // in parentheses is the current syntax
       {
-        match: re`(?i)${BOL}\s*(${L_STAR}|${L_BAR}|${L_QUOTED}|${L_CODE})?${SP}*(${L_ARROW})?${SP}*(${L_BRACKET})?${SP}*(if)(?:${SP}*(${DQ})(${NOT_DQ}*)(${DQ})(?:${SP}*(as)${SP}+([\p{L}\p{N}_.]+))?|${SP}+(?!\()(.+?))(?:${SP}+(then))?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(${L_STAR}|${L_BAR}|${L_QUOTED}|${L_CODE})?${SP}*+(${L_ARROW})?${SP}*+(${L_BRACKET})?${SP}*+(if)(?:${SP}*+(${DQ})(${NOT_DQ}*)(${DQ})(?:${SP}*+(as)${SP}++([\p{L}\p{N}_.]+))?|${SP}+(?!\()(.+?))(?:${SP}++(then))?${SP}*+$`,
         captures: {
           1: nested('#activity-legacy-endpoint'),
           2: nested('#activity-arrow-body'),
@@ -700,7 +700,7 @@ export const activityRepository: Record<string, Rule> = {
       },
       // partition Name [#color] [<<stereo>>] [{] … end partition
       {
-        match: re`(?i)${BOL}\s*(partition)${SP}+(${DQ}${NOT_DQ}+${DQ}|\S+)${SP}*(${COLORS})?(${SP}*<<.+?>>)?${SP}*(\{)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(partition)${SP}+(${DQ}${NOT_DQ}+${DQ}|\S+)${SP}*+(${COLORS})?(${SP}*+<<.+?>>)?${SP}*+(\{)?${SP}*+$`,
         captures: {
           1: control,
           2: nested('#string', '#activity-name'),
@@ -711,12 +711,12 @@ export const activityRepository: Record<string, Rule> = {
       },
       // left to right direction / top to bottom direction
       {
-        match: re`(?i)${BOL}\s*(left to right|top to bottom)${SP}+(direction)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(left to right|top to bottom)${SP}++(direction)${SP}*+$`,
         captures: { 1: kw, 2: kw },
       },
       // hide-class / show-class <name>, hide / show <<stereotype>>
       {
-        match: re`(?i)${BOL}\s*(?:(hide-class|show-class)${SP}+(<<[^<>]*>>|\S+)|(hide|show)${SP}+(<<[^<>]*>>))${SP}*$`,
+        match: re`(?i)${BOL}\s*+(?:(hide-class|show-class)${SP}+(<<[^<>]*>>|\S+)|(hide|show)${SP}++(<<[^<>]*>>))${SP}*+$`,
         captures: {
           1: kw,
           2: nested('#stereotype', '#activity-name'),

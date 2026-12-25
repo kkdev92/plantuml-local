@@ -458,7 +458,7 @@ export function fileSymbols(text: string, markdown: boolean): FileSymbol[] {
   for (const block of findPlantUmlBlocks(text)) {
     const opening = lines[block.openLine] ?? '';
     if (block.name !== null) {
-      const fence = /(`{3,}|~{3,})\s*(plantuml|puml)/.exec(opening);
+      const fence = /((?<!`)`{3,}|(?<!~)~{3,})\s*(plantuml|puml)/.exec(opening);
       symbols.push({
         name: block.name,
         shown: '',

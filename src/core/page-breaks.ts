@@ -73,7 +73,7 @@ class Replacements {
   /** Numeric zero is false. A quoted "0" is a non-empty string. */
   condition(test: string): boolean | undefined {
     const inside = test.startsWith('(') && test.endsWith(')') ? test.slice(1, -1).trim() : test;
-    const comparison = /^(\S+?)[ \t]*(==|!=|<=|>=|<|>)[ \t]*(\S+)$/.exec(inside);
+    const comparison = /^([^\s=!<>]+)[ \t]*(==|!=|<=|>=|<|>)[ \t]*([^\s=!<>]+)$/.exec(inside);
     if (comparison !== null) {
       const left = this.lookup(comparison[1] ?? '') ?? this.value(comparison[1] ?? '');
       const right = this.lookup(comparison[3] ?? '') ?? this.value(comparison[3] ?? '');

@@ -27,17 +27,17 @@ const kw = named('keyword.other');
 const decl = named('storage.type');
 const typeName = named('entity.name.type');
 
-const STEREO_OPT = re`${SP}*(?:<<.+?>>)?${SP}*`;
-const ARCHIMATE_STEREO = re`${SP}*(?:<<[-\w]+?>>)?${SP}*`;
+const STEREO_OPT = re`${SP}*+(?:<<.+?>>)?${SP}*+`;
+const ARCHIMATE_STEREO = re`${SP}*+(?:<<[-\w]+?>>)?${SP}*+`;
 /** Stereotype, link and colour, each optional, before a multi-line description. */
-const MULTILINE_HEAD_TAIL = re`${STEREO_OPT}(?:\[\[.*?\]\])?${SP}*(?:${COLORS})?${SP}*`;
+const MULTILINE_HEAD_TAIL = re`${STEREO_OPT}(?:\[\[.*?\]\])?${SP}*+(?:${COLORS})?${SP}*+`;
 
 /**
  * A link end (CommandLinkElement): a name, or a short form. Not `[*]` or
  * `(*)` (start and end of state and activity diagrams), and not `[H]` or
  * `[H*]` (state history), which the engine reads in those diagrams.
  */
-const END = re`(?:${EL_NAME}|${QUOTED}|\(\)${SP}*${EL_NAME}|\(\)${SP}*${QUOTED}|:[^:]+:/?|(?!\[(?:\*|H\*?)\])\[[^\[\]]+\]|\((?!\*\))[^)]+\)/?)`;
+const END = re`(?:${EL_NAME}|${QUOTED}|\(\)${SP}*+${EL_NAME}|\(\)${SP}*+${QUOTED}|:[^:]+:/?|(?!\[(?:\*|H\*?)\])\[[^\[\]]+\]|\((?!\*\))[^)]+\)/?)`;
 
 const ELEMENT_ARROW = re`${HEAD1}?[-=.~]+(?:\[${LINE_STYLE}(?:;${LINE_STYLE})*\])?(?:${DIRECTION}(?=[-=.~0()\[]))?${INSIDE}?(?:\[${LINE_STYLE}\])?[-=.~]*${HEAD2}?`;
 
@@ -64,8 +64,8 @@ export const descriptionRepository: Record<string, Rule> = {
     patterns: [
       // usecase UC as "first line … last line"
       {
-        begin: re`(?i)${BOL}\s*(${ELEMENT_TYPES})${SP}+([\p{L}\p{N}_.]+)(${MULTILINE_HEAD_TAIL})(as)${SP}*(${DQ})([^"\x{201C}\x{201D}]*)$`,
-        end: endOr(re`${BOL}(.*?)(${DQ})${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(${ELEMENT_TYPES})${SP}++([\p{L}\p{N}_.]+)(${MULTILINE_HEAD_TAIL})(as)${SP}*+(${DQ})([^"\x{201C}\x{201D}]*)$`,
+        end: endOr(re`${BOL}(.*?)(${DQ})${SP}*+$`),
         beginCaptures: {
           1: decl,
           2: typeName,
@@ -83,8 +83,8 @@ export const descriptionRepository: Record<string, Rule> = {
       },
       // component C [ first line … last line ]
       {
-        begin: re`(?i)${BOL}\s*(${ELEMENT_TYPES})${SP}+([\p{L}\p{N}_.]+)(${MULTILINE_HEAD_TAIL})(\[)(?!.*\]${SP}*$)(.*)$`,
-        end: endOr(re`${BOL}([^\[\]]*)(\])${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(${ELEMENT_TYPES})${SP}++([\p{L}\p{N}_.]+)(${MULTILINE_HEAD_TAIL})(\[)(?!.*\]${SP}*+$)(.*)$`,
+        end: endOr(re`${BOL}([^\[\]]*)(\])${SP}*+$`),
         beginCaptures: {
           1: decl,
           2: typeName,
@@ -111,8 +111,8 @@ export const descriptionRepository: Record<string, Rule> = {
     patterns: [
       // archimate #Business Code <<business-actor>> [ several lines ]
       {
-        begin: re`(?i)${BOL}\s*(archimate)${SP}+(?:(${COLORS})${SP}+)?([\p{L}\p{N}_.]+)(${ARCHIMATE_STEREO})(\[\[.*?\]\])?${SP}*(${COLORS})?${SP}*(\[)(?!.*\]${SP}*$)(.*)$`,
-        end: endOr(re`${BOL}(.*)(\])${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(archimate)${SP}++(?:(${COLORS})${SP}++)?([\p{L}\p{N}_.]+)(${ARCHIMATE_STEREO})(\[\[.*?\]\])?${SP}*+(${COLORS})?${SP}*+(\[)(?!.*\]${SP}*+$)(.*)$`,
+        end: endOr(re`${BOL}(.*)(\])${SP}*+$`),
         beginCaptures: {
           1: decl,
           2: named('constant.other.color'),
@@ -128,7 +128,7 @@ export const descriptionRepository: Record<string, Rule> = {
       },
       // archimate #Technology "VPN Server" as vpn <<technology-device>> [{]
       {
-        match: re`(?i)${BOL}\s*(archimate)${SP}+(?:(${COLORS})${SP}+)?(${ARCHIMATE_FORMS})(${ARCHIMATE_STEREO})(\{)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(archimate)${SP}++(?:(${COLORS})${SP}++)?(${ARCHIMATE_FORMS})(${ARCHIMATE_STEREO})(\{)?${SP}*+$`,
         captures: {
           1: decl,
           2: named('constant.other.color'),
@@ -142,7 +142,7 @@ export const descriptionRepository: Record<string, Rule> = {
 
   // requirement "Display" as R1 <<stereo>> [{]
   'description-domain': {
-    match: re`(?i)${BOL}\s*(requirement|domain)${SP}+(${DQ})(.+?)(${GENERIC})?(${DQ})${SP}+(as)${SP}+([a-zA-Z0-9]+)(${STEREO_OPT})(\{)?${SP}*$`,
+    match: re`(?i)${BOL}\s*+(requirement|domain)${SP}++(${DQ})(.+?)(${GENERIC})?(${DQ})${SP}++(as)${SP}++([a-zA-Z0-9]+)(${STEREO_OPT})(\{)?${SP}*+$`,
     captures: {
       1: decl,
       2: named('string.quoted.double punctuation.definition.string.begin'),
@@ -164,7 +164,7 @@ export const descriptionRepository: Record<string, Rule> = {
   'description-element': {
     // (?=\S) pins the check after the indentation: without it, giving back
     // a space would let a single word such as `  break` through.
-    match: re`(?i)${BOL}\s*(?=\S)(?![\p{L}0-9_.]+${SP}*$)(?:(${ELEMENT_TYPES}|\(\))${SP}+)?(${COLORS})?${SP}*(${ELEMENT_FORMS})(${ELEMENT_TAIL})${SP}*$`,
+    match: re`(?i)${BOL}\s*(?=\S)(?![\p{L}0-9_.]+${SP}*+$)(?:(${ELEMENT_TYPES}|\(\))${SP}++)?(${COLORS})?${SP}*+(${ELEMENT_FORMS})(${ELEMENT_TAIL})${SP}*+$`,
     captures: {
       1: decl,
       2: named('constant.other.color'),
@@ -175,7 +175,7 @@ export const descriptionRepository: Record<string, Rule> = {
 
   /** A link between elements: A --> (use case), :actor: -> [component] : label */
   'description-link': {
-    match: re`${BOL}\s*(${END})${SP}*(${QUOTED})?${SP}*(${ELEMENT_ARROW})${SP}*(${QUOTED})?${SP}*(${END})(${SP}*(?:${COLORS})?${STEREO_OPT}(?::.*)?)${EOL}`,
+    match: re`${BOL}\s*(${END})${SP}*(${QUOTED})?${SP}*(${ELEMENT_ARROW})${SP}*(${QUOTED})?${SP}*(${END})(${SP}*+(?:${COLORS})?${STEREO_OPT}(?::.*)?)${EOL}`,
     captures: {
       1: nested('#class-element-name'),
       2: nested('#string'),

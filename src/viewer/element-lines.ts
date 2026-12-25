@@ -84,16 +84,40 @@ const names = (word: string, name: string): boolean => {
   return as === name || name.endsWith(`.${as}`);
 };
 
-/** A text between quotes, brackets, parentheses or colons, which names an element with the spaces it has. */
-const ENCLOSED = /"([^"]+)"|\[([^\]]+)\]|\(([^)]+)\)|:([^:\s][^:]*):/g;
+/** What a name with spaces stands between: each mark, and the one that ends it. */
+const ENCLOSING: readonly (readonly [string, string])[] = [
+  ['"', '"'],
+  ['[', ']'],
+  ['(', ')'],
+  [':', ':'],
+];
 /** What stands between the words of a line: spaces, and what arrows and blocks are written with. */
 const BETWEEN = /[\s"()[\]{}<>|:,;=#*+~^!?/\\-]+|\.{2,}/;
+
+/** The texts of `line` between quotes, brackets, parentheses or colons, which name an element with the spaces they have. */
+function enclosedIn(line: string): string[] {
+  const texts: string[] = [];
+  const marks = new Map(ENCLOSING);
+  for (let at = 0; at < line.length; at++) {
+    const mark = line.charAt(at);
+    const close = marks.get(mark);
+    const end = close === undefined ? -1 : line.indexOf(close, at + 1);
+    if (end === -1) {
+      // Nor does a later one end.
+      marks.delete(mark);
+    } else if (end > at + 1 && !(mark === ':' && line.charAt(at + 1).trim() === '')) {
+      texts.push(line.slice(at + 1, end));
+      at = end;
+    }
+  }
+  return texts;
+}
 
 /** What `line` could be naming something by. */
 function wordsOf(line: string): string[] {
   const words = new Set<string>();
-  for (const match of line.matchAll(ENCLOSED)) {
-    const text = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').trim();
+  for (const enclosed of enclosedIn(line)) {
+    const text = enclosed.trim();
     if (text !== '') {
       words.add(text);
     }

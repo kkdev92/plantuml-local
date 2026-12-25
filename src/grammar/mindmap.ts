@@ -15,8 +15,8 @@ const marker = named('punctuation.definition.list.begin');
 /** A text that runs from `:` to the line ending with `;` (optionally `;<<stereotype>>`). */
 function multiline(markers: string, prefix: string, prefixRule: string): Rule {
   return {
-    begin: re`${BOL}\s*(${markers})(${prefix})(:)(.*)$`,
-    end: endOr(re`${BOL}(.*?)(;)${SP}*(<<.+>>)?${SP}*$`),
+    begin: re`${BOL}\s*+(${markers})(${prefix})(:)(.*)$`,
+    end: endOr(re`${BOL}(.*?)(;)${SP}*+(<<.+>>)?${SP}*+$`),
     beginCaptures: {
       1: marker,
       2: nested(prefixRule),
@@ -43,7 +43,7 @@ export const mindmapRepository: Record<string, Rule> = {
       include('mindmap-direction'),
       multiline(re`[*#]+`, re`(?:\[#\w+\])?_?`, '#mindmap-prefix'),
       {
-        match: re`${BOL}\s*([*#]+|[+-]+|0)((?:\[#\w+\])?_?)${SP}*(.*?)${EOL}`,
+        match: re`${BOL}\s*+([*#]+|[+-]+|0)((?:\[#\w+\])?_?)${SP}*+(.*?)${EOL}`,
         captures: { 1: marker, 2: nested('#mindmap-prefix'), 3: itemText },
       },
     ],
@@ -61,11 +61,11 @@ export const mindmapRepository: Record<string, Rule> = {
   'mindmap-direction': {
     patterns: [
       {
-        match: re`(?i)${BOL}\s*(left${SP}+to${SP}+right|top${SP}+to${SP}+bottom)${SP}+(direction)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(left${SP}++to${SP}++right|top${SP}++to${SP}++bottom)${SP}++(direction)${SP}*+$`,
         captures: { 1: named('keyword.other'), 2: named('keyword.other') },
       },
       {
-        match: re`(?i)${BOL}\s*(?:[^*#+\-\s][^*#]*?)?\b(left|right|top|bottom)\b[^*#]*?\b(side|direction)${SP}*$`,
+        match: re`(?i)${BOL}\s*(?:[^*#+\-\s][^*#]*?)?\b(left|right|top|bottom)\b[^*#]*?\b(side|direction)${SP}*+$`,
         captures: { 1: named('keyword.other'), 2: named('keyword.other') },
       },
     ],
@@ -78,7 +78,7 @@ export const mindmapRepository: Record<string, Rule> = {
       multiline(re`[*+-]+`, re`(?:_|[<>]|\[#\w+\]|\([\p{L}\p{N}_]+\))*`, '#wbs-prefix'),
       // * "Label" as CODE
       {
-        match: re`${BOL}\s*([*+-]+)((?:_|[<>]|\[#\w+\])*)${SP}+(${DQ})(.*)(${DQ})${SP}+((?i:as))${SP}+([\p{L}\p{N}_]+)${SP}*$`,
+        match: re`${BOL}\s*+([*+-]+)((?:_|[<>]|\[#\w+\])*)${SP}++(${DQ})(.*)(${DQ})${SP}++((?i:as))${SP}++([\p{L}\p{N}_]+)${SP}*+$`,
         captures: {
           1: marker,
           2: nested('#wbs-prefix'),
@@ -90,12 +90,12 @@ export const mindmapRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`${BOL}\s*([*+-]+)((?:_|[<>]|\[#\w+\]|\([\p{L}\p{N}_]+\))*)(?:${SP}+(.*?))?${EOL}`,
+        match: re`${BOL}\s*+([*+-]+)((?:_|[<>]|\[#\w+\]|\([\p{L}\p{N}_]+\))*)(?:${SP}++(.*?))?${EOL}`,
         captures: { 1: marker, 2: nested('#wbs-prefix'), 3: itemText },
       },
       // CODE1 -> CODE2 : label
       {
-        match: re`${BOL}\s*([\p{L}\p{N}_]+)${SP}*([.-]+>)${SP}*([\p{L}\p{N}_]+)${SP}*(#\w+(?:[-\\|/]\w+)?)?(${SP}*<<.+?>>)?(?:${SP}*(:)${SP}*(.+?))?${EOL}`,
+        match: re`${BOL}\s*+([\p{L}\p{N}_]+)${SP}*+([.-]+>)${SP}*+([\p{L}\p{N}_]+)${SP}*+(#\w+(?:[-\\|/]\w+)?)?(${SP}*+<<.+?>>)?(?:${SP}*+(:)${SP}*(.+?))?${EOL}`,
         captures: {
           1: named('entity.name.type'),
           2: named('keyword.operator.arrow'),

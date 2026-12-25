@@ -201,7 +201,7 @@ const SKINPARAM = /^\s*skinparam\s+\S+\s+#\S+\s*$/i;
 /** A line of a `skinparam … {` block: `<Name> <value>`. */
 const SKINPARAM_ENTRY = /^\s*[A-Za-z][\w<>]*\s+#\S+\s*$/;
 /** A colour property of a `<style>` block, by its name. */
-const STYLE_COLOR = /^[A-Za-z]*colou?r[A-Za-z]*$/i;
+const STYLE_COLOR = /^(?=[A-Za-z]+$).*?colou?r/i;
 /** A colour token that is all of a value: `#` and three or six hex digits, or letters. */
 const COLOR_TOKEN = /^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[A-Za-z]+)$/;
 /** A name without `#` that would not read as hex digits. */

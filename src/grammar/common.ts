@@ -37,7 +37,7 @@ export const commonRepository: Record<string, Rule> = {
         patterns: [
           {
             // A spot: << (C,#FF7700) Name >>
-            match: re`\((\S)${SP}*,${SP}*(${COLOR})${SP}*\)`,
+            match: re`\((\S)${SP}*+,${SP}*+(${COLOR})${SP}*+\)`,
             captures: { 1: named('constant.character'), 2: named('constant.other.color') },
           },
           include('inline-preprocessor'),
@@ -88,22 +88,22 @@ export const commonRepository: Record<string, Rule> = {
   'title-block': {
     patterns: [
       {
-        begin: re`(?i)${BOL}\s*(title|caption)${SP}*$`,
-        end: endOr(re`(?i)${BOL}\s*(end${SP}?(?:title|caption))${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(title|caption)${SP}*+$`,
+        end: endOr(re`(?i)${BOL}\s*+(end${SP}?(?:title|caption))${SP}*+$`),
         beginCaptures: { 1: kw },
         endCaptures: { 1: kw },
         patterns: [include('text-block')],
       },
       {
-        begin: re`(?i)${BOL}\s*(legend)(?:${SP}+(top|bottom))?(?:${SP}+(left|right|center))?${SP}*$`,
-        end: endOr(re`(?i)${BOL}\s*(end${SP}?legend)${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(legend)(?:${SP}++(top|bottom))?(?:${SP}++(left|right|center))?${SP}*+$`,
+        end: endOr(re`(?i)${BOL}\s*+(end${SP}?legend)${SP}*+$`),
         beginCaptures: { 1: kw, 2: kw, 3: kw },
         endCaptures: { 1: kw },
         patterns: [include('text-block')],
       },
       {
-        begin: re`(?i)${BOL}\s*(?:(left|right|center)${SP}*)?(header|footer)${SP}*$`,
-        end: endOr(re`(?i)${BOL}\s*(end${SP}?(?:header|footer))${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(?:(left|right|center)${SP}*+)?(header|footer)${SP}*+$`,
+        end: endOr(re`(?i)${BOL}\s*+(end${SP}?(?:header|footer))${SP}*+$`),
         beginCaptures: { 1: kw, 2: kw },
         endCaptures: { 1: kw },
         patterns: [include('text-block')],
@@ -113,7 +113,7 @@ export const commonRepository: Record<string, Rule> = {
 
   /** One-line title / caption / legend / header / footer / mainframe. */
   'title-line': {
-    match: re`(?i)${BOL}\s*(?:(left|right|center)${SP}*)?(title|caption|legend|header|footer|mainframe)(?:${SP}*(:)${SP}*|${SP}+)(${DQ}.*${DQ}|.*?)${EOL}`,
+    match: re`(?i)${BOL}\s*+(?:(left|right|center)${SP}*+)?(title|caption|legend|header|footer|mainframe)(?:${SP}*+(:)${SP}*+|${SP}++)(${DQ}.*${DQ}|.*?)${EOL}`,
     captures: {
       1: kw,
       2: kw,
@@ -126,8 +126,8 @@ export const commonRepository: Record<string, Rule> = {
     patterns: [
       {
         // skinparam [name] { … } — one name per line inside, possibly nested.
-        begin: re`(?i)${BOL}\s*(skinparam)(?:${SP}+([\w.]*(?:<<.*>>)?[\w.]*))?${SP}*(\{)${SP}*$`,
-        end: endOr(re`${BOL}\s*(\})${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(skinparam)(?:${SP}++([\w.]*+(?:<<.*>>[\w.]*+)?))?${SP}*+(\{)${SP}*+$`,
+        end: endOr(re`${BOL}\s*+(\})${SP}*+$`),
         beginCaptures: {
           1: kw,
           2: nested('#skinparam-name'),
@@ -138,7 +138,7 @@ export const commonRepository: Record<string, Rule> = {
       },
       {
         // skinparam name value — several can share a line, separated by \n.
-        match: re`(?i)${BOL}\s*(skinparam(?:locked)?)${SP}+([\w.]*(?:<<[^<>]*>>)?[\w.]*)${SP}+([^{}]*?)${EOL}`,
+        match: re`(?i)${BOL}\s*+(skinparam(?:locked)?)${SP}+([\w.]*+(?:<<[^<>]*>>[\w.]*+)?)${SP}++([^{}]*?)${EOL}`,
         captures: { 1: kw, 2: nested('#skinparam-name'), 3: nested('#skinparam-value') },
       },
     ],
@@ -151,7 +151,7 @@ export const commonRepository: Record<string, Rule> = {
   'skinparam-value': {
     patterns: [
       {
-        match: re`(?i)(\\n)${SP}*(skinparam(?:locked)?)${SP}+([\w.]*(?:<<[^<>]*>>)?[\w.]*)`,
+        match: re`(?i)(\\n)${SP}*+(skinparam(?:locked)?)${SP}++([\w.]*+(?:<<[^<>]*>>[\w.]*+)?)`,
         captures: {
           1: named('constant.character.escape'),
           2: kw,
@@ -169,14 +169,14 @@ export const commonRepository: Record<string, Rule> = {
   'skinparam-block-line': {
     patterns: [
       {
-        begin: re`${BOL}\s*([\w.]+(?:<<[^<>]*>>)?)${SP}*(\{)${SP}*$`,
-        end: endOr(re`${BOL}\s*(\})${SP}*$`),
+        begin: re`${BOL}\s*+([\w.]+(?:<<[^<>]*>>)?)${SP}*+(\{)${SP}*+$`,
+        end: endOr(re`${BOL}\s*+(\})${SP}*+$`),
         beginCaptures: { 1: nested('#skinparam-name'), 2: named('punctuation.section.block.begin') },
         endCaptures: { 1: named('punctuation.section.block.end') },
         patterns: [include('comment'), include('preprocessor'), include('skinparam-block-line')],
       },
       {
-        match: re`${BOL}\s*([\w.]+(?:<<[^<>]*>>)?)${SP}+(.*?)${EOL}`,
+        match: re`${BOL}\s*+([\w.]+(?:<<[^<>]*>>)?)${SP}++(.*?)${EOL}`,
         captures: { 1: nested('#skinparam-name'), 2: nested('#skinparam-value') },
       },
       include('comment-inline'),
@@ -187,7 +187,7 @@ export const commonRepository: Record<string, Rule> = {
   style: {
     patterns: [
       {
-        match: re`(?i)${BOL}\s*((<)style(>))(.*)((</)style(>))${SP}*$`,
+        match: re`(?i)${BOL}\s*+((<)style(>))(.*)((</)style(>))${SP}*+$`,
         captures: {
           1: named('entity.name.tag.style'),
           2: named('punctuation.definition.tag.begin'),
@@ -199,7 +199,7 @@ export const commonRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(?i)${BOL}\s*(<)(style)${SP}*(\w+)${SP}*(=)${SP}*(${QUOTE}?[^'"\x{2018}\x{2019}\x{201C}\x{201D}>]*${QUOTE}?)(>)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(<)(style)${SP}*+(\w+)${SP}*+(=)${SP}*+(${QUOTE}?[^'"\x{2018}\x{2019}\x{201C}\x{201D}>]*${QUOTE}?)(>)${SP}*+$`,
         captures: {
           1: named('punctuation.definition.tag.begin'),
           2: named('entity.name.tag.style'),
@@ -210,8 +210,8 @@ export const commonRepository: Record<string, Rule> = {
         },
       },
       {
-        begin: re`(?i)${BOL}\s*((<)style(>))${SP}*$`,
-        end: endOr(re`(?i)${BOL}\s*((</?)style(>))${SP}*$`),
+        begin: re`(?i)${BOL}\s*+((<)style(>))${SP}*+$`,
+        end: endOr(re`(?i)${BOL}\s*+((</?)style(>))${SP}*+$`),
         beginCaptures: {
           1: named('entity.name.tag.style'),
           2: named('punctuation.definition.tag.begin'),
@@ -235,7 +235,7 @@ export const commonRepository: Record<string, Rule> = {
       { name: scope('keyword.control.at-rule'), match: re`(?i)@media\b` },
       {
         // property: value or property value, up to ; or } or the line end
-        match: re`(--[\w-]+|[A-Za-z][\w.-]*)${SP}*(:)?${SP}+([^;{}]+?)${SP}*(?=;|\}|$)`,
+        match: re`(--[\w-]+|[A-Za-z][\w.-]*)${SP}*(:)?${SP}+([^;{}]+?)${SP}*+(?=;|\}|$)`,
         captures: {
           1: named('support.type.property-name'),
           2: named('punctuation.separator.key-value'),
@@ -243,7 +243,7 @@ export const commonRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(--[\w-]+)${SP}*(:)${SP}*([^;{}]+?)${SP}*(?=;|\}|$)`,
+        match: re`(--[\w-]+)${SP}*+(:)${SP}*([^;{}]+?)${SP}*+(?=;|\}|$)`,
         captures: {
           1: named('variable.other.custom-property'),
           2: named('punctuation.separator.key-value'),
@@ -277,8 +277,8 @@ export const commonRepository: Record<string, Rule> = {
   sprite: {
     patterns: [
       {
-        begin: re`(?i)${BOL}\s*(sprite)${SP}+(\$?)([-.\p{L}\p{N}_]+)${SP}*(\[\d+x\d+/(?:\d+z?|color)\])?${SP}*(\{)${SP}*$`,
-        end: endOr(re`(?i)${BOL}\s*(end${SP}?sprite|\})${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(sprite)${SP}++(\$?)([-.\p{L}\p{N}_]+)${SP}*+(\[\d+x\d+/(?:\d+z?|color)\])?${SP}*+(\{)${SP}*+$`,
+        end: endOr(re`(?i)${BOL}\s*+(end${SP}?sprite|\})${SP}*+$`),
         beginCaptures: {
           1: kw,
           2: named('entity.name.type.sprite punctuation.definition.variable'),
@@ -290,8 +290,8 @@ export const commonRepository: Record<string, Rule> = {
         patterns: [include('comment'), { name: scope('constant.other.sprite-data'), match: re`\S+` }],
       },
       {
-        begin: re`(?i)${BOL}\s*(sprite)${SP}+(\$?)([-\p{L}\p{N}_]+)${SP}+(<svg\b)(?!.*</svg>)`,
-        end: endOr(re`(</svg>)${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(sprite)${SP}++(\$?)([-\p{L}\p{N}_]+)${SP}++(<svg\b)(?!.*</svg>)`,
+        end: endOr(re`(</svg>)${SP}*+$`),
         beginCaptures: {
           1: kw,
           2: named('entity.name.type.sprite punctuation.definition.variable'),
@@ -302,7 +302,7 @@ export const commonRepository: Record<string, Rule> = {
         contentName: scope('meta.embedded.svg'),
       },
       {
-        match: re`(?i)${BOL}\s*(sprite)${SP}+(\$?)([-.\p{L}\p{N}_]+)${SP}*(?:(\[\d+x\d+/(?:\d+z|color)\])${SP}*)?(?:(data:image/png;(?:base64|md5),)?([-_A-Za-z0-9+/=]+)|(<svg\b.*</svg>)|([^<>"\x{201C}\x{201D}#\s][^<>"\x{201C}\x{201D}#]*?))${SP}*$`,
+        match: re`(?i)${BOL}\s*+(sprite)${SP}++(\$?)([-.\p{L}\p{N}_]+)${SP}*(?:(\[\d+x\d+/(?:\d+z|color)\])${SP}*)?(?:(data:image/png;(?:base64|md5),)?([-_A-Za-z0-9+/=]+)|(<svg\b.*</svg>)|([^<>"\x{201C}\x{201D}#\s][^<>"\x{201C}\x{201D}#]*?))${SP}*+$`,
         captures: {
           1: kw,
           2: named('entity.name.type.sprite punctuation.definition.variable'),
@@ -318,7 +318,7 @@ export const commonRepository: Record<string, Rule> = {
   },
 
   scale: {
-    match: re`(?i)${BOL}\s*(scale)${SP}+(?:(max)${SP}+)?([0-9.]+)(?:${SP}*([/*x])${SP}*([0-9.]+)|${SP}+(width|height))?${SP}*$`,
+    match: re`(?i)${BOL}\s*+(scale)${SP}++(?:(max)${SP}++)?([0-9.]+)(?:${SP}*+([/*x])${SP}*+([0-9.]+)|${SP}++(width|height))?${SP}*+$`,
     captures: {
       1: kw,
       2: kw,
@@ -333,19 +333,19 @@ export const commonRepository: Record<string, Rule> = {
   'hide-show-common': {
     patterns: [
       {
-        match: re`(?i)${BOL}\s*(hide|show)${SP}+(empty)${SP}+(description)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(hide|show)${SP}++(empty)${SP}++(description)${SP}*+$`,
         captures: { 1: kw, 2: kw, 3: kw },
       },
       {
-        match: re`(?i)${BOL}\s*(hide|show)${SP}+((?:public|private|protected|package)?(?:[,${SP}]+(?:public|private|protected|package))*)${SP}+(members?|attributes?|fields?|methods?)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(hide|show)${SP}+((?:public|private|protected|package)?(?:[,${SP}]+(?:public|private|protected|package))*)${SP}++(members?|attributes?|fields?|methods?)${SP}*+$`,
         captures: { 1: kw, 2: named('storage.modifier'), 3: kw },
       },
       {
-        match: re`(?i)${BOL}\s*(hide|show)${SP}+((?:(?:class|object|interface|enum|annotation|dataclass|record|abstract|[\p{L}\p{N}_.]+|${DQ}${NOT_DQ}+${DQ}|<<.*>>)${SP}+)*?)(?:(empty)${SP}+)?(members?|attributes?|fields?|methods?|circles?|circled?|stereotypes?)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(hide|show)${SP}++((?:(?:class|object|interface|enum|annotation|dataclass|record|abstract|[\p{L}\p{N}_.]+|${DQ}${NOT_DQ}+${DQ}|<<.*>>)${SP}++)*?)(?:(empty)${SP}++)?(members?|attributes?|fields?|methods?|circles?|circled?|stereotypes?)${SP}*+$`,
         captures: { 1: kw, 2: nested('#hide-show-target'), 3: kw, 4: kw },
       },
       {
-        match: re`(?i)${BOL}\s*(?:(hide|show)${SP}*)?(footbox)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(?:(hide|show)${SP}*+)?(footbox)${SP}*+$`,
         captures: { 1: kw, 2: kw },
       },
     ],
@@ -365,28 +365,28 @@ export const commonRepository: Record<string, Rule> = {
   'misc-common': {
     patterns: [
       {
-        match: re`(?i)${BOL}\s*(!pragma)${SP}+([A-Za-z_]\w*)(?:${SP}+(.*?))?${EOL}`,
+        match: re`(?i)${BOL}\s*+(!pragma)${SP}++([A-Za-z_]\w*)(?:${SP}++(.*?))?${EOL}`,
         captures: { 1: control, 2: named('variable.other.option'), 3: nested('#skinparam-value') },
       },
       {
-        match: re`(?i)${BOL}\s*(!assume)${SP}+(transparent)${SP}+(dark|light)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(!assume)${SP}++(transparent)${SP}++(dark|light)${SP}*+$`,
         captures: { 1: control, 2: kw, 3: kw },
       },
       {
-        match: re`(?i)${BOL}\s*(skin)${SP}+([\w.]+)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(skin)${SP}++([\w.]+)${SP}*+$`,
         captures: { 1: kw, 2: named('support.constant.skin') },
       },
       {
-        match: re`(?i)${BOL}\s*(minwidth)${SP}+(\d+)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(minwidth)${SP}++(\d+)${SP}*+$`,
         captures: { 1: kw, 2: named('constant.numeric') },
       },
       {
-        match: re`(?i)${BOL}\s*(page)${SP}+(\d+)${SP}*(x*)${SP}*(\d+)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(page)${SP}++(\d+)${SP}*+(x*)${SP}*+(\d+)${SP}*+$`,
         captures: { 1: kw, 2: named('constant.numeric'), 3: named('keyword.operator'), 4: named('constant.numeric') },
       },
-      { match: re`(?i)${BOL}\s*(rotate)${SP}*$`, captures: { 1: kw } },
+      { match: re`(?i)${BOL}\s*+(rotate)${SP}*+$`, captures: { 1: kw } },
       {
-        match: re`(?i)${BOL}\s*(set)${SP}+(separator|namespaceseparator)${SP}+(\S+)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(set)${SP}++(separator|namespaceseparator)${SP}+(\S+)${SP}*+$`,
         captures: { 1: kw, 2: kw, 3: named('constant.character.separator') },
       },
     ],

@@ -57,7 +57,7 @@ const THEME = /^([ \t]*!theme[\t-\r \u1680\u2000-\u2006\u2008-\u200a\u2028\u2029
 /** Where the engine splits a `!theme` line into the theme's name and its folder. */
 const FROM = ' from ';
 /** What the engine trims from the end of a line. */
-const TRAILING = /[\t-\r \u00a0]+$/;
+const TRAILING = /(?<![\t-\r \u00a0])[\t-\r \u00a0]+$/;
 /** What it trims from the start of the folder of a theme. */
 const LEADING = /^[\t-\r ]+/;
 /** A block comment that ends a line, by its last `'/`. */

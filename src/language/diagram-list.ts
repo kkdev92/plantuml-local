@@ -8,9 +8,10 @@
  * Lines are counted from 0.
  */
 
-import { splitLines } from '../core/lines';
-import { forEachCodeLine, START } from '../core/shape';
-import { findPlantUmlBlocks, proseLinesOf } from '../document/blocks';
+import { codeLines } from '../core/lines';
+import { DATA, END, forEachCodeLine, forEachShapeLine, START } from '../core/shape';
+import { findPlantUmlBlocks, headingsOf } from '../document/blocks';
+import { shortLine } from './hover';
 
 /** One block of a document, as the list shows it. */
 export interface DiagramEntry {
@@ -32,23 +33,13 @@ export interface DiagramEntry {
   summary: string | null;
 }
 
-/** An ATX heading: its text, without the marks. */
-const HEADING = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
-/** A diagram's `title` line: its text. */
-const TITLE = /^\s*title\s+(.+?)\s*$/i;
+/** A diagram's `title` line: what follows the word, and its text (CommandTitle). */
+const TITLE = /^\s*title(\s*:|\s)\s*(\S.*)$/i;
+/** A title over several lines, from its first line to its last (CommandMultilinesTitle). */
+const TITLE_START = /^\s*title\s*$/i;
+const TITLE_END = /^\s*end\s?title\s*$/i;
 /** How much of a line the summary keeps. */
 const SUMMARY_LENGTH = 60;
-
-/** The last heading above `line` that is Markdown text, not a line of a code block. */
-function headingAbove(lines: readonly string[], prose: (line: number) => boolean, line: number): string | null {
-  for (let at = line - 1; at >= 0; at -= 1) {
-    const match = HEADING.exec(lines[at] ?? '');
-    if (match !== null && prose(at)) {
-      return match[1] ?? '';
-    }
-  }
-  return null;
-}
 
 /** The kind the start line of `source` declares, if any (see {@link DiagramEntry.kind}). */
 function declaredKind(source: string): string | null {
@@ -62,40 +53,70 @@ function declaredKind(source: string): string | null {
   return kind === 'uml' ? null : kind;
 }
 
+/** The text of a `title` line, without its quotes; null for any other line. In JSON and YAML, a colon after the word makes it data. */
+function titleOf(line: string, data: boolean): string | null {
+  const match = TITLE.exec(line);
+  if (match === null) {
+    return null;
+  }
+  const text = (match[2] ?? '').trimEnd();
+  if (data) {
+    return match[1]?.endsWith(':') === true ? null : text;
+  }
+  return /^["“”](.*)["“”]$/.exec(text)?.[1] ?? text;
+}
+
 /** The title and the first source line of a diagram, after its start line. */
 function titleAndSummary(source: string): { title: string | null; summary: string | null } {
   let title: string | null = null;
   let summary: string | null = null;
   let started = false;
-  forEachCodeLine(source, (line) => {
+  let data = false;
+  // The line that starts a title over several lines, until the next line
+  // visited: the one that ends it, unless it has none.
+  let titled: number | null = null;
+  forEachShapeLine(source, (line, index) => {
     if (!started && START.test(line)) {
       started = true;
+      data = DATA.test(line);
       return;
     }
+    if (titled !== null && TITLE_END.test(line)) {
+      const first = titled;
+      const text = [...codeLines(source)].filter(([at]) => at > first && at < index).map(([, part]) => part.trim());
+      title ??= text.filter((part) => part !== '').join(' ');
+      titled = null;
+      return;
+    }
+    titled = !data && TITLE_START.test(line) ? index : null;
     const trimmed = line.trim();
-    if (trimmed === '' || /^[@\\]end/.test(trimmed)) {
+    if (trimmed === '' || titled !== null || END.test(line)) {
       return;
     }
-    const titled = TITLE.exec(line);
-    if (titled !== null && title === null) {
-      title = titled[1] ?? '';
-    }
-    if (summary === null && titled === null) {
-      summary = trimmed.length > SUMMARY_LENGTH ? `${trimmed.slice(0, SUMMARY_LENGTH - 1)}…` : trimmed;
+    const text = titleOf(line, data);
+    if (text !== null) {
+      title ??= text;
+    } else {
+      summary ??= trimmed.length > SUMMARY_LENGTH ? shortLine(trimmed, SUMMARY_LENGTH - 1) : trimmed;
     }
   });
-  return { title, summary };
+  return { title: title === '' ? null : title, summary };
 }
 
 /** The diagram blocks of a Markdown `text`, in source order. */
 export function listDiagrams(text: string): DiagramEntry[] {
-  const lines = splitLines(text);
-  const prose = proseLinesOf(text);
-  return findPlantUmlBlocks(text).map((block) => ({
-    name: block.name,
-    line: block.openLine,
-    kind: declaredKind(block.source),
-    heading: headingAbove(lines, prose, block.openLine),
-    ...titleAndSummary(block.source),
-  }));
+  const headings = headingsOf(text);
+  let above = 0;
+  return findPlantUmlBlocks(text).map((block) => {
+    while ((headings[above]?.line ?? Infinity) < block.openLine) {
+      above++;
+    }
+    return {
+      name: block.name,
+      line: block.openLine,
+      kind: declaredKind(block.source),
+      heading: headings[above - 1]?.text ?? null,
+      ...titleAndSummary(block.source),
+    };
+  });
 }

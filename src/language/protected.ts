@@ -40,7 +40,7 @@ export interface CodeLine {
 /** A sprite's keyword and name, before its data. */
 const SPRITE = /^\s*sprite\s+\$?[\p{L}\p{N}_]+/iu;
 /** A JSON object in a class or object diagram, up to its opening brace. */
-const JSON_OBJECT = /^\s*json\s+[^{]*(?=\{)/i;
+const JSON_OBJECT = /^\s*json\s[^{]*(?=\{)/i;
 const STYLE = /^\s*<style>/i;
 const STYLE_END = /<\/style>/i;
 

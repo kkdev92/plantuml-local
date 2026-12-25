@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { grammars, SUPPORTED_DIAGRAMS, type Rule } from '../../../src/grammar';
-import { stackDepths, tokenize } from './harness';
+import { checkScopes, stackDepths, tokenize } from './harness';
 
 /**
  * Patterns that make tokenizing slow grow with the square of the line
@@ -116,6 +116,93 @@ describe('grammar patterns', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('long lines', () => {
+  /** The words of the second line and their scopes, with runs of blanks read as one. */
+  async function words(line: string): Promise<[string, string][]> {
+    const { tokens } = await tokenize(`@startuml\n${line}`);
+    return tokens
+      .filter((token) => token.line === 1 && token.text.trim() !== '')
+      .map((token) => [token.text.trim().replace(/\s+/g, ' '), token.scopes.join(' ')]);
+  }
+
+  /**
+   * Oniguruma gives up on a pattern after some millions of steps. With the
+   * parts of a line lined up in columns, the ways to share the blanks out
+   * between the parts of a pattern came to more than that from twenty blanks
+   * on, and the line was left without its colours.
+   */
+  it.each([
+    "actor A /' a person '/",
+    "database D /' a store '/",
+    'participant "A b" as A #red',
+    'autonumber 10 5 "<b>"',
+    'activate A #red',
+    "[A] --> [B] /' a link '/",
+    'actor A as B',
+    'rectangle "A" as B <<x>> #red',
+  ])('keep the colours of %s with its parts lined up', async (line) => {
+    const one = await words(line);
+    // Positive control: there are colours to lose.
+    expect(new Set(one.map(([, scopes]) => scopes)).size).toBeGreaterThan(1);
+    for (const blanks of [20, 60, 99]) {
+      expect(await words(line.replaceAll(' ', ' '.repeat(blanks)))).toEqual(one);
+    }
+  });
+
+  it('are read at once, whatever is repeated in them', async () => {
+    await words('A -> B : the first line compiles the patterns');
+    const run = (text: string): string => text.repeat(1000 / text.length);
+    const started = performance.now();
+    for (const line of [
+      `== ${run(' ')}x`,
+      `participant ${run(' ')}x`,
+      `fork ${run('-')}`,
+      `A -${run('..')}`,
+      `partition ${run('.')}`,
+      `skinparam ${run('日')}`,
+      `actor ${run('a')} x`,
+    ]) {
+      await words(line);
+    }
+    // Some milliseconds each; the first alone took more than three seconds.
+    expect(performance.now() - started).toBeLessThan(2500);
+  });
+
+  it('keep the colours they have before a very long run, and the block they are in', async () => {
+    const run = '='.repeat(200);
+    expect(
+      await checkScopes(
+        [
+          '@startuml',
+          `' a comment ${run}`,
+          `actor A ${run} x`,
+          'note left of A',
+          `  in **bold** ${run} in **bold**`,
+          'end note',
+          'A -> B : hello',
+          `note right${' '.repeat(200)}`,
+          '  in **bold**',
+          'end note',
+          '@enduml',
+        ].join('\n'),
+        [
+          [`' a comment ${run}`, 'comment.line'],
+          ['actor', 'storage.type'],
+          ['note left', 'keyword'],
+          ['bold', 'markup.bold'],
+          ['bold', '!markup.bold'],
+          ['end note', 'keyword'],
+          ['->', 'keyword.operator'],
+          ['note right', 'keyword'],
+          ['bold', 'markup.bold'],
+          ['end note', 'keyword'],
+          ['@enduml', 'keyword.control.diagram'],
+        ]
+      )
+    ).toEqual([]);
   });
 });
 

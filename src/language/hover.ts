@@ -565,7 +565,7 @@ export function helpMarkdown(help: Help, l10n: MessageLocalizer): string {
 }
 
 /** `text`, one line, cut to `characters` with `…` where it was cut, and not between the two halves of a character. */
-function shortLine(text: string, characters: number): string {
+export function shortLine(text: string, characters: number): string {
   if (text.length <= characters) {
     return text;
   }

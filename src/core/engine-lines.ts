@@ -28,7 +28,7 @@ const COMMENT_START = pattern("/'");
 const LEGACY_DEFINE = pattern(`!define${SPACE}+${IDENTIFIER}\\(`);
 const LEGACY_DEFINELONG = pattern(`!definelong${SPACE}+${IDENTIFIER}`);
 const AFFECTATION_DEFINE = pattern(`!define${SPACE}+${IDENTIFIER}`);
-const AFFECTATION = pattern(`!${SPACE}*(?:local|global)?${SPACE}*\\$?${IDENTIFIER}${SPACE}*\\??=`);
+const AFFECTATION = pattern(`!${SPACE}*(?:(?:local|global)${SPACE}*)?\\$?${IDENTIFIER}${SPACE}*\\??=`);
 /** The flags take Java's `\s` after them, without the no-break space. */
 const FLAGS = '(?:unquoted[ \\t\\n\\v\\f\\r]|final[ \\t\\n\\v\\f\\r])*';
 const DECLARE_FUNCTION = pattern(`!${FLAGS}function${SPACE}+\\$?${IDENTIFIER}`);
@@ -198,7 +198,7 @@ export const WHITESPACE: ReadonlySet<string> = new Set(
 
 /** Java's String.trim: the characters up to the space taken off both ends. */
 export function javaTrim(text: string): string {
-  return text.replace(/^[\0-\x20]+|[\0-\x20]+$/g, '');
+  return text.replace(/^[\0-\x20]+|(?<![\0-\x20])[\0-\x20]+$/g, '');
 }
 
 /**

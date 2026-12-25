@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the diagram, and get a colour swatch. These texts now fold as notes do.
 - A message or a label that ends in `{` no longer folds the lines after it or
   hides what they declare from the Outline.
+- *Go to Diagram in Document* shows headings such as `C#` in full, finds
+  headings underlined with `===` or `---`, and reads a title written in
+  quotes, after a colon or over several lines.
+- A very long line, such as one of tens of thousands of spaces or dashes,
+  no longer stops the editor from responding while it is read.
+- A line whose parts are lined up with spaces, such as an `actor` with a
+  comment further right, keeps its colours in the editor. From about twenty
+  spaces in a row it could lose them, and colouring the line took some tenths
+  of a second at each edit.
 
 ## [1.3.1] - 2026-12-22
 

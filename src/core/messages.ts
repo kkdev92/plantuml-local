@@ -182,7 +182,7 @@ function translateDetail(detail: string, l10n: MessageLocalizer): string {
   }
 
   // Include failure reasons have already been localised by the include loader.
-  const library = /^cannot include (<([^/>]+)[^>]*>)/.exec(detail);
+  const library = /^cannot include (<([^/>]+)(?:\/[^>]*)?>)/.exec(detail);
   if (library !== null) {
     const bundled = bundledLibrary(library[2] ?? '');
     if (bundled === undefined) {

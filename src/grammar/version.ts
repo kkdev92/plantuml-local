@@ -8,7 +8,7 @@ import { BOL, SP, named, re, type Rule } from './rules';
 
 export const versionRepository: Record<string, Rule> = {
   version: {
-    match: re`(?i)${BOL}\s*(version|authors?|about)${SP}*$`,
+    match: re`(?i)${BOL}\s*+(version|authors?|about)${SP}*+$`,
     captures: { 1: named('keyword.other') },
   },
 };

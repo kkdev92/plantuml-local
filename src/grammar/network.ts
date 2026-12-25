@@ -22,19 +22,19 @@ export const networkRepository: Record<string, Rule> = {
     patterns: [
       include('preprocessor'),
       include('common-commands'),
-      { name: scope('comment.line.double-slash'), match: re`${BOL}\s*//.*$` },
+      { name: scope('comment.line.double-slash'), match: re`${BOL}\s*+//.*$` },
       // `nwdiag {`, `nwdiag` or `{` alone. Not an empty line: a match of
       // nothing would make the tokenizer drop the diagram.
       {
-        match: re`(?i)${BOL}\s*(?:(nwdiag)${SP}*(\{)?|(\{))${SP}*$`,
+        match: re`(?i)${BOL}\s*+(?:(nwdiag)${SP}*+(\{)?|(\{))${SP}*+$`,
         captures: { 1: named('storage.type'), 2: brace, 3: brace },
       },
       {
-        match: re`(?i)${BOL}\s*(network|group)${SP}*(${NAME})?${SP}*(\{)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(network|group)${SP}*+(${NAME})?${SP}*+(\{)${SP}*+$`,
         captures: { 1: named('storage.type'), 2: named('entity.name.type'), 3: brace },
       },
       {
-        match: re`(?i)${BOL}\s*(address|color|width|description)${SP}*(=)${SP}*("?)([^"]*)("?)${SP}*(;)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(address|color|width|description)${SP}*+(=)${SP}*+("?)([^"]*)("?)${SP}*+(;)?${SP}*+$`,
         captures: {
           1: named('support.type.property-name'),
           2: named('keyword.operator.assignment'),
@@ -45,7 +45,7 @@ export const networkRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`${BOL}\s*([\p{L}\p{N}_]+)${SP}*(--)${SP}*([\p{L}\p{N}_]+)${SP}*(;)?${SP}*$`,
+        match: re`${BOL}\s*+([\p{L}\p{N}_]+)${SP}*+(--)${SP}*+([\p{L}\p{N}_]+)${SP}*+(;)?${SP}*+$`,
         captures: {
           1: named('entity.name.type'),
           2: named('keyword.operator.arrow'),
@@ -54,7 +54,7 @@ export const networkRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`${BOL}\s*(${NAME})${SP}*(?:(\[)(.*)(\]))?(;)?${SP}*$`,
+        match: re`${BOL}\s*+(${NAME})${SP}*+(?:(\[)(.*)(\]))?(;)?${SP}*+$`,
         captures: {
           1: named('entity.name.type'),
           2: named('punctuation.section.brackets.begin'),
@@ -63,7 +63,7 @@ export const networkRepository: Record<string, Rule> = {
           5: named('punctuation.terminator'),
         },
       },
-      { match: re`${BOL}\s*(\})${SP}*$`, captures: { 1: brace } },
+      { match: re`${BOL}\s*+(\})${SP}*+$`, captures: { 1: brace } },
     ],
   },
 
@@ -71,7 +71,7 @@ export const networkRepository: Record<string, Rule> = {
   'network-attributes': {
     patterns: [
       {
-        match: re`([\p{L}_][\p{L}\p{N}_]*)${SP}*(=)`,
+        match: re`([\p{L}_][\p{L}\p{N}_]*)${SP}*+(=)`,
         captures: { 1: named('support.type.property-name'), 2: named('keyword.operator.assignment') },
       },
       include('string'),
@@ -88,11 +88,11 @@ export const networkRepository: Record<string, Rule> = {
       include('common-commands'),
       // `packetdiag {`, `packetdiag` or `{` alone, never an empty line (see nwdiag).
       {
-        match: re`(?i)${BOL}\s*(?:(packetdiag)${SP}*(\{)?|(\{))${SP}*$`,
+        match: re`(?i)${BOL}\s*+(?:(packetdiag)${SP}*+(\{)?|(\{))${SP}*+$`,
         captures: { 1: named('storage.type'), 2: brace, 3: brace },
       },
       {
-        match: re`(?i)${BOL}\s*(colwidth|node_height|scale_direction|scale_interval|same_height)${SP}*(=)${SP}*(\d{1,3}|ltr|rtl|true|false|\d+)(;)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(colwidth|node_height|scale_direction|scale_interval|same_height)${SP}*+(=)${SP}*+(\d{1,3}|ltr|rtl|true|false|\d+)(;)?${SP}*+$`,
         captures: {
           1: named('support.type.property-name'),
           2: named('keyword.operator.assignment'),
@@ -102,7 +102,7 @@ export const networkRepository: Record<string, Rule> = {
       },
       // 0-15: Source Port [attributes], 16: flag, * reserved
       {
-        match: re`${BOL}\s*(?:(\d{1,7})(?:(-)(\d{1,7}))?(:)?|(\*))${SP}+(.*?)(?:${SP}*(\[)(.*?)(\]))?${SP}*$`,
+        match: re`${BOL}\s*+(?:(\d{1,7})(?:(-)(\d{1,7}))?(:)?|(\*))${SP}++(.*?)(?:${SP}*+(\[)(.*?)(\]))?${SP}*+$`,
         captures: {
           1: named('constant.numeric'),
           2: named('keyword.operator.range'),
@@ -115,7 +115,7 @@ export const networkRepository: Record<string, Rule> = {
           9: named('punctuation.section.brackets.end'),
         },
       },
-      { match: re`${BOL}\s*(\})${SP}*$`, captures: { 1: brace } },
+      { match: re`${BOL}\s*+(\})${SP}*+$`, captures: { 1: brace } },
     ],
   },
 };

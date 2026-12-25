@@ -15,7 +15,7 @@ const CODE = re`[\p{L}\p{N}_.@]+`;
 const QUOTED = re`${DQ}${NOT_DQ}+${DQ}`;
 const WHO = re`(?:${CODE}|${QUOTED})`;
 /** `"Long name" as code`, `code as "Long name"`, `"Long name"`, `code`. */
-const PART = re`(?:${QUOTED}${SP}*(?i:as)${SP}+${CODE}|${CODE}${SP}+(?i:as)${SP}*${QUOTED}|${QUOTED}|${CODE})`;
+const PART = re`(?:${QUOTED}${SP}*+(?i:as)${SP}++${CODE}|${CODE}${SP}++(?i:as)${SP}*+${QUOTED}|${QUOTED}|${CODE})`;
 const ANCHOR = re`(?:\{[\p{L}\p{N}_]+\}${SP}+)?`;
 
 /**
@@ -41,14 +41,14 @@ const EXO_BODY = re`(?:(?:<<?|//?|\\\\?)?-+${STYLE}-*(?:>>?|//?|\\\\?)|(?:<<?|//
  * stereotype, link, `: message`. Anything else means the line is not this
  * command (`A ->o] : x` is an arrow to the edge, not a message to `o`).
  */
-const TAIL = re`${SP}*(?:\+\+--|--\+\+|\+\+|\*\*|!!|--)?${SP}*(?:#\w+)?(?:${SP}*<<.+?>>)?${SP}*(?:\[\[.*?\]\])?${SP}*(?::.*)?`;
-const EXO_TAIL = re`${SP}*(?:[+*!-]+)?${SP}*(?:#\w+)?${SP}*(?:\[\[.*?\]\])?${SP}*(?::.*)?`;
+const TAIL = re`${SP}*+(?:\+\+--|--\+\+|\+\+|\*\*|!!|--)?${SP}*+(?:#\w+)?(?:${SP}*+<<.+?>>)?${SP}*+(?:\[\[.*?\]\])?${SP}*+(?::.*)?`;
+const EXO_TAIL = re`${SP}*+(?:[+*!-]+)?${SP}*+(?:#\w+)?${SP}*+(?:\[\[.*?\]\])?${SP}*+(?::.*)?`;
 
 const arrowTail: Rule = {
   patterns: [
     include('comment-inline'),
     {
-      match: re`(:)${SP}*(.*)$`,
+      match: re`(:)${SP}*+(.*)$`,
       captures: { 1: named('punctuation.separator.label'), 2: nested('#label') },
     },
     { name: scope('keyword.operator.activation'), match: re`\+\+--|--\+\+|\+\+|\*\*|!!|--|[+*!-]+` },
@@ -74,8 +74,8 @@ export const sequenceRepository: Record<string, Rule> = {
     patterns: [
       // participant code … [ multi-line display ]
       {
-        begin: re`(?i)${BOL}\s*(participant)${SP}+(${CODE})(.*?)(\[)${SP}*$`,
-        end: endOr(re`${BOL}([^\[\]]*)(\])${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(participant)${SP}++(${CODE})(.*?)(\[)${SP}*+$`,
+        end: endOr(re`${BOL}([^\[\]]*)(\])${SP}*+$`),
         beginCaptures: {
           1: named('storage.type'),
           2: named('entity.name.type'),
@@ -86,7 +86,7 @@ export const sequenceRepository: Record<string, Rule> = {
         patterns: [include('text-block')],
       },
       {
-        match: re`(?i)${BOL}\s*(?:(create)${SP}+)?(participant|actor|boundary|control|entity|queue|database|collections|create)${SP}+(.*?)${EOL}`,
+        match: re`(?i)${BOL}\s*+(?:(create)${SP}++)?(participant|actor|boundary|control|entity|queue|database|collections|create)${SP}++(.*?)${EOL}`,
         captures: {
           1: named('storage.type'),
           2: named('storage.type'),
@@ -101,7 +101,7 @@ export const sequenceRepository: Record<string, Rule> = {
       include('comment-inline'),
       { match: re`(?i)(?<![\w.@])(as)(?![\w.@])`, captures: { 1: kw } },
       {
-        match: re`(?i)(?<![\w.@])(order)${SP}+(-?\d{1,7})`,
+        match: re`(?i)(?<![\w.@])(order)${SP}++(-?\d{1,7})`,
         captures: { 1: kw, 2: named('constant.numeric') },
       },
       include('stereotype'),
@@ -131,7 +131,7 @@ export const sequenceRepository: Record<string, Rule> = {
     patterns: [
       // [-> A, ?-> A, -> A
       {
-        match: re`${BOL}\s*(&${SP}*)?(${ANCHOR})((?:[?\[\]][ox]?)?)(${EXO_BODY})([ox]${SP}+)?${SP}*(${WHO})(${EXO_TAIL})${EOL}`,
+        match: re`${BOL}\s*+(&${SP}*+)?(${ANCHOR})((?:[?\[\]][ox]?)?)(${EXO_BODY})([ox]${SP}++)?${SP}*+(${WHO})(${EXO_TAIL})${EOL}`,
         captures: {
           1: named('keyword.operator.parallel'),
           2: named('entity.name.label.anchor'),
@@ -144,7 +144,7 @@ export const sequenceRepository: Record<string, Rule> = {
       },
       // A ->], A ->?, A ->
       {
-        match: re`${BOL}\s*(&${SP}*)?(${ANCHOR})(${WHO})${SP}*(${SP}+[ox])?(${EXO_BODY})((?:[ox]?[?\]\[])?)(${EXO_TAIL})${EOL}`,
+        match: re`${BOL}\s*+(&${SP}*+)?(${ANCHOR})(${WHO})${SP}*(${SP}++[ox])?(${EXO_BODY})((?:[ox]?[?\]\[])?)(${EXO_TAIL})${EOL}`,
         captures: {
           1: named('keyword.operator.parallel'),
           2: named('entity.name.label.anchor'),
@@ -162,7 +162,7 @@ export const sequenceRepository: Record<string, Rule> = {
     patterns: [
       // A -> B : message, with teoz anchors, multicast and activation.
       {
-        match: re`${BOL}\s*(&${SP}*)?(${ANCHOR})(${PART})(${ANCHOR})${SP}*(${ARROW})${SP}*(${PART})((?:\s&\s${CODE})*)(${ANCHOR})(${TAIL})${EOL}`,
+        match: re`${BOL}\s*+(&${SP}*+)?(${ANCHOR})(${PART})(${ANCHOR})${SP}*(${ARROW})${SP}*+(${PART})((?:\s&\s${CODE})*)(${ANCHOR})(${TAIL})${EOL}`,
         captures: {
           1: named('keyword.operator.parallel'),
           2: named('entity.name.label.anchor'),
@@ -178,7 +178,7 @@ export const sequenceRepository: Record<string, Rule> = {
       include('sequence-exo-arrow'),
       // {start} <-> {end} : duration (teoz)
       {
-        match: re`${BOL}\s*(\{[\p{L}\p{N}_]+\})${SP}*(<->)${SP}*(\{[\p{L}\p{N}_]+\})(.*?)${EOL}`,
+        match: re`${BOL}\s*+(\{[\p{L}\p{N}_]+\})${SP}*+(<->)${SP}*+(\{[\p{L}\p{N}_]+\})(.*?)${EOL}`,
         captures: {
           1: named('entity.name.label.anchor'),
           2: named('keyword.operator.arrow'),
@@ -230,7 +230,7 @@ export const sequenceRepository: Record<string, Rule> = {
   'sequence-group': {
     patterns: [
       {
-        match: re`(?i)${BOL}\s*(box)(?:${SP}+(${DQ}${NOT_DQ}+${DQ}|[^#]+?))?${SP}*(<<.+>>)?${SP}*(${COLORS})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(box)(?:${SP}+(${DQ}${NOT_DQ}+${DQ}|[^#]+?))?${SP}*+(<<.+>>)?${SP}*+(${COLORS})?${SP}*+$`,
         captures: {
           1: control,
           2: nested('#string', '#label'),
@@ -238,10 +238,10 @@ export const sequenceRepository: Record<string, Rule> = {
           4: named('constant.other.color'),
         },
       },
-      { match: re`(?i)${BOL}\s*(end${SP}*box)${SP}*$`, captures: { 1: control } },
+      { match: re`(?i)${BOL}\s*+(end${SP}*+box)${SP}*+$`, captures: { 1: control } },
       // alt / else / opt / loop / par / break / critical / group / end …
       {
-        match: re`(?i)${BOL}\s*(&${SP}*)?(opt|alt|loop|par2|par|break|critical|else|end|also|group|partition)((?<!else)(?<!also)(?<!end)#\w+)?(?:${SP}+(#\w+))?(?:${SP}+(.*?))?${EOL}`,
+        match: re`(?i)${BOL}\s*+(&${SP}*+)?(opt|alt|loop|par2|par|break|critical|else|end|also|group|partition)((?<!else)(?<!also)(?<!end)#\w+)?(?:${SP}++(#\w+))?(?:${SP}++(.*?))?${EOL}`,
         captures: {
           1: named('keyword.operator.parallel'),
           2: control,
@@ -257,7 +257,7 @@ export const sequenceRepository: Record<string, Rule> = {
     patterns: [
       {
         // group Label [secondary label]
-        match: re`(\[)(.*)(\])${SP}*$`,
+        match: re`(\[)(.*)(\])${SP}*+$`,
         captures: {
           1: named('punctuation.section.brackets.begin'),
           2: nested('#label'),
@@ -272,7 +272,7 @@ export const sequenceRepository: Record<string, Rule> = {
     patterns: [
       // activate / deactivate / destroy / create A [#back] [#line]
       {
-        match: re`(?i)${BOL}\s*(activate|deactivate|destroy|create)${SP}+(${WHO})${SP}*(#\w+)?(?:${SP}+(#\w+))?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(activate|deactivate|destroy|create)${SP}++(${WHO})${SP}*(#\w+)?(?:${SP}++(#\w+))?${SP}*+$`,
         captures: {
           1: kw,
           2: nested('#sequence-participant-ref'),
@@ -280,34 +280,34 @@ export const sequenceRepository: Record<string, Rule> = {
           4: named('constant.other.color'),
         },
       },
-      { match: re`(?i)${BOL}\s*(deactivate)${SP}*$`, captures: { 1: kw } },
+      { match: re`(?i)${BOL}\s*+(deactivate)${SP}*+$`, captures: { 1: kw } },
       // A++ / A-- #color
       {
-        match: re`${BOL}\s*(${CODE})${SP}*(\+\+|--)${SP}*(#\w+)?${SP}*$`,
+        match: re`${BOL}\s*+(${CODE})${SP}*+(\+\+|--)${SP}*+(#\w+)?${SP}*+$`,
         captures: { 1: named('entity.name.type'), 2: named('keyword.operator.activation'), 3: named('constant.other.color') },
       },
       {
-        match: re`(?i)${BOL}\s*(&${SP}*)?(return)\b${SP}*(?:(#\w+)${SP}+)?(.*?)${EOL}`,
+        match: re`(?i)${BOL}\s*+(&${SP}*+)?(return)\b${SP}*+(?:(#\w+)${SP}++)?(.*?)${EOL}`,
         captures: { 1: named('keyword.operator.parallel'), 2: control, 3: named('constant.other.color'), 4: nested('#label') },
       },
       // == divider ==
       {
-        match: re`${BOL}\s*(==)${SP}*(.*?)${SP}*(==)${SP}*$`,
+        match: re`${BOL}\s*+(==)${SP}*+(.*?)${SP}*+(==)${SP}*+$`,
         captures: { 1: named('punctuation.separator.divider'), 2: nested('#label'), 3: named('punctuation.separator.divider') },
       },
       // ||| and ||45||
       {
-        match: re`${BOL}\s*(\|\|)(\d+)?(\|+)${SP}*$`,
+        match: re`${BOL}\s*+(\|\|)(\d+)?(\|+)${SP}*+$`,
         captures: { 1: named('punctuation.separator.space'), 2: named('constant.numeric'), 3: named('punctuation.separator.space') },
       },
       // ... and ... delay text ...
       {
-        match: re`${BOL}\s*(\.{3}|\x{2026})(?:(.*)(\.{3}|\x{2026}))?${SP}*$`,
+        match: re`${BOL}\s*+(\.{3}|\x{2026})(?:(.*)(\.{3}|\x{2026}))?${SP}*+$`,
         captures: { 1: named('punctuation.separator.delay'), 2: nested('#label'), 3: named('punctuation.separator.delay') },
       },
       // ref over A, B : text — and the multi-line form up to end ref
       {
-        match: re`(?i)${BOL}\s*(ref)(#\w+)?${SP}+(over)${SP}+(${WHO}(?:${SP}*,${SP}*${WHO})*)${SP}*(\[\[.*?\]\])?${SP}*(:)${SP}*(.*?)${EOL}`,
+        match: re`(?i)${BOL}\s*+(ref)(#\w+)?${SP}++(over)${SP}++(${WHO}(?:${SP}*+,${SP}*+${WHO})*)${SP}*+(\[\[.*?\]\])?${SP}*+(:)${SP}*+(.*?)${EOL}`,
         captures: {
           1: control,
           2: named('constant.other.color'),
@@ -319,8 +319,8 @@ export const sequenceRepository: Record<string, Rule> = {
         },
       },
       {
-        begin: re`(?i)${BOL}\s*(ref)(#\w+)?${SP}+(over)${SP}+(${WHO}(?:${SP}*,${SP}*${WHO})*)${SP}*(\[\[.*?\]\])?${SP}*(#\w+)?${SP}*$`,
-        end: endOr(re`(?i)${BOL}\s*(end${SP}?(?:ref)?)${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(ref)(#\w+)?${SP}++(over)${SP}++(${WHO}(?:${SP}*+,${SP}*+${WHO})*)${SP}*+(\[\[.*?\]\])?${SP}*+(#\w+)?${SP}*+$`,
+        end: endOr(re`(?i)${BOL}\s*+(end${SP}?(?:ref)?)${SP}*+$`),
         beginCaptures: {
           1: control,
           2: named('constant.other.color'),
@@ -334,7 +334,7 @@ export const sequenceRepository: Record<string, Rule> = {
       },
       // autonumber [start] [step] ["format"], stop, resume, inc
       {
-        match: re`(?i)${BOL}\s*(autonumber)(?:${SP}+(stop|resume|inc)\b)?(?:${SP}*(\d(?:(?:[^\p{L}\p{N}\s]+|\d+)*\d)?|[A-Za-z]\b))?(?:${SP}+(\d+))?(?:${SP}+(${DQ}${NOT_DQ}+${DQ}))?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(autonumber)(?:${SP}++(stop|resume|inc)\b)?(?:${SP}*+(\d(?:(?:[^\p{L}\p{N}\s]+|\d+)*\d)?|[A-Za-z]\b))?(?:${SP}++(\d+))?(?:${SP}++(${DQ}${NOT_DQ}+${DQ}))?${SP}*+$`,
         captures: {
           1: kw,
           2: kw,
@@ -344,32 +344,32 @@ export const sequenceRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`(?i)${BOL}\s*(autoactivate)${SP}+(on|off)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(autoactivate)${SP}++(on|off)${SP}*+$`,
         captures: { 1: kw, 2: named('constant.language') },
       },
       {
-        match: re`(?i)${BOL}\s*(footbox)${SP}*(on|off)?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(footbox)${SP}*+(on|off)?${SP}*+$`,
         captures: { 1: kw, 2: named('constant.language') },
       },
       {
-        match: re`(?i)${BOL}\s*(@?newpage)(?:(?:${SP}*(:)${SP}*|${SP}+)(.*?))?${EOL}`,
+        match: re`(?i)${BOL}\s*+(@?newpage)(?:(?:${SP}*+(:)${SP}*+|${SP}++)(.*?))?${EOL}`,
         captures: { 1: kw, 2: named('punctuation.separator.label'), 3: nested('#label') },
       },
       {
-        match: re`(?i)${BOL}\s*(ignore)${SP}*(newpage)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(ignore)${SP}*+(newpage)${SP}*+$`,
         captures: { 1: kw, 2: kw },
       },
       {
-        match: re`(?i)${BOL}\s*(autonewpage)${SP}+(\d+)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(autonewpage)${SP}++(\d+)${SP}*+$`,
         captures: { 1: kw, 2: named('constant.numeric') },
       },
       {
-        match: re`(?i)${BOL}\s*(hide|show)${SP}+(@?unlinked)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(hide|show)${SP}++(@?unlinked)${SP}*+$`,
         captures: { 1: kw, 2: kw },
       },
       // url of A is [[http://…]]
       {
-        match: re`(?i)${BOL}\s*(url)${SP}*(?:(of|for)\b)?${SP}+(${WHO})${SP}+(?:(is)\b)?${SP}*(\[\[.*?\]\])${SP}*$`,
+        match: re`(?i)${BOL}\s*+(url)${SP}*(?:(of|for)\b)?${SP}++(${WHO})${SP}++(?:(is)\b)?${SP}*+(\[\[.*?\]\])${SP}*+$`,
         captures: {
           1: kw,
           2: kw,
