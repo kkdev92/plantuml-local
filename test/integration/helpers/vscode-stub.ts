@@ -45,6 +45,7 @@ export interface TextEditorStub {
     isDirty: boolean;
     uri: { toString(): string; scheme: string; path: string; fsPath: string };
     getText(): string;
+    readonly lineCount: number;
     lineAt(line: number): {
       text: string;
       range: { start: PositionStub; end: PositionStub };

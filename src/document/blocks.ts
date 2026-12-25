@@ -226,18 +226,15 @@ function frontMatterEnd(lines: readonly string[]): number {
 }
 
 /**
- * Whether `line` of a Markdown document lies outside its front matter, code
- * blocks and HTML blocks: in the text the preview shows, where a new
- * diagram block can start.
+ * Whether a diagram block written on `line` of the Markdown document `text`
+ * after `lead`, in place of what is there, would open: not in front matter,
+ * a code block or an HTML block, nor so far in that its fence is code, or
+ * goes on with the paragraph above it.
  */
-export function isProseLine(text: string, line: number): boolean {
+export function opensBlockAt(text: string, line: number, lead: string): boolean {
   const lines = splitLines(text);
-  return (
-    line > frontMatterEnd(lines) &&
-    !parser
-      .parse(withoutFrontMatter(lines).join('\n'), {})
-      .some(({ type, map }) => excludesProse(type) && map !== null && line >= map[0] && line < map[1])
-  );
+  lines.splice(line, 1, `${lead}~~~plantuml`, `${lead}~~~`);
+  return findPlantUmlBlocks(lines.join('\n')).some((block) => block.openLine === line);
 }
 
 function excludesProse(type: string): boolean {
@@ -263,12 +260,17 @@ function containerOf(before: string): string {
   return before.replace(/(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/g, (marker) => ' '.repeat(marker.length));
 }
 
+/** The blocks that hold other blocks, between which a fence can stand. */
+const CONTAINERS: ReadonlySet<string> = new Set(['blockquote_open', 'bullet_list_open', 'ordered_list_open', 'list_item_open']);
+
 /**
- * The prefix a fence needs on a line of prose, or null outside prose.
+ * The prefix a fence needs on a line of prose, or null outside prose, and
+ * the line `below` the paragraph, heading or table the line is in, which a
+ * fence among its lines would split.
  * A paragraph can continue without its quote markers or list indentation.
  * Read the opening of the innermost container, where they are explicit.
  */
-export function proseContainer(text: string, line: number): { prefix: string; emptyItem: boolean } | null {
+export function proseContainer(text: string, line: number): { prefix: string; emptyItem: boolean; below: number } | null {
   const lines = splitLines(text);
   if (line <= frontMatterEnd(lines)) {
     return null;
@@ -276,6 +278,7 @@ export function proseContainer(text: string, line: number): { prefix: string; em
   let opening: number | undefined;
   let quotes = 0;
   let items = 0;
+  let below = line + 1;
   const tokens = parser.parse(withoutFrontMatter(lines).join('\n'), {});
   for (const { type, map } of tokens) {
     if (map === null || line < map[0] || line >= map[1]) {
@@ -283,6 +286,9 @@ export function proseContainer(text: string, line: number): { prefix: string; em
     }
     if (excludesProse(type)) {
       return null;
+    }
+    if (!CONTAINERS.has(type)) {
+      below = Math.max(below, map[1]);
     }
     if (type === 'list_item_open' || type === 'blockquote_open') {
       // Every enclosing quote is marked on the opening line. Earlier
@@ -299,16 +305,14 @@ export function proseContainer(text: string, line: number): { prefix: string; em
     }
   }
   if (opening === undefined) {
+    // Trailing blank lines can fall outside the list item's map, and the
+    // last one outside a code or HTML block left open. Keep the indentation
+    // only if it still starts a fence, not a code sample.
     const indent = /^[ \t]*/.exec(lines[line] ?? '')?.[0] ?? '';
-    if (!/ {4}|\t/.test(indent)) {
-      return { prefix: indent, emptyItem: false };
-    }
-    // Trailing blank lines can fall outside the list item's map. Keep
-    // deep indentation only if it still starts a fence, not a code sample.
     const probe = [...lines];
-    probe.splice(line, 0, '', indent + '~~~plantuml', indent + '~~~');
-    const fits = findPlantUmlBlocks(probe.join('\n')).some((block) => block.openLine === line + 1);
-    return { prefix: fits ? indent : '', emptyItem: false };
+    probe.splice(line, 0, '', '');
+    const prefix = [indent, ''].find((lead) => opensBlockAt(probe.join('\n'), line + 1, lead));
+    return prefix === undefined ? null : { prefix, emptyItem: false, below };
   }
   // Stop at the last real marker. The first line of an indented
   // example can itself begin with text such as "> " or "- ".
@@ -327,7 +331,7 @@ export function proseContainer(text: string, line: number): { prefix: string; em
   const example = tokens.some((token) => token.type === 'code_block' && token.map?.[0] === opening);
   const spaces = /^[ \t]*/.exec(rest)?.[0] ?? '';
   const gap = quote ? spaces.slice(0, 1) : empty || example ? ' ' : spaces;
-  return { prefix: containerOf(first.slice(0, end) + gap), emptyItem: empty && opening === line };
+  return { prefix: containerOf(first.slice(0, end) + gap), emptyItem: empty && opening === line, below };
 }
 
 /**
@@ -418,9 +422,31 @@ export function markdownBody(
   return { lines, offsets };
 }
 
+/**
+ * Whether text typed after `lead` on `line` of the Markdown document `text`
+ * would be a line of `block`: a blank line is one without the indent of the
+ * list item the block is in, though any text there ends the item.
+ */
+export function holdsTextAt(text: string, block: PlantUmlBlock, line: number, lead: string): boolean {
+  const lines = splitLines(text);
+  lines[line] = `${lead}x`;
+  return findPlantUmlBlocks(lines.join('\n')).some(({ openLine, closeLine }) => openLine === block.openLine && line <= closeLine);
+}
+
 /** The block containing `line`, or null when the cursor is outside one. */
 export function blockAtLine(blocks: readonly PlantUmlBlock[], line: number): PlantUmlBlock | null {
   return blocks.find((block) => line >= block.openLine && line <= block.closeLine) ?? null;
+}
+
+/**
+ * The block of a Markdown document a cursor on `line` types in. Markdown
+ * goes on with a block left open to the end of the document, but does not
+ * count the empty line after the last line break (`last`) as one of its
+ * lines. A quote ends there, and the block in it too.
+ */
+export function blockAtCursor(blocks: readonly PlantUmlBlock[], line: number, last: boolean): PlantUmlBlock | null {
+  const above = last ? blockAtLine(blocks, line - 1) : null;
+  return above !== null && !above.closed && !above.container.includes('>') ? above : blockAtLine(blocks, line);
 }
 
 /** The `(id=…)` right after `@start…`: the name a diagram declares for itself. */

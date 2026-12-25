@@ -62,8 +62,9 @@ larger than 2 MiB or longer than 50,000 lines.
 
 In a diagram — a ` ```plantuml ` block or a `.puml` file — suggestions open on:
 
-- `@` at the start of a line: the start line of each diagram type the bundled
-  engine draws, or inside a diagram, its end line
+- `@` at the start of a line: where a diagram can start, the start line of
+  each diagram type the bundled engine draws, or inside a diagram, its end
+  line. A ` ```plantuml ` block holds one diagram, a `.puml` file any number
 - `!` at the start of a line: the preprocessor directives
 - `!theme `: the themes that ship with the extension
 - `<&`: the names of the OpenIconic icons
@@ -80,7 +81,8 @@ diagram in an empty block or between the diagrams of a `.puml` file.
 palette. Pick a template by name, completion prefix or purpose, such as
 “external services” or “database”. The template goes on lines of its own at the
 cursor, inside the block quote or list item the cursor is in, as one edit that
-one Undo takes back. In a block that already holds a diagram, it asks to
+one Undo takes back. From within a paragraph, a heading or a table, it goes
+below the whole of it. In a block that already holds a diagram, it asks to
 add a new block below it. If an image follows the block, the new diagram
 goes below the image, even when you start on the blank line between the
 block and its image. This keeps each caption with its diagram on the

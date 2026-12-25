@@ -80,6 +80,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the document has changed since.
 - On Windows and macOS, exporting a folder and exporting on save now find a
   document that was opened under another case of its path.
+- *Insert Diagram Template* puts a diagram below the whole heading, table or
+  paragraph the cursor is in, rather than cutting it in two. On the empty last
+  line of a document it goes on with a block left open there, and it keeps
+  clear of an HTML block above.
+- The completion offers a diagram block only where Markdown would read one, and
+  no second diagram in a block that holds one. A template accepted inside a
+  quote or a list item stays in it. Names are offered again after a line of a
+  note that starts with `@end`, and no longer among the markers in front of a
+  line, where an accepted one ended the block.
 - With the search of a preview open, a diagram drawn again as you type keeps
   its place and its zoom. A preview hidden right after scrolling comes back at
   the place it was scrolled to.

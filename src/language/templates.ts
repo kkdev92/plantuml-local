@@ -4,7 +4,8 @@
  * block, or the diagram between the diagrams of a PlantUML file. Never in
  * a diagram, in a block of another language or in a comment. A template
  * goes on lines of its own: the cursor's line when it holds nothing, else
- * the line after it, with an empty line between it and what is around.
+ * the line after it or, in Markdown, after the paragraph, heading or table
+ * it is in, with an empty line between it and what is around.
  *
  * Like the completion, this has no dependency on the `vscode` module.
  * Lines are counted from 0.
@@ -12,7 +13,14 @@
 
 import { splitLines } from '../core/lines';
 import { lineContext } from '../core/shape';
-import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, proseContainer, type PlantUmlBlock } from '../document/blocks';
+import {
+  blockAtCursor,
+  blockAtLine,
+  findFileDiagrams,
+  findPlantUmlBlocks,
+  proseContainer,
+  type PlantUmlBlock,
+} from '../document/blocks';
 
 /** A snippet to insert at `line` and `character`. */
 export interface TemplateEdit {
@@ -32,6 +40,9 @@ export type TemplatePlace =
 
 /** A line with nothing on it but quote markers and spaces. */
 const isEmpty = (line: string | undefined): boolean => (line ?? '').replace(/^[\s>]*/, '') === '';
+
+/** How many quote markers an empty line, or the start of a line, has. */
+const depth = (line: string | undefined): number => (line ?? '').split('>').length - 1;
 
 /**
  * `body`, whole lines, put before line `at`: after the last line when `at`
@@ -58,9 +69,12 @@ function lead(template: string, prefix: string): string {
  * line `at` hold something, so that it stands apart from them.
  */
 function apart(lines: readonly string[], at: number, body: string, blank: string, emptyItem = false): string {
+  // An empty line of a quote is none outside it: in an HTML block, which
+  // goes on to an empty line, it is a line like any other.
+  const isBlank = (line: string | undefined): boolean => isEmpty(line) && depth(line) <= depth(blank);
   // A blank line right after an empty list marker ends the item.
-  const before = !emptyItem && at > 0 && !isEmpty(lines[at - 1]) ? `${blank}\n` : '';
-  const after = at < lines.length && !isEmpty(lines[at]) ? `\n${blank}` : '';
+  const before = !emptyItem && at > 0 && !isBlank(lines[at - 1]) ? `${blank}\n` : '';
+  const after = at < lines.length && !isBlank(lines[at]) ? `\n${blank}` : '';
   return before + body + after;
 }
 
@@ -72,6 +86,30 @@ function afterDiagramImage(lines: readonly string[], block: PlantUmlBlock): numb
     return paragraph[1];
   }
   return block.closeLine + 1;
+}
+
+/** A line that opens a code block, in either form. */
+const FENCE = /^\s*(?:`{3}|~{3})/;
+
+/**
+ * What a start line typed on `line` of `source`, where no diagram is open,
+ * would begin: a diagram of its own, which a template can be; the diagram
+ * whose lines are there without a start line (`'line'`); or null, one
+ * diagram too many. A PlantUML file holds any number of them, a Markdown
+ * block (`block`) one. A block not closed yet runs on into the blocks below
+ * it, and their diagrams are not its own.
+ */
+export function startAt(source: string, line: number, block: boolean): 'diagram' | 'line' | null {
+  // The text on the line gives way to what is typed.
+  const lines = splitLines(source);
+  lines[line] = '';
+  const others = findFileDiagrams(lines.join('\n'), '');
+  const held = ({ hasOpeningLine, openLine }: PlantUmlBlock): boolean =>
+    hasOpeningLine === true && !lines.slice(Math.min(openLine, line), Math.max(openLine, line)).some((text) => FENCE.test(text));
+  if (block && others.some(held)) {
+    return null;
+  }
+  return blockAtLine(others, line) === null ? 'diagram' : 'line';
 }
 
 /**
@@ -86,7 +124,6 @@ export function templatePlace(
   diagram: string
 ): TemplatePlace {
   const lines = splitLines(text);
-  const at = isEmpty(lines[line]) ? line : line + 1;
 
   if (plantUml) {
     const where = lineContext(text, line);
@@ -98,17 +135,19 @@ export function templatePlace(
     if (where.open !== null || blockAtLine(findFileDiagrams(text, ''), line) !== null) {
       return { kind: 'refused', reason: 'diagram' };
     }
+    const at = isEmpty(lines[line]) ? line : line + 1;
     return { kind: 'insert', ...linesAt(lines, at, apart(lines, at, diagram, '')) };
   }
 
   const fenced = `\`\`\`plantuml \${1:${kind}-diagram}\n${diagram}\n\`\`\``;
   const blocks = findPlantUmlBlocks(text);
-  const block = blockAtLine(blocks, line);
+  const block = blockAtCursor(blocks, line, line === lines.length - 1 && lines[line] === '');
   if (block === null) {
     const container = proseContainer(text, line);
     if (container === null) {
       return { kind: 'refused', reason: 'elsewhere' };
     }
+    const at = isEmpty(lines[line]) ? line : container.below;
     // A blank line between a diagram and its image belongs to the pair.
     const previous = blocks.find((item) => item.closeLine < at && at < afterDiagramImage(lines, item));
     if (previous !== undefined) {

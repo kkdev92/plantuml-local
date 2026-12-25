@@ -185,6 +185,17 @@ describe('completion (dist)', () => {
     });
   });
 
+  it('goes on with a diagram past an end line in the text of a note, in a block and in a PlantUML file', async () => {
+    const diagram = ['@startuml', 'participant "Web shop" as web', 'note over web', '@enduml', '@', 'end note', '', '@enduml'];
+    const block = makeEditor('file:///c/complete/note.md', ['```plantuml', ...diagram, '```'].join('\n'), 0).document;
+    const file = makeEditor('file:///c/complete/note.puml', diagram.join('\n'), 0, { languageId: 'plantuml' }).document;
+
+    for (const [document, first] of [[block, 1], [file, 0]] as const) {
+      expect((await complete(document, first + 4, 1))?.map((item) => item.label)).toEqual(['@enduml']);
+      expect((await complete(document, first + 6, 0))?.[0]?.label).toEqual({ label: 'web', description: 'Web shop' });
+    }
+  });
+
   describe('aliases, words and snippets', () => {
     /** As VS Code asks while a word is typed, or on Ctrl+Space. */
     const invoke = (document: TextEditorStub['document'], line: number, character: number): Promise<CompletionItemStub[] | undefined> => {
@@ -344,6 +355,45 @@ describe('completion (dist)', () => {
       // Outside the block: VS Code's own suggestions.
       expect(await invoke(document, 0, 7)).toBeUndefined();
       expect(await invoke(document, 6, 4)).toBeUndefined();
+    });
+
+    it('offers nothing where a name would end the block: in its quote markers, or left of its list item', async () => {
+      const quote = makeEditor(
+        'file:///c/names/markers.md',
+        ['> ```plantuml', '> participant "Web shop" as web', '>  we -> Bank', '>', '> ```'].join('\n'),
+        0
+      ).document;
+      const list = makeEditor(
+        'file:///c/names/item.md',
+        ['> 1. ```plantuml', '>    participant "Web shop" as web', '>', '>    ', '>    ```'].join('\n'),
+        0
+      ).document;
+      const first = async (document: TextEditorStub['document'], line: number, character: number): Promise<unknown> =>
+        (await invoke(document, line, character))?.map(labelOf)[0];
+
+      for (const character of [0, 1]) {
+        expect(await first(quote, 2, character), String(character)).toBeUndefined();
+      }
+      for (const character of [2, 3, 5]) {
+        expect(await first(quote, 2, character), String(character)).toBe('web');
+      }
+      // Without its space, the marker keeps the line in the quote, but not in the list item.
+      expect(await first(quote, 3, 1)).toBe('web');
+      expect(await first(list, 2, 1)).toBeUndefined();
+      expect(await first(list, 3, 5)).toBe('web');
+    });
+
+    it('goes on with a block left open on the empty last line of the document', async () => {
+      const at = async (...lines: string[]): Promise<unknown> => {
+        const document = makeEditor('file:///c/names/open.md', [...lines, ''].join('\n'), 0).document;
+        return (await invoke(document, lines.length, 0))?.map(labelOf)[0];
+      };
+
+      expect(await at('```plantuml', 'participant "Web shop" as web')).toBe('web');
+      // Text there would end the quote or the list item, and the block in it.
+      expect(await at('> ```plantuml', '> participant "Web shop" as web')).toBeUndefined();
+      expect(await at('- ```plantuml', '  participant "Web shop" as web')).toBeUndefined();
+      expect(await at('```plantuml', 'participant "Web shop" as web', '```')).toBeUndefined();
     });
 
     it('offers nothing in a comment, in quoted text, or where nothing is found', async () => {

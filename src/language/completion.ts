@@ -11,7 +11,7 @@
  */
 
 import { splitLines } from '../core/lines';
-import { DATA, END, START, forEachCodeLine } from '../core/shape';
+import { DATA, END, START, forEachShapeLine } from '../core/shape';
 import { SUPPORTED_DIAGRAMS } from '../grammar/plantuml';
 import { diagramKind, inBodies, type DiagramKind } from './diagram-kind';
 import { protect, protectedAt } from './protected';
@@ -376,14 +376,16 @@ export function mightSuggest(before: string): boolean {
  * name: the bare diagram, or with `fence`, the diagram in a ` ```plantuml `
  * block named `<kind>-diagram`, for the text of a Markdown document. Each
  * line after the first repeats what precedes the name on its line, so a
- * template in a quote stays in the quote. `names` gives what each kind is
- * shown as.
+ * template in a quote stays in the quote: `container` is the part of that
+ * in front of `before`, the quote markers and the indent of the block the
+ * line is in. `names` gives what each kind is shown as.
  */
 export function suggestTemplates(
   before: string,
   after: string,
   fence: boolean,
-  names: Readonly<Record<string, string>>
+  names: Readonly<Record<string, string>>,
+  container = ''
 ): Suggestions | null {
   const typed = TEMPLATE_NAME.exec(before);
   if (typed === null || after.trim() !== '') {
@@ -396,7 +398,7 @@ export function suggestTemplates(
       detail: names[kind] ?? kind,
       insert: (fence ? `\`\`\`plantuml \${1:${kind}-diagram}\n${diagram}\n\`\`\`` : diagram).replace(
         /\n/g,
-        `\n${lead}`
+        `\n${container}${lead}`
       ),
     })),
     kind: 'template',
@@ -410,20 +412,24 @@ const names = (values: readonly string[]): Suggestion[] =>
 
 /**
  * The suggestions for a line split at the cursor into `before` and `after`,
- * in a diagram of the kind `open` (null outside one), or null when there is
- * nothing to suggest there.
+ * in a diagram of the kind `open` (null outside one, where a start line fits
+ * if `starts`), or null when there is nothing to suggest there.
  */
 export function suggest(
   before: string,
   after: string,
   open: string | null,
-  data: CompletionData
+  data: CompletionData,
+  starts = true
 ): Suggestions | null {
   const rest = /^[\w-]*/.exec(after)?.[0] ?? '';
   const end = before.length + rest.length;
 
   // `@start…` outside a diagram, the diagram's own `@end…` inside one.
   if (/^\s*@\w*$/.test(before)) {
+    if (open === null && !starts) {
+      return null;
+    }
     const kinds = SUPPORTED_DIAGRAMS.flatMap((kind) => kind.names);
     const lines = open === null ? kinds.map((kind) => `@start${kind}`) : [`@end${open}`];
     return { items: names(lines), kind: 'keyword', start: before.lastIndexOf('@'), end };
@@ -520,7 +526,8 @@ export interface NameSuggestions {
 /**
  * The diagram line `line` of `source` lies in: its lines after the start
  * line, from `from` up to `to`, the kind its start line names, and whether
- * it is data. Null on a start or end line, and outside a diagram. With
+ * it is data. Null on a start or end line, and outside a diagram; such a
+ * line in the text of a note is neither (see forEachShapeLine). With
  * `bare`, a source without a start line is one diagram, as the engine draws
  * a Markdown block without one.
  */
@@ -530,7 +537,7 @@ export function diagramAt(
   bare: boolean
 ): { from: number; to: number; open: string; data: boolean } | null {
   const bounds: { index: number; start: RegExpExecArray | null; text: string }[] = [];
-  forEachCodeLine(source, (text, index) => {
+  forEachShapeLine(source, (text, index) => {
     const start = START.exec(text);
     if (start !== null || END.test(text)) {
       bounds.push({ index, start, text });

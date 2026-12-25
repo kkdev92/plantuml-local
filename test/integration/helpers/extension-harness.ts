@@ -149,6 +149,9 @@ export function makeEditor(
         fsPath: fsPathOf(path),
       },
       getText: () => current,
+      get lineCount(): number {
+        return lines.length;
+      },
       lineAt: (at: number) => {
         const lineText = lines[at] ?? '';
         return {

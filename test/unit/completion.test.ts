@@ -158,6 +158,14 @@ describe('lineContext', () => {
     expect(lineContext(source, 3)).toBeNull();
     expect(lineContext(source, 5)).toEqual({ open: 'uml' });
   });
+
+  it('starts and ends no diagram at a line of the text of a note, which the engine draws', () => {
+    const source = ['@startuml', 'note over A', '@startjson', '@enduml', 'end note', 'A -> B', '@enduml', ''].join('\n');
+
+    expect(lineContext(source, 3)).toEqual({ open: 'uml' });
+    expect(lineContext(source, 5)).toEqual({ open: 'uml' });
+    expect(lineContext(source, 7)).toEqual({ open: null });
+  });
 });
 
 describe('readCompletionData', () => {
@@ -277,6 +285,18 @@ describe('suggestNames', () => {
 
     const unended = ['@startuml(id=alpha)', 'participant "Alpha" as a1', '@startuml(id=beta)', 'b1 -> '];
     expect(at(unended, 3)).toMatchObject({ aliases: [], words: ['b1'] });
+  });
+
+  it.each([
+    ['a note', 'note over A', 'end note'],
+    ['a legend', 'legend right', 'end legend'],
+    ['a description', 'component C [', ']'],
+  ])('goes on with the diagram past an end line in the text of %s', (_text, open, close) => {
+    const lines = ['@startuml', 'participant "注文係" as A', open, '@enduml', close, '', '@enduml', ''];
+
+    expect(at(lines, 5)?.aliases).toEqual([{ name: 'A', display: '注文係' }]);
+    expect(at(lines, 3)).toBeNull();
+    expect(at(lines, 7)).toBeNull();
   });
 
   it('leaves out the word being typed, and replaces all of it', () => {
