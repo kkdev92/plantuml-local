@@ -666,6 +666,54 @@ describe('copying SVG text (dist)', () => {
   });
 });
 
+describe('exporting a diagram whose copy failed (dist)', () => {
+  /**
+   * What *Export as SVG* exports, the diagram at the cursor not taken by the
+   * clipboard and the document edited to say `text` before it is pressed, or
+   * left as it was; and the warnings shown.
+   */
+  const pressed = async (editor: TextEditorStub, text?: string): Promise<{ exported: unknown[]; said: string[] }> => {
+    const calls = vscodeStub._test.commandCalls.length;
+    const warnings = vscodeStub._test.notifications.warn.length;
+    const showErrorMessage = vscodeStub.window.showErrorMessage;
+    vscodeStub.window.showErrorMessage = (...args) => {
+      if (text !== undefined) {
+        editor.document.setText(text);
+        editor.document.version += 1;
+      }
+      return showErrorMessage(...args);
+    };
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.failClipboard = true;
+    vscodeStub._test.notificationReply = 'Export as SVG';
+    try {
+      await vscodeStub._test.registeredCommands.get('plantumlLocal.copySvgText')?.();
+    } finally {
+      vscodeStub.window.showErrorMessage = showErrorMessage;
+      vscodeStub._test.setActiveEditor(undefined);
+      vscodeStub._test.failClipboard = false;
+      vscodeStub._test.notificationReply = null;
+    }
+    return {
+      exported: vscodeStub._test.commandCalls.slice(calls).flatMap(({ id, args }) => (id === 'plantumlLocal.exportSvg' ? args : [])),
+      said: vscodeStub._test.notifications.warn.slice(warnings),
+    };
+  };
+  const UNNAMED = NAMED_BLOCK.replace(' orders', '');
+
+  it('finds it by its name once the document is edited, and by its line until then', async () => {
+    const uri = 'file:///c/copymoved/design.md';
+    const other = NAMED_BLOCK.replace('orders', 'billing');
+    expect(await pressed(makeEditor(uri, NAMED_BLOCK, 1))).toEqual({ exported: [{ uri, line: 0 }], said: [] });
+    expect(await pressed(makeEditor(uri, NAMED_BLOCK, 1), `${other}\n\n${NAMED_BLOCK}`)).toEqual({ exported: [{ uri, line: 6 }], said: [] });
+    // Without a name, or with its name gone, it is not known where it is.
+    const changed = { exported: [], said: ['The file has changed. Check the diagram again.'] };
+    expect(await pressed(makeEditor(uri, UNNAMED, 1))).toEqual({ exported: [{ uri, line: 0 }], said: [] });
+    expect(await pressed(makeEditor(uri, UNNAMED, 1), `${other}\n\n${UNNAMED}`)).toEqual(changed);
+    expect(await pressed(makeEditor(uri, NAMED_BLOCK, 1), other)).toEqual(changed);
+  });
+});
+
 describe('diagram lenses (dist)', () => {
   const FLOWS = ['@startuml(id=first)', 'Alice -> Bob : first', '@enduml', '', '@startuml(id=second)', 'Carol -> Dave : second', '@enduml', ''].join(
     '\n'

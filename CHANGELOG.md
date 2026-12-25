@@ -71,6 +71,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Cancelling, or closing the panel that draws the PNGs, now stops the export
   before the next diagram. The Output panel names the document of each diagram
   that was not written.
+- **SVG auto export keeps to the document it was allowed for.** Once that is
+  renamed, moved or deleted in VS Code, the permission ends, so that a new
+  document at its old path is not exported over its image. A diagram typed in
+  again right after a save is exported once those edits are undone or given up,
+  and one that stops again after an export by hand is reported again. *Export
+  as SVG* on a notification exports the diagram the notification is about, even
+  when the document has changed since.
+- On Windows and macOS, exporting a folder and exporting on save now find a
+  document that was opened under another case of its path.
 - With the search of a preview open, a diagram drawn again as you type keeps
   its place and its zoom. A preview hidden right after scrolling comes back at
   the place it was scrolled to.

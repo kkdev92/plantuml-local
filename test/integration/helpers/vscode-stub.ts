@@ -790,6 +790,10 @@ export interface VscodeStub {
     ) => { dispose(): void };
     onDidCloseTextDocument: (listener: (document: TextEditorStub['document']) => void) => { dispose(): void };
     onDidSaveTextDocument: (listener: (document: TextEditorStub['document']) => void) => { dispose(): void };
+    /** Fires on `_test.renameFile`. */
+    onDidRenameFiles: (listener: (event: { files: { oldUri: UriStub; newUri: UriStub }[] }) => void) => { dispose(): void };
+    /** Fires on `_test.deleteFile`. */
+    onDidDeleteFiles: (listener: (event: { files: UriStub[] }) => void) => { dispose(): void };
     /** Fires on `_test.grantTrust`: the workspace starts trusted. */
     onDidGrantWorkspaceTrust: (listener: () => void) => { dispose(): void };
     /** Fires on `_test.changeWorkspaceFolders`. */
@@ -985,6 +989,14 @@ export interface VscodeStub {
     closeDocument(document: TextEditorStub['document']): void;
     /** Fires the change listeners with no change, and the save listeners, for `document`, as a save would. */
     saveDocument(document: TextEditorStub['document']): void;
+    /**
+     * Fires the listeners for a file or folder renamed or moved, as the
+     * Explorer does: once for a folder, whatever it holds. What
+     * `writtenFiles` holds and the documents open are left as they are.
+     */
+    renameFile(from: string, to: string): void;
+    /** Fires the listeners for a file or folder deleted, as `renameFile` does for one renamed. */
+    deleteFile(uri: string): void;
     /** Trusts the workspace and fires the listeners, as granting trust would. */
     grantTrust(): void;
     /** Sets `workspace.workspaceFolders` and fires the listeners, as adding or removing a folder would. */
@@ -1084,6 +1096,8 @@ export function createVscodeStub(): VscodeStub {
   };
   const closeListeners: ((document: DocumentStub) => void)[] = [];
   const saveListeners: ((document: DocumentStub) => void)[] = [];
+  const renameListeners: ((event: { files: { oldUri: UriStub; newUri: UriStub }[] }) => void)[] = [];
+  const deleteListeners: ((event: { files: UriStub[] }) => void)[] = [];
   const trustListeners: (() => void)[] = [];
   const folderListeners: ((event: { added: unknown[]; removed: unknown[] }) => void)[] = [];
   const subscribe = <T>(listeners: T[], listener: T): { dispose(): void } => {
@@ -1962,6 +1976,8 @@ export function createVscodeStub(): VscodeStub {
         track('workspace.onDidChangeTextDocument', subscribe(changeListeners, listener)),
       onDidCloseTextDocument: (listener) => track('workspace.onDidCloseTextDocument', subscribe(closeListeners, listener)),
       onDidSaveTextDocument: (listener) => track('workspace.onDidSaveTextDocument', subscribe(saveListeners, listener)),
+      onDidRenameFiles: (listener) => track('workspace.onDidRenameFiles', subscribe(renameListeners, listener)),
+      onDidDeleteFiles: (listener) => track('workspace.onDidDeleteFiles', subscribe(deleteListeners, listener)),
       onDidGrantWorkspaceTrust: (listener) => track('workspace.onDidGrantWorkspaceTrust', subscribe(trustListeners, listener)),
       onDidChangeWorkspaceFolders: (listener) =>
         track('workspace.onDidChangeWorkspaceFolders', subscribe(folderListeners, listener)),
@@ -2276,6 +2292,16 @@ export function createVscodeStub(): VscodeStub {
         tellChange(document, []);
         for (const listener of saveListeners) {
           listener(document);
+        }
+      },
+      renameFile: (from, to) => {
+        for (const listener of [...renameListeners]) {
+          listener({ files: [{ oldUri: stub.Uri.parse(from), newUri: stub.Uri.parse(to) }] });
+        }
+      },
+      deleteFile: (uri) => {
+        for (const listener of [...deleteListeners]) {
+          listener({ files: [stub.Uri.parse(uri)] });
         }
       },
       grantTrust: () => {

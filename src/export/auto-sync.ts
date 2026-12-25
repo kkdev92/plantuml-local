@@ -9,7 +9,8 @@
  * exported once more afterwards, from what was saved last, never more than
  * once running and once waiting; and one diagram is exported at a time, the
  * rest waiting in the order their turn came. Nothing is tried again on its
- * own: only a save starts an export.
+ * own: only a save starts an export, and one left for unsaved changes, their
+ * being undone or dropped.
  *
  * What came of the exports is told once none is running, waiting or due,
  * all at once rather than a notice per diagram, and what stopped a diagram
@@ -19,6 +20,7 @@
  * Like the exporter, this module has no dependency on the `vscode` module.
  */
 
+import type { ArtifactKey } from './history';
 import type { InputManifest } from './manifest';
 
 /** Why a diagram's SVG was not exported again, to tell. */
@@ -37,11 +39,11 @@ export interface SyncStop {
   readonly message: string;
   /**
    * What the notice offers when it tells of this diagram alone: exporting
-   * it by hand (`at` is where), which asks before overwriting a file; the
-   * Problems panel, or the Output panel when its problems are not listed;
-   * or the Output panel.
+   * it by hand — by its name, as its document can be edited while the notice
+   * is shown — which asks before overwriting a file; the Problems panel, or
+   * the Output panel when its problems are not listed; or the Output panel.
    */
-  readonly offer?: { readonly export: { readonly uri: string; readonly line: number } } | { readonly problems: boolean };
+  readonly offer?: { readonly export: ArtifactKey } | { readonly problems: boolean };
 }
 
 /**
@@ -49,8 +51,8 @@ export interface SyncStop {
  * left as it was, as it held the drawing already); not tried, automatic
  * export being off, the workspace not trusted, the permission gone or
  * given again since; not written, as a file it was drawn from changed
- * meanwhile or is open with unsaved changes, which the next save takes care
- * of, and nothing is told; or stopped, which is told.
+ * meanwhile or is open with unsaved changes, which the next save or their
+ * being undone takes care of, and nothing is told; or stopped, which is told.
  */
 export type SyncOutcome = { readonly state: 'current'; readonly written: boolean } | { readonly state: 'skipped' } | { readonly state: 'stale' } | SyncStop;
 
@@ -119,15 +121,17 @@ export class SaveSync {
   }
 
   /**
-   * Takes `outcome` for `id`, come of something other than a run, to tell
-   * with the rest. A permission noted as ended is told as ended, whatever a
-   * run of it under way comes to.
+   * Takes `outcomes`, by permission, come of something other than runs, to
+   * tell with the rest and with each other. A permission noted as ended is
+   * told as ended, whatever a run of it under way comes to.
    */
-  note(id: string, outcome: SyncOutcome): void {
+  note(outcomes: ReadonlyMap<string, SyncOutcome>): void {
     if (this.disposed) {
       return;
     }
-    this.outcomes.set(id, outcome);
+    for (const [id, outcome] of outcomes) {
+      this.outcomes.set(id, outcome);
+    }
     this.settle();
   }
 

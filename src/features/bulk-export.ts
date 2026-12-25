@@ -27,7 +27,7 @@ import { ReadSnapshot } from '../includes/snapshot';
 import type { RendererClient } from '../render/client';
 import type { ThemePalettes } from '../render/palette';
 import { ExportAllAndUpdateRefs, ExportAllSvg, ExportFolderPng, ExportFolderSvg, Settings } from './contracts';
-import { activeDocument, diagramsOf, textOnDisk, withoutExtension, type ActiveDocument } from './documents';
+import { activeDocument, diagramsOf, openedAt, textOnDisk, withoutExtension, type ActiveDocument } from './documents';
 import { announceExport, untrackedMessage } from './export';
 import { exporterDeps } from './exporting';
 import { notifyWith, refuseUntrusted, type NoticeAction } from './notices';
@@ -263,7 +263,7 @@ export async function readFolderSource(
   uri: vscode.Uri,
   plantUml: boolean
 ): Promise<FolderSource & { text: string; isDirty: boolean }> {
-  const open = vscode.workspace.textDocuments.find((candidate) => candidate.uri.toString() === uri.toString());
+  const open = openedAt(uri);
   const text = open?.getText() ?? (await textOnDisk(l10n, uri));
   const name = withoutExtension(uri.path.slice(uri.path.lastIndexOf('/') + 1));
   const blocks = !plantUml ? findPlantUmlBlocks(text) : hasStartLine(text) ? findFileDiagrams(text, name) : [];

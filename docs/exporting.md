@@ -325,7 +325,8 @@ the diagram did not find, and saving it, exports the diagram. So does a file
 an export that wrote nothing looked for since. A change on disk alone — a
 checkout, another editor — exports nothing; nor do starting VS Code or
 changing the colour theme. While the document or a file it includes has
-unsaved changes, the diagram waits for them to be saved and says nothing.
+unsaved changes, the diagram waits for them to be saved or undone, or for the
+file to be closed without them, and says nothing.
 
 Otherwise the SVG file is left as it is, and a notification says why: that
 the diagram does not draw (*Show Problems*, or *Show Output* when the Problems
@@ -340,7 +341,10 @@ Output panel. Nothing is tried again until the next save.
 The permission ends once the diagram is no longer in its document, or another
 diagram there takes its name — looked at on each save of the document,
 automatic export on or not, so that a diagram given the name later is not
-exported under it — and once the SVG file, the workspace folder, where its
+exported under it. It ends as well once the document is renamed, moved or
+deleted in VS Code, or a folder it is in is; a document that is not there
+because another branch is checked out keeps its permissions for when it is
+back. And it ends once the SVG file, the workspace folder, where its
 included files are looked for, `plantumlLocal.includePaths`, the palette or
 the renderer is otherwise when it would be exported — an update of the
 extension that changes how diagrams are drawn, say. It ends too when a file

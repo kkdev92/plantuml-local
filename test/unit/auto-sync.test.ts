@@ -187,10 +187,12 @@ describe('SaveSync', () => {
     const sync = new SaveSync(DELAY, runs.run, report, () => current);
     const ended: SyncOutcome = { state: 'disabled', reason: 'gone', name: 'b', message: 'gone' };
 
-    sync.note('b', ended);
-    expect(report).toHaveBeenLastCalledWith(new Map([['b', ended]]));
+    // Several noted at once are told of together.
+    sync.note(new Map([['b', ended], ['c', ended]]));
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenLastCalledWith(new Map([['b', ended], ['c', ended]]));
     sync.schedule('a');
-    sync.note('b', ended);
+    sync.note(new Map([['b', ended]]));
     expect(report).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(DELAY);
     await runs.finish('a');
@@ -215,7 +217,7 @@ describe('SaveSync', () => {
       await vi.advanceTimersByTimeAsync(DELAY);
       // Ended as it is exported: the export goes on to its end.
       sync.cancel('a');
-      sync.note('a', ended);
+      sync.note(new Map([['a', ended]]));
       expect(report).toHaveBeenCalledTimes(calls);
       await runs.finish('a', outcome);
       expect(report).toHaveBeenCalledTimes(calls + 1);
@@ -234,7 +236,7 @@ describe('SaveSync', () => {
     sync.dispose();
     await runs.finish('a');
     sync.schedule('c');
-    sync.note('d', current);
+    sync.note(new Map([['d', current]]));
     await vi.advanceTimersByTimeAsync(DELAY * 4);
     expect(runs.started).toEqual(['a']);
     expect(report).not.toHaveBeenCalled();

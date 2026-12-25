@@ -2188,6 +2188,26 @@ describe('export (dist)', () => {
       ]);
     });
 
+    it('draws a document open under another case of its path as it is edited, where that is the same file', async () => {
+      const caseBlind = process.platform === 'win32' || process.platform === 'darwin';
+      vscodeStub._test.writtenFiles.set('file:///c/spelt/Doc.md', block('one', 'saved'));
+      const open = makeEditor('file:///c/spelt/doc.md', block('one', 'unsaved'), 1).document;
+      Object.assign(open, { isDirty: true });
+      vscodeStub._test.openDocument(open);
+
+      vscodeStub._test.messageReply = 'Export';
+      try {
+        await exportFolder('file:///c/spelt');
+      } finally {
+        vscodeStub._test.messageReply = null;
+        vscodeStub._test.closeDocument(open);
+      }
+
+      const drawn = vscodeStub._test.writtenFiles.get('file:///c/spelt/images/one.svg');
+      expect(drawn).toContain('saved');
+      expect(drawn?.includes('unsaved')).toBe(caseBlind);
+    });
+
     it('writes nothing when the export is not confirmed, or no folder is picked', async () => {
       vscodeStub._test.writtenFiles.set('file:///c/declined/a.md', block('one', 'first'));
       const modals = vscodeStub._test.modals.length;

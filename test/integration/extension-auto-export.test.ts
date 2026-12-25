@@ -271,6 +271,27 @@ describe('allowing SVG auto export (dist)', () => {
     expect(stored()).toBeUndefined();
   });
 
+  it('exports the diagram from where it is once the button of a refusal is pressed, the document edited meanwhile', async () => {
+    const editor = makeEditor('file:///c/auto-moved/doc.md', diagram('orders'), 1);
+    const calls = vscodeStub._test.commandCalls.length;
+    const showWarningMessage = vscodeStub.window.showWarningMessage;
+    vscodeStub.window.showWarningMessage = (...args) => {
+      // Another diagram takes its place while the notification is shown.
+      editor.document.setText(`${diagram('billing', 'pay')}\n\n${diagram('orders')}`);
+      return showWarningMessage(...args);
+    };
+    vscodeStub._test.notificationReply = 'Export as SVG';
+    try {
+      expect((await enable(editor)).warn).toHaveLength(1);
+    } finally {
+      vscodeStub.window.showWarningMessage = showWarningMessage;
+    }
+    expect(vscodeStub._test.commandCalls.slice(calls)).toContainEqual({
+      id: 'plantumlLocal.exportSvg',
+      args: [{ uri: 'file:///c/auto-moved/doc.md', line: 6 }],
+    });
+  });
+
   it("refuses a diagram whose SVG file is another diagram's export, or open with unsaved changes", async () => {
     const first = makeEditor('file:///c/auto-shared/first.md', diagram('orders'), 1);
     const second = makeEditor('file:///c/auto-shared/second.md', diagram('orders', 'other'), 1);
@@ -691,6 +712,105 @@ describe('allowing SVG auto export (dist)', () => {
       await until(() => vscodeStub._test.writtenFiles.get(target)?.includes('unsaved') === true, 'exported once saved');
     });
 
+    it('exports the diagram it left for unsaved changes once those are undone, or dropped as its document is closed, unless turned off meanwhile', async () => {
+      const uri = 'file:///c/sync-undone/doc.md';
+      const target = 'file:///c/sync-undone/images/orders.svg';
+      const { document } = await allowedAt('sync-undone', diagram('orders'));
+      turnOn();
+      const svg = (): string => vscodeStub._test.writtenFiles.get(target) ?? '';
+      const typed = diagram('orders', 'typed');
+      const put = (text: string): void => {
+        document.setText(text);
+        vscodeStub._test.writtenFiles.set(uri, text);
+      };
+      const type = (): void => {
+        document.setText(typed);
+        vscodeStub._test.changeDocument(document);
+      };
+      /** Saves the diagram saying `label`, types over it before that is exported, and waits until it is left for what is typed. */
+      const left = async (label: string): Promise<void> => {
+        const logs = vscodeStub._test.logs.length;
+        put(diagram('orders', label));
+        vscodeStub._test.saveDocument(document);
+        type();
+        await until(() => syncLogsSince(logs).some((line) => line.includes('skipped orders this time')), `left once typed over ${label}`);
+      };
+      const undo = (label: string): void => {
+        document.setText(diagram('orders', label));
+        vscodeStub._test.changeDocument(document, [{}], false);
+      };
+
+      await left('first');
+      undo('first');
+      await until(() => svg().includes('first'), 'exported once undone');
+
+      // Typed over while it was drawn, and undone since.
+      const readFile = vscodeStub.workspace.fs.readFile;
+      const logs = vscodeStub._test.logs.length;
+      let drawn = false;
+      vscodeStub.workspace.fs.readFile = (each) => {
+        if (each.toString() === target && !drawn) {
+          drawn = true;
+          type();
+        }
+        return readFile(each);
+      };
+      try {
+        put(diagram('orders', 'second'));
+        vscodeStub._test.saveDocument(document);
+        await until(() => syncLogsSince(logs).some((line) => line.includes('changed during export')), 'left once typed over as it was drawn');
+      } finally {
+        vscodeStub.workspace.fs.readFile = readFile;
+      }
+      expect(svg()).toContain('first');
+      undo('second');
+      await until(() => svg().includes('second'), 'exported once undone again');
+
+      // As VS Code moves or deletes a file: what was typed is not unsaved any
+      // more, and is still there until the document is closed.
+      await left('third');
+      vscodeStub._test.changeDocument(document, [], false);
+      await settled();
+      expect(svg()).toContain('second');
+      opened.splice(opened.indexOf(document), 1);
+      vscodeStub._test.closeDocument(document);
+      await until(() => svg().includes('third'), 'exported as saved once closed');
+
+      // Turned off, and on again: it starts at the next save.
+      vscodeStub._test.openDocument(document);
+      opened.push(document);
+      await left('fourth');
+      vscodeStub._test.setConfiguration('autoExport.enabled', false);
+      turnOn();
+      undo('fourth');
+      await settled();
+      expect(svg()).toContain('third');
+      expect(svg()).not.toContain('typed');
+    });
+
+    it('exports the diagram once its document is saved under another case of its path, where that is the same file', async () => {
+      const caseBlind = process.platform === 'win32' || process.platform === 'darwin';
+      const editor = await allowedAt('sync-spelt', diagram('orders'));
+      turnOn();
+      const target = 'file:///c/sync-spelt/images/orders.svg';
+      // Opened again as another program or a link in a terminal spells it.
+      vscodeStub._test.closeDocument(editor.document);
+      const other = makeEditor('file:///c/Sync-Spelt/doc.md', diagram('orders', 'respelt'), 1).document;
+      vscodeStub._test.writtenFiles.set('file:///c/sync-spelt/doc.md', diagram('orders', 'on disk'));
+      vscodeStub._test.openDocument(other);
+      opened.splice(opened.indexOf(editor.document), 1, other);
+
+      vscodeStub._test.saveDocument(other);
+      await settled();
+      expect(vscodeStub._test.writtenFiles.get(target)?.includes('respelt')).toBe(caseBlind);
+
+      // Taken out of it, the diagram loses its permission there too.
+      other.setText('# Design\n');
+      vscodeStub._test.saveDocument(other);
+      await settled();
+      expect(stored()?.permits.some(({ key }) => key.name === 'orders')).toBe(!caseBlind);
+    });
+
     it('leaves an SVG file edited since it was exported as it is, and tells so once, offering to export the diagram by hand', async () => {
       const editor = await allowedAt('sync-edited', diagram('orders'));
       turnOn();
@@ -722,6 +842,69 @@ describe('allowing SVG auto export (dist)', () => {
       const barrier = await settled();
       expect(warnedSince(again)).toEqual([barrier]);
       expect(vscodeStub._test.writtenFiles.get(target)).toBe('<svg>edited</svg>');
+    });
+
+    it('exports the diagram from where it is once the button is pressed, the document edited meanwhile, and none when it is gone or doubled', async () => {
+      const { warn } = vscodeStub._test.notifications;
+      const showWarningMessage = vscodeStub.window.showWarningMessage;
+      turnOn();
+      /** What the button exports, the document saying `text` by the time it is pressed, and what is said besides the notification it is on. */
+      const pressed = async (folder: string, text: string): Promise<{ exported: unknown[]; said: string[] }> => {
+        const editor = await allowedAt(folder, diagram('orders'));
+        const target = `file:///c/${folder}/images/orders.svg`;
+        vscodeStub._test.writtenFiles.set(target, '<svg>edited</svg>');
+        vscodeStub._test.writtenBytes.delete(target);
+        const warns = warn.length;
+        const calls = vscodeStub._test.commandCalls.length;
+        const exported = (): unknown[] =>
+          vscodeStub._test.commandCalls.slice(calls).flatMap(({ id, args }) => (id === 'plantumlLocal.exportSvg' ? args : []));
+        vscodeStub.window.showWarningMessage = (...args) => {
+          editor.document.setText(text);
+          return showWarningMessage(...args);
+        };
+        vscodeStub._test.notificationReply = 'Export as SVG';
+        try {
+          vscodeStub._test.saveDocument(editor.document);
+          await until(() => exported().length > 0 || warnedSince(warns).length > 1, `the button pressed in ${folder}`);
+        } finally {
+          vscodeStub.window.showWarningMessage = showWarningMessage;
+          vscodeStub._test.notificationReply = null;
+        }
+        return { exported: exported(), said: warnedSince(warns).slice(1) };
+      };
+
+      expect(await pressed('sync-moved-down', `${diagram('billing', 'pay')}\n\n${diagram('orders')}`)).toEqual({
+        exported: [{ uri: 'file:///c/sync-moved-down/doc.md', line: 6 }],
+        said: [],
+      });
+      const changed = { exported: [], said: ['The file has changed. Check the diagram again.'] };
+      expect(await pressed('sync-taken-out', diagram('billing', 'pay'))).toEqual(changed);
+      expect(await pressed('sync-named-twice', `${diagram('orders')}\n\n${diagram('orders', 'again')}`)).toEqual(changed);
+    });
+
+    it('tells of an SVG file edited again once the diagram was exported by hand meanwhile', async () => {
+      const editor = await allowedAt('sync-again', diagram('orders'));
+      turnOn();
+      const target = 'file:///c/sync-again/images/orders.svg';
+      const { warn } = vscodeStub._test.notifications;
+      for (const time of ['at first', 'again']) {
+        vscodeStub._test.writtenFiles.set(target, `<svg>edited ${time}</svg>`);
+        vscodeStub._test.writtenBytes.delete(target);
+        const warns = warn.length;
+        vscodeStub._test.saveDocument(editor.document);
+        await until(() => warnedSince(warns).length > 0, `told ${time}`);
+        expect(warnedSince(warns), time).toEqual([
+          'SVG auto export skipped orders. sync-again/images/orders.svg changed after it was exported, so it is not overwritten. ' +
+            'Export the diagram as SVG to overwrite it, which asks first.',
+        ]);
+        vscodeStub._test.messageReply = 'Overwrite';
+        try {
+          await exportSvg(editor);
+        } finally {
+          vscodeStub._test.messageReply = null;
+        }
+        expect(vscodeStub._test.writtenFiles.get(target)).toContain('hi');
+      }
     });
 
     it('leaves an SVG file open with unsaved changes as it is, and tells so once, offering the output', async () => {
@@ -948,6 +1131,62 @@ describe('allowing SVG auto export (dist)', () => {
       vscodeStub._test.saveDocument(removed.document);
       await settled();
       expect(bytesOf(target)).toBe(before);
+    });
+
+    it('ends the permission of a document renamed, moved or deleted in VS Code, alone or with its folder, automatic export on or not, and tells so', async () => {
+      const { warn } = vscodeStub._test.notifications;
+      const allowed = (): string[] | undefined => stored()?.permits.map(({ key }) => key.name);
+      const ended = (name: string, document: string): string =>
+        `SVG auto export ended for ${name}. The diagram is no longer in ${document}. A diagram given its name later is not exported on save until that is allowed again.`;
+      const renamed = await allowedAt('sync-renamed', diagram('renamed'));
+      await allowedAt('sync-folder/a', diagram('first'));
+      await allowedAt('sync-folder/b', diagram('second'));
+      await allowedAt('sync-deleted', diagram('deleted'));
+      // In folders named like those, and further.
+      await allowedAt('sync-folder-2', diagram('beside'));
+
+      let warns = warn.length;
+      vscodeStub._test.renameFile('file:///c/sync-renamed/doc.md', 'file:///c/sync-renamed/design.md');
+      await until(() => warnedSince(warns).length > 0, 'told of the document renamed');
+      expect(warnedSince(warns)).toEqual([ended('renamed', 'sync-renamed/doc.md')]);
+      expect(allowed()).toEqual(['first', 'second', 'deleted', 'beside']);
+
+      turnOn();
+      const logs = vscodeStub._test.logs.length;
+      warns = warn.length;
+      vscodeStub._test.renameFile('file:///c/sync-folder', 'file:///c/moved/sync-folder');
+      await until(() => warnedSince(warns).length > 0, 'told of the documents moved with their folder');
+      // Both in one notification.
+      expect(warnedSince(warns)).toEqual(['SVG auto export stopped for 2 diagrams: first, second. See the Output panel for why.']);
+      expect(syncLogsSince(logs)).toEqual([`warn: ${ended('first', 'sync-folder/a/doc.md')}`, `warn: ${ended('second', 'sync-folder/b/doc.md')}`]);
+      expect(allowed()).toEqual(['deleted', 'beside']);
+
+      vscodeStub.workspace.isTrusted = false;
+      warns = warn.length;
+      vscodeStub._test.deleteFile('file:///c/sync-deleted/doc.md');
+      await until(() => warnedSince(warns).length > 0, 'told of the document deleted');
+      vscodeStub.workspace.isTrusted = true;
+      expect(warnedSince(warns)).toEqual([ended('deleted', 'sync-deleted/doc.md')]);
+      expect(allowed()).toEqual(['beside']);
+
+      // A document given the name later is not exported under the permission that ended.
+      const target = 'file:///c/sync-renamed/images/renamed.svg';
+      const before = bytesOf(target);
+      renamed.document.setText(diagram('renamed', 'another'));
+      vscodeStub._test.saveDocument(renamed.document);
+      await settled();
+      expect(bytesOf(target)).toBe(before);
+    });
+
+    it('keeps the permission of a document renamed only in case where that is the same file, and those of others', async () => {
+      const caseBlind = process.platform === 'win32' || process.platform === 'darwin';
+      await allowedAt('sync-recased', diagram('recased'));
+      await allowedAt('sync-other', diagram('other'));
+      turnOn();
+      vscodeStub._test.renameFile('file:///c/sync-recased/doc.md', 'file:///c/sync-recased/Doc.md');
+      vscodeStub._test.renameFile('file:///c/sync-other/images', 'file:///c/sync-other/pictures');
+      await settled();
+      expect(stored()?.permits.map(({ key }) => key.name)).toEqual([...(caseBlind ? ['recased'] : []), 'other', 'barrier']);
     });
 
     it('ends the permission once the SVG file or the palette it was given for changes, writing neither file', async () => {

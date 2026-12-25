@@ -321,7 +321,7 @@ export async function accessFor(
 }
 
 /** The document open at `path`, its path compared as file events are. */
-function openDocument(path: string): vscode.TextDocument | undefined {
+export function openDocument(path: string): vscode.TextDocument | undefined {
   const key = pathKey(path);
   return vscode.workspace.textDocuments.find((document) => document.uri.scheme === 'file' && pathKey(document.uri.fsPath) === key);
 }
