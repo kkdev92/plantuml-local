@@ -52,10 +52,11 @@ changed, created or deleted on disk — under `plantumlLocal.preview.updateMode`
 as when its own text changes: at once with `onChange`; once the file is saved
 with `onSave`, until when it is marked as not updated; with `manual`, marked
 until *Clear Render Cache and Re-render*. The Problems panel checks it again
-at once. One exception: a change made outside VS Code to a file in a folder
-that `files.watcherExclude` leaves out with a pattern ending in `/**` (such as
-`**/generated/**`) is not noticed, as VS Code reports no change there; run
-*Clear Render Cache and Re-render* after one.
+at once. A folder on the way to the file that is renamed, moved or deleted
+counts as such a change. One exception: a change made outside VS Code to a
+file in a folder that `files.watcherExclude` leaves out with a pattern ending
+in `/**` (such as `**/generated/**`) is not noticed, as VS Code reports no
+change there; run *Clear Render Cache and Re-render* after one.
 
 Ctrl+Click on the path of an `!include` or an `!includesub`, or *Go to
 Definition* (`F12`), opens the file the diagram reads there: the one the

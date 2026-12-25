@@ -1,7 +1,7 @@
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { changeTo, DependencyFolders, pathKey } from '../../src/includes/tracking';
+import { changeTo, DependencyFolders, folderKey, foldersAbove, pathKey } from '../../src/includes/tracking';
 
 describe('pathKey', () => {
   it('compares paths without case on Windows and macOS, as their file events are', () => {
@@ -16,46 +16,70 @@ describe('DependencyFolders', () => {
   const b = join('/ws', 'docs', 'b.puml');
   const style = join('/ws', 'styles', 'skin.iuml');
 
+  const docs = join('/ws', 'docs');
+  const styles = join('/ws', 'styles');
+
   it('watches the folders of what a render depends on, once each', () => {
     const folders = new DependencyFolders();
-    expect(folders.remember('one', [a, b, style])).toEqual({
-      added: [join('/ws', 'docs'), join('/ws', 'styles')],
-      removed: [],
-    });
-    expect(folders.remember('two', [a])).toEqual({ added: [], removed: [] });
-    expect(folders.has(join('/ws', 'docs'))).toBe(true);
+    expect(folders.remember([a, b, style])).toBe(true);
+    expect([...folders.folders]).toEqual([docs, styles]);
+    expect(folders.remember([a])).toBe(false);
+    expect(folders.remember([])).toBe(false);
+    expect(folders.has(docs)).toBe(true);
+    expect(folders.has('/ws')).toBe(false);
   });
 
-  it('stops watching a folder once no render depends on it', () => {
+  it('keeps the folders of one diagram however often another is drawn as it is edited', () => {
+    const folders = new DependencyFolders(2);
+    folders.remember([style]);
+    for (let edit = 0; edit < 10; edit++) {
+      folders.remember([a, b]);
+    }
+    expect(folders.has(styles)).toBe(true);
+  });
+
+  it('forgets the folder looked in longest ago beyond the most it remembers', () => {
+    const folders = new DependencyFolders(2);
+    folders.remember([style]);
+    folders.remember([a]);
+    folders.remember([style]);
+    expect(folders.remember([join('/other', 'c.puml')])).toBe(true);
+    expect([...folders.folders]).toEqual([styles, '/other'].map((folder) => join(folder)));
+  });
+
+  it('knows a folder that holds one of them, itself included, and no other', () => {
     const folders = new DependencyFolders();
-    folders.remember('one', [a, style]);
-    folders.remember('two', [b]);
-    expect(folders.remember('one', [a])).toEqual({ added: [], removed: [join('/ws', 'styles')] });
-    expect(folders.remember('one', [])).toEqual({ added: [], removed: [] });
-    expect(folders.remember('two', [])).toEqual({ added: [], removed: [join('/ws', 'docs')] });
-    expect(folders.folders.size).toBe(0);
-  });
-
-  it('forgets the oldest render beyond the most it remembers', () => {
-    const folders = new DependencyFolders(2);
-    folders.remember('one', [style]);
-    folders.remember('two', [a]);
-    expect(folders.remember('three', [b])).toEqual({ added: [], removed: [join('/ws', 'styles')] });
-  });
-
-  it('counts a render remembered again as the newest', () => {
-    const folders = new DependencyFolders(2);
-    folders.remember('one', [style]);
-    folders.remember('two', [a]);
-    folders.remember('one', [style]);
-    expect(folders.remember('three', [join('/other', 'c.puml')]).removed).toEqual([join('/ws', 'docs')]);
+    folders.remember([a]);
+    expect(folders.holds(docs)).toBe(true);
+    expect(folders.holds(join('/ws'))).toBe(true);
+    expect(folders.holds(join('/ws', 'doc'))).toBe(false);
+    expect(folders.holds(a)).toBe(false);
   });
 
   it('forgets everything at once', () => {
     const folders = new DependencyFolders();
-    folders.remember('one', [a, style]);
-    expect(folders.clear().sort()).toEqual([join('/ws', 'docs'), join('/ws', 'styles')].sort());
-    expect(folders.has(join('/ws', 'docs'))).toBe(false);
+    folders.remember([a, style]);
+    folders.clear();
+    expect(folders.folders.size).toBe(0);
+  });
+});
+
+describe('foldersAbove', () => {
+  const root = join('/ws');
+
+  it('gives each folder up to the workspace folder it is in', () => {
+    expect(foldersAbove(join('/ws', 'a', 'b'), [join('/other'), root])).toEqual([join('/ws', 'a'), root]);
+    expect(foldersAbove(join('/ws', 'a'), [root])).toEqual([root]);
+  });
+
+  it('gives none for the workspace folder, or outside every one', () => {
+    expect(foldersAbove(root, [root])).toEqual([]);
+    expect(foldersAbove(join('/wsx', 'a'), [root])).toEqual([]);
+    expect(foldersAbove(join('/ws', 'a'), [])).toEqual([]);
+  });
+
+  it('goes up to a workspace folder that is a root', () => {
+    expect(foldersAbove(join('/ws', 'a'), [sep])).toEqual([root, sep]);
   });
 });
 
@@ -69,5 +93,12 @@ describe('changeTo', () => {
     expect(changeTo(['/ws/c.puml'], changes)).toBe('none');
     expect(changeTo(['/ws/a.puml', '/ws/c.puml'], changes)).toBe('edited');
     expect(changeTo(['/ws/a.puml', '/ws/b.puml'], changes)).toBe('saved');
+  });
+
+  it('takes a folder created or deleted for a change to everything in it', () => {
+    const moved = new Map([[folderKey(join('/ws', 'docs')), true]]);
+    expect(changeTo([join('/ws', 'docs', 'parts', 'a.puml')], moved)).toBe('saved');
+    expect(changeTo([join('/ws', 'docs')], moved)).toBe('none');
+    expect(changeTo([join('/ws', 'docs2', 'a.puml')], moved)).toBe('none');
   });
 });

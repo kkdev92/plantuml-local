@@ -75,7 +75,7 @@ describe('drawInDocuments', () => {
     const renderer: Renderer = {
       draw: async (_source: string, _dark: boolean, load?: IncludeLoader) => {
         await load?.('common.puml', null, 'include');
-        expect(remember).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining([expect.stringContaining('common.puml')]));
+        expect(remember).toHaveBeenCalledWith(expect.arrayContaining([expect.stringContaining('common.puml')]));
         throw new Error('engine stopped');
       },
     };

@@ -109,6 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An error in a file that a diagram includes twice is shown at the include that
   led to it. *Go to Element Source* no longer leads from what an included file
   draws to an unrelated line of the diagram.
+- A diagram is drawn and checked again when a folder on the way to a file it
+  includes is renamed, moved or deleted. A file it includes also stays watched
+  after hundreds of edits to other diagrams.
 - An `!includesub` whose file is in a variable, and an `!include` after a
   no-break space, are now read.
 - With the search of a preview open, a diagram drawn again as you type keeps
