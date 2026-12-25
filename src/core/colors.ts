@@ -8,14 +8,14 @@
  * style write it, unless it would read as hex digits. Anything else is left
  * alone: a gradient (`#red/blue`), a colour with a style modifier
  * (`#red;line:blue`), a colour with an alpha (`#80AABBCC`), a name the
- * engine does not know, and a `#` in a comment, a string, a URL or the rows
- * of a sprite.
+ * engine does not know, and a `#` in a comment, a string, a URL, a label, a
+ * description, a member of a class or the rows of a sprite.
  *
  * Like the rest of src/core, this has no dependency on the `vscode` module.
  * Lines and columns are counted from 0.
  */
 
-import { forEachShapeLine } from './shape';
+import { forEachShapeLine, opensMembers, START } from './shape';
 import { readStyleSheet } from './style-sheet';
 
 /**
@@ -211,7 +211,76 @@ const BARE_NAME = /^(?![0-9A-Fa-f]{3}$|[0-9A-Fa-f]{6}$)[A-Za-z]+$/;
  * that starts it.
  */
 const ELEMENT =
-  /^\s*(?:abstract\s+class|abstract|class|interface|enum|annotation|entity|object|participant|actor|boundary|control|database|collections|queue|state|usecase|rectangle|package|node|cloud|folder|frame|component|artifact|card|file|hexagon|label|storage|agent|stack|person|circle|map|json)\b/i;
+  /^\s*(abstract\s+class|abstract|class|interface|enum|annotation|entity|object|participant|actor|boundary|control|database|collections|queue|state|usecase|rectangle|package|node|cloud|folder|frame|component|artifact|card|file|hexagon|label|storage|agent|stack|person|circle|map|json)\b/i;
+/** The diagrams with such declarations; one with no start line is taken for the first. */
+const DECLARING = /^(?:uml|chen)$/i;
+/** The first line of an action that goes on over the next ones, and the end of its last: what `:name:` starts is an actor. */
+const ACTION = /^:[^:]*$/;
+const ACTION_END = /[;|<>/\]}]$/;
+
+/**
+ * Where the text of `line`, which declares an element or starts with the
+ * name of one like it, begins: the label of a link, what a state or another
+ * element says after a colon, or a description left open for the next lines.
+ * Null for a line without any. Not every colon starts one: some are within
+ * quotes, brackets or a stereotype, in `::`, around the name of an actor, or
+ * in a name such as `order:Order`.
+ */
+function textStart(line: string): number | null {
+  const word = ELEMENT.exec(line);
+  const element = (word?.[1] ?? '').toLowerCase();
+  /** What closes nothing further on is not looked for again. */
+  const missing = new Set<string>();
+  const past = (close: string, from: number): number | null => {
+    const at = missing.has(close) ? -1 : line.indexOf(close, from);
+    if (at === -1) {
+      missing.add(close);
+      return null;
+    }
+    return at + close.length;
+  };
+  const isBlank = (char: string): boolean => char.trim() === '';
+
+  let at = word?.[0].length ?? 0;
+  if (line[at] === '/') {
+    at++;
+  }
+  let linked = false;
+  // Whether the name of an actor may start here, with a colon before and after it.
+  let named = element === 'actor';
+  while (at < line.length) {
+    const [char, before, after] = [line.charAt(at), line.charAt(at - 1), line.charAt(at + 1)];
+    if (char === '"' || char === '“' || char === '[') {
+      const end = past(char === '[' ? (after === '[' ? ']]' : ']') : char === '“' ? '”' : '"', at + 1);
+      if (end === null) {
+        return at;
+      }
+      at = end;
+      named = false;
+    } else if (char === '(' || (char === '<' && (after === '<' || (/[\p{L}\p{N}_]/u.test(before) && !/[-.=~|*#]/.test(after))))) {
+      at = past(char === '(' ? ')' : after === '<' ? '>>' : '>', at + 1) ?? at + 1;
+      named = false;
+    } else if (/[-.=~]/.test(char)) {
+      const arrow = /[-.=~>[]/.test(after) || /[<|\]]/.test(before) || (isBlank(before) && isBlank(after));
+      linked ||= arrow;
+      named ||= arrow;
+      at++;
+    } else if (char === ':' && after === ':') {
+      at += 2;
+    } else if (char === ':') {
+      const end = named && !isBlank(after) ? past(':', at + 1) : null;
+      if (end === null && (linked || element === 'state' || isBlank(after) || (isBlank(before) && element !== 'object'))) {
+        return at;
+      }
+      at = end ?? at + 1;
+      named = false;
+    } else {
+      named &&= isBlank(char) || char === '>';
+      at++;
+    }
+  }
+  return null;
+}
 
 /** `#ABC` as `#AABBCC`, `#aabbcc` as `#AABBCC`, `#pink` as the engine draws it, or null for a name it does not know. */
 export function toHex(token: string): string | null {
@@ -250,13 +319,17 @@ export function rgbOf(hex: string): { red: number; green: number; blue: number }
 
 /**
  * The colours `source` sets where the picker edits them, in source order.
- * Comment lines, the rows of a sprite and anything the position rules above
- * do not cover are left out.
+ * Comment lines, the rows of a sprite, the members of a class, text and
+ * anything the position rules above do not cover are left out.
  */
 export function findColors(source: string): ColorUse[] {
   const found: ColorUse[] = [];
   let inSprite = false;
-  let inSkinparam = false;
+  /** How many blocks of a `skinparam` are open, one in another. */
+  let skinparams = 0;
+  let inMembers = false;
+  let inAction = false;
+  let declaring = true;
   /** The lines of the `<style>` block read so far, from line `from`: a comment line is a gap. */
   let style: { from: number; lines: (string | undefined)[] } | null = null;
   /** The colours of a `<style>` block, read as the completion reads it (src/core/style-sheet.ts). */
@@ -280,8 +353,22 @@ export function findColors(source: string): ColorUse[] {
       }
       return;
     }
+    const start = START.exec(line);
+    if (start !== null) {
+      declaring = DECLARING.test(start[2] ?? '');
+      [inSprite, skinparams, inMembers, inAction] = [false, 0, false, false];
+      return;
+    }
     if (inSprite) {
       inSprite = trimmed !== '}';
+      return;
+    }
+    if (inMembers) {
+      inMembers = trimmed !== '}';
+      return;
+    }
+    if (inAction) {
+      inAction = !ACTION_END.test(trimmed);
       return;
     }
     if (trimmed.startsWith('sprite ') && trimmed.endsWith('{')) {
@@ -292,16 +379,20 @@ export function findColors(source: string): ColorUse[] {
       style = { from: index + 1, lines: [] };
       return;
     }
-    if (/^skinparam\b.*\{$/i.test(trimmed)) {
-      inSkinparam = true;
+    if (skinparams > 0 ? trimmed.endsWith('{') : /^skinparam\b.*\{$/i.test(trimmed)) {
+      skinparams++;
       return;
     }
-    if (inSkinparam && trimmed === '}') {
-      inSkinparam = false;
+    if (skinparams > 0 && trimmed === '}') {
+      skinparams--;
       return;
     }
-    const where = inSkinparam ? SKINPARAM_ENTRY.test(line) : SKINPARAM.test(line) || ELEMENT.test(line);
-    if (!where) {
+    if (declaring && skinparams === 0) {
+      inMembers = opensMembers(line);
+      inAction = ACTION.test(trimmed) && !ACTION_END.test(trimmed);
+    }
+    const element = declaring && skinparams === 0 && ELEMENT.test(line);
+    if (!element && !(skinparams > 0 ? SKINPARAM_ENTRY : SKINPARAM).test(line)) {
       return;
     }
     const match = TRAILING.exec(line);
@@ -312,8 +403,11 @@ export function findColors(source: string): ColorUse[] {
     if (hex === null) {
       return;
     }
-    const start = match.index + 1;
-    found.push({ line: index, start, end: start + match[1].length, hex });
+    const column = match.index + 1;
+    if (element && (textStart(line) ?? Infinity) < column) {
+      return;
+    }
+    found.push({ line: index, start: column, end: column + match[1].length, hex });
   });
   // A block left open goes on to the end of the source.
   if (style !== null) {

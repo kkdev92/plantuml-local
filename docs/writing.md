@@ -353,6 +353,6 @@ offered nothing to write, as the token cannot carry it. A gradient
 (`#red/blue`), a colour with a style modifier (`#red;line:blue`), a colour
 with an alpha (`#80AABBCC`), a style value with a comment after it, which
 the engine reads as part of the value, and a `#` in a comment, a string, a
-URL or the text of a note or a description get no swatch and are left as they
-are. VS Code's `editor.colorDecorators`, per
+URL, a member of a class or the text of a label, a note or a description get
+no swatch and are left as they are. VS Code's `editor.colorDecorators`, per
 language if wanted, turns the swatches off.
