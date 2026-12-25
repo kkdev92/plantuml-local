@@ -51,6 +51,27 @@ describe('RendererClient', () => {
     expect(log.warn).toHaveBeenCalledWith('描画が 250 ミリ秒以内に完了しなかったため、描画用ワーカーを再起動します。');
   });
 
+  it('fails a render that no worker can be started for at once, and lets what waits for its end go on', async () => {
+    // Not a path Node starts a worker from: it throws, as it does when it has no memory for one.
+    client = new RendererClient('worker.js', log);
+    const asked = performance.now();
+    await expect(client.render('@startuml\nA -> B\n@enduml', false)).rejects.toThrow('worker');
+    await client.whenIdle();
+    expect(performance.now() - asked).toBeLessThan(5_000);
+  });
+
+  it('fails the renders behind a hung one when no other worker can be started for them', async () => {
+    client = new RendererClient(hangWorkerPath, log, { timeoutMs: 250 });
+    const renders = [1, 2].map((n) => client!.render(`@startuml\nA -> B : ${String(n)}\n@enduml`, false));
+    Object.assign(client, { workerPath: 'worker.js' });
+    const ended = await Promise.allSettled(renders);
+    expect(ended.map((each) => (each.status === 'rejected' ? String(each.reason) : 'drawn'))).toEqual([
+      expect.stringContaining('timed out'),
+      expect.stringContaining('worker'),
+    ]);
+    await client.whenIdle();
+  });
+
   it('sends the renders queued behind a hung one to a fresh worker', async () => {
     // Only the client's time limits are faked. They then expire when the
     // test moves the clock, never while the new worker is still starting,

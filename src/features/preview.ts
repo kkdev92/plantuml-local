@@ -49,6 +49,7 @@ export function registerPreviewPlugin(module: ModuleBuilder): void {
         escapeHtml,
         hideExportedImages: () => settings.read().values[CONFIG.HIDE_EXPORTED_IMAGES],
         updateMode: (document) => updateModeOf(settings, vscode.Uri.parse(document)),
+        hasUnsavedEdits: (document) => vscode.workspace.textDocuments.some((each) => each.isDirty && each.uri.toString() === document),
         log: filterLogger(logger, () => settings.read().values[CONFIG.LOG_LEVEL]),
         labels: {
           ...sourceLabels(l10n),
@@ -147,8 +148,7 @@ export function registerPreviewRefresh(module: ModuleBuilder): void {
       registrations.own(
         vscode.workspace.onDidSaveTextDocument((document) => {
           if (document.languageId === 'markdown' && updateModeOf(settings, document.uri) === 'onSave') {
-            const sources = findPlantUmlBlocks(document.getText()).map((block) => block.source);
-            plugin.accept(document.uri.toString(), sources);
+            plugin.accept(document.uri.toString(), findPlantUmlBlocks(document.getText()));
             clearTimeout(afterSave);
             afterSave = setTimeout(() => {
               requestRefresh();

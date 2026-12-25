@@ -163,9 +163,15 @@ describe('viewer (dist)', () => {
   });
 
   it('rechecks identity after reopening a closed document before accepting a copy', async () => {
-    for (const named of [true, false]) {
-      const uri = `file:///c/reopened/${named ? 'named' : 'unnamed'}.puml`;
-      const editor = makeEditor(uri, FLOWS, named ? 1 : 5, { languageId: 'plantuml' });
+    const other = FLOWS.replace('Alice -> Bob : orders', 'Alice -> Bob : reopened');
+    for (const { name, line, text, copied } of [
+      { name: 'named', line: 1, text: other, copied: 'reopened' },
+      // Without an ID, known by its text.
+      { name: 'unnamed', line: 5, text: other, copied: 'second' },
+      { name: 'gone', line: 5, text: other.slice(0, other.indexOf('@startuml', 1)), copied: null },
+    ]) {
+      const uri = `file:///c/reopened/${name}.puml`;
+      const editor = makeEditor(uri, FLOWS, line, { languageId: 'plantuml' });
       vscodeStub._test.setActiveEditor(editor);
       const before = vscodeStub._test.webviewPanels.length;
       await run('plantumlLocal.openPreview');
@@ -174,7 +180,7 @@ describe('viewer (dist)', () => {
       await waitFor(() => posted(panel, 'render').length === 1);
       const { targetToken } = posted(panel, 'render')[0]!;
       vscodeStub._test.setActiveEditor(undefined);
-      const next = makeEditor(uri, FLOWS.replace('Alice -> Bob : orders', 'Alice -> Bob : reopened'), 0, { languageId: 'plantuml' });
+      const next = makeEditor(uri, text, 0, { languageId: 'plantuml' });
       let resume!: () => void;
       const reopen = vi.spyOn(vscodeStub.workspace, 'openTextDocument').mockImplementationOnce(async () => {
         await new Promise<void>(resolve => { resume = resolve; });
@@ -185,10 +191,10 @@ describe('viewer (dist)', () => {
         panel.receive({ type: 'copyPng', targetToken, id: 1 });
         expect(reopen).toHaveBeenCalledTimes(1);
         resume();
-        const type = named ? 'copy' : 'copyFailed';
+        const type = copied === null ? 'copyFailed' : 'copy';
         await waitFor(() => posted(panel, type).length === 1);
-        if (named) {
-          expect(posted(panel, type)[0]?.svg).toContain('reopened');
+        if (copied !== null) {
+          expect(posted(panel, type)[0]?.svg).toContain(copied);
         } else {
           expect(posted(panel, 'diagrams').at(-1)).toMatchObject({ selected: -1 });
         }
@@ -645,6 +651,120 @@ describe('viewer (dist)', () => {
     expect(posted(panel, 'render').at(-1)?.svg).toContain('edited');
   });
 
+  it('draws the file as it was saved once it is closed without its edits', async () => {
+    const editor = makeEditor('file:///c/viewgivenup/edit.puml', FLOWS, 5, { languageId: 'plantuml' });
+    vscodeStub._test.setActiveEditor(editor);
+    const before = vscodeStub._test.webviewPanels.length;
+    await run('plantumlLocal.openPreview');
+    const panel = vscodeStub._test.webviewPanels[before]!;
+    panel.receive({ type: 'ready' });
+    await waitFor(() => posted(panel, 'render').length > 0);
+    const replace = (from: string, to: string): void => {
+      const text = editor.document.getText();
+      editor.document.setText(text.replace(from, to));
+      editor.document.version++;
+      vscodeStub._test.changeDocument(editor.document, [{ rangeOffset: text.indexOf(from), rangeLength: from.length, text: to }]);
+    };
+    replace('second', 'edited');
+    await waitFor(() => posted(panel, 'render').at(-1)?.svg?.includes('edited') === true);
+
+    // Don't Save: VS Code puts back what the file holds, then closes the document.
+    replace('edited', 'second');
+    vscodeStub._test.setActiveEditor(undefined);
+    vscodeStub._test.closeDocument(editor.document);
+    Object.defineProperty(editor.document, 'isClosed', { value: true });
+    await waitFor(() => posted(panel, 'render').at(-1)?.svg?.includes('second') === true);
+    expect(posted(panel, 'render').at(-1)?.svg).not.toContain('edited');
+    panel.dispose();
+  });
+
+  describe('of a file whose editor was closed', () => {
+    /** A viewer of `path` on its second diagram, once the document it was opened from is closed. */
+    async function left(path: string): Promise<{ panel: (typeof vscodeStub._test.webviewPanels)[number]; svg: () => string }> {
+      const editor = makeEditor(path, FLOWS, 5, { languageId: 'plantuml' });
+      vscodeStub._test.openDocument(editor.document);
+      vscodeStub._test.setActiveEditor(editor);
+      const before = vscodeStub._test.webviewPanels.length;
+      await run('plantumlLocal.openPreview');
+      const panel = vscodeStub._test.webviewPanels[before]!;
+      panel.receive({ type: 'ready' });
+      await waitFor(() => posted(panel, 'render').length > 0);
+      vscodeStub._test.setActiveEditor(undefined);
+      vscodeStub._test.closeDocument(editor.document);
+      Object.defineProperty(editor.document, 'isClosed', { value: true });
+      return { panel, svg: () => posted(panel, 'render').at(-1)?.svg ?? '' };
+    }
+
+    it('follows the diagram in the document it is opened in again', async () => {
+      const path = 'file:///c/viewagain/edit.puml';
+      const { panel, svg } = await left(path);
+      expect(svg()).toContain('second');
+      const again = makeEditor(path, FLOWS, 5, { languageId: 'plantuml' });
+      vscodeStub._test.openDocument(again.document);
+      again.document.setText(FLOWS.replace('second', 'edited'));
+      again.document.version++;
+      vscodeStub._test.changeDocument(again.document, [{ rangeOffset: FLOWS.indexOf('second'), rangeLength: 6, text: 'edited' }]);
+      await waitFor(() => svg().includes('edited'));
+      expect(posted(panel, 'status').some((message) => /could not be identified/.test(String((message as { text?: string }).text)))).toBe(false);
+      vscodeStub._test.closeDocument(again.document);
+      panel.dispose();
+    });
+
+    it.each(['onChange', 'onSave', 'manual'])('reads the file again once another program has written it, with %s', async (mode) => {
+      const folder = `file:///c/viewdisk-${mode}`;
+      const path = `${folder}/edit.puml`;
+      vscodeStub._test.setConfiguration('preview.updateMode', mode, folder);
+      const watched = vscodeStub._test.fileWatchers.length;
+      const { panel, svg } = await left(path);
+      expect(vscodeStub._test.fileWatchers.length).toBe(watched + 1);
+      const watcher = vscodeStub._test.fileWatchers.at(-1)!;
+      expect(String((watcher.pattern as unknown as { base: unknown }).base)).toBe(folder);
+      const written = makeEditor(path, FLOWS.replace('second', 'rewritten'), 0, { languageId: 'plantuml' });
+      const read = vi.spyOn(vscodeStub.workspace, 'openTextDocument').mockImplementation(() => {
+        vscodeStub._test.openDocument(written.document);
+        return Promise.resolve(written.document);
+      });
+      try {
+        // Another file of the folder is not read.
+        watcher.fire('change', makeEditor(`${folder}/other.puml`, '', 0).document.uri);
+        watcher.fire('change', written.document.uri);
+        if (mode === 'manual') {
+          await waitFor(() => /out of date/.test(String((posted(panel, 'status').at(-1) as { text?: string }).text)));
+          expect(svg()).toContain('second');
+        } else {
+          await waitFor(() => svg().includes('rewritten'));
+        }
+        expect(read).toHaveBeenCalledTimes(1);
+      } finally {
+        read.mockRestore();
+        vscodeStub._test.setConfiguration('preview.updateMode', undefined, folder);
+        vscodeStub._test.closeDocument(written.document);
+      }
+      panel.dispose();
+      expect(vscodeStub._test.fileWatchers.length).toBe(watched);
+    });
+  });
+
+  it('with onSave, draws a file again that another program changed while it is open, as there is nothing to save', async () => {
+    const editor = makeEditor('file:///c/viewoutside/edit.puml', FLOWS, 5, { languageId: 'plantuml' });
+    vscodeStub._test.setActiveEditor(editor);
+    vscodeStub._test.setConfiguration('preview.updateMode', 'onSave', 'file:///c/viewoutside');
+    const before = vscodeStub._test.webviewPanels.length;
+    await run('plantumlLocal.openPreview');
+    const panel = vscodeStub._test.webviewPanels[before]!;
+    panel.receive({ type: 'ready' });
+    await waitFor(() => posted(panel, 'render').length > 0);
+    try {
+      editor.document.setText(FLOWS.replace('second', 'outside'));
+      editor.document.version++;
+      vscodeStub._test.changeDocument(editor.document, [{ rangeOffset: FLOWS.indexOf('second'), rangeLength: 6, text: 'outside' }], false);
+      await waitFor(() => posted(panel, 'render').at(-1)?.svg?.includes('outside') === true);
+    } finally {
+      vscodeStub._test.setConfiguration('preview.updateMode', undefined, 'file:///c/viewoutside');
+      panel.dispose();
+    }
+  });
+
   it('keeps the diagram as it was drawn while its source has an error, and shows the error the engine draws once the setting says to', async () => {
     const editor = makeEditor('file:///c/viewkept/edit.puml', FLOWS, 5, { languageId: 'plantuml' });
     vscodeStub._test.setActiveEditor(editor);
@@ -716,6 +836,15 @@ describe('viewer (dist)', () => {
       // Past the delay a change waits for before drawing: nothing drawn.
       await new Promise((resolve) => setTimeout(resolve, 600));
       expect(posted(panel, 'render')).toHaveLength(count);
+
+      // Every edit undone: what is shown is what the file holds.
+      editor.document.setText(FLOWS);
+      vscodeStub._test.changeDocument(editor.document, [{}], false);
+      await waitFor(() => statuses().at(-1)?.text === '');
+
+      editor.document.setText(FLOWS.replace('Alice -> Bob : orders', 'Alice -> Bob : changed'));
+      vscodeStub._test.changeDocument(editor.document);
+      await waitFor(() => statuses().at(-1)?.text === 'Preview is out of date. Save the file to refresh it.');
 
       vscodeStub._test.saveDocument(editor.document);
       await waitFor(() => posted(panel, 'render').length > count);

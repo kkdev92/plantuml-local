@@ -41,7 +41,7 @@ export let api: Awaited<ReturnType<ExtensionModule['activate']>>;
 let restoreLoad: (() => void) | null = null;
 
 type FenceRule = (
-  tokens: { info: string; content: string }[],
+  tokens: { type: string; info: string; content: string }[],
   index: number,
   options: unknown,
   env: unknown,
@@ -57,7 +57,7 @@ export function callFence(md: { renderer: { rules: { fence?: FenceRule } } }, in
   if (rule === undefined) {
     throw new Error('fence rule missing');
   }
-  return rule([{ info, content }], 0, {}, {}, {
+  return rule([{ type: 'fence', info, content }], 0, {}, {}, {
     renderToken: () => '<pre data-fallback="renderToken"></pre>',
   });
 }
@@ -139,6 +139,7 @@ export function makeEditor(
       languageId: options?.languageId ?? 'markdown',
       version: 1,
       isUntitled: options?.isUntitled ?? false,
+      isDirty: false,
       uri: {
         toString: () => path,
         scheme: path.slice(0, path.indexOf(':')),

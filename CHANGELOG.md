@@ -22,6 +22,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `newpage` or `class Order`. Such a line could keep a diagram of one page
   from being drawn or exported, put elements in the Outline that are not in
   the diagram, and get a colour swatch. These texts now fold as notes do.
+- **A Markdown preview no longer shows a diagram in another's place.**
+  Inserting, moving or deleting a diagram could show the last drawing of a
+  different one until the new one was ready, or, with `onSave` and `manual`,
+  until the next refresh. In a document of more than 200 diagrams, `onSave`
+  and `manual` also drew some of them again too early.
+- **The preview of a PlantUML file stays on its diagram.** Closing the file
+  and opening it again, undoing after the whole file was deleted, or editing
+  the diagram's `@startuml` line could leave the preview asking for the
+  diagram to be chosen again, even in a file of one diagram. It now knows the
+  diagram by its text and by those around it, and asks only when it cannot
+  tell which one it was.
+- **The preview of a PlantUML file shows what the file holds.** A file whose
+  editor was closed is drawn again when another program changes it, such as a
+  switch of branch, and closing a file without saving no longer leaves the
+  edits given up in its preview.
+- With `onSave`, a diagram changed by another program, or undone to what was
+  saved, no longer waits for a save there is nothing to make. The preview of
+  a PlantUML file is no longer marked as out of date for an edit of another
+  diagram in it.
+- A diagram whose renderer cannot be started says so at once, rather than
+  after 30 seconds or not at all.
 - A message or a label that ends in `{` no longer folds the lines after it or
   hides what they declare from the Outline.
 - *Go to Diagram in Document* shows headings such as `C#` in full, finds
@@ -33,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   comment further right, keeps its colours in the editor. From about twenty
   spaces in a row it could lose them, and colouring the line took some tenths
   of a second at each edit.
+- With the search of a preview open, a diagram drawn again as you type keeps
+  its place and its zoom. A preview hidden right after scrolling comes back at
+  the place it was scrolled to.
 
 ## [1.3.1] - 2026-12-22
 

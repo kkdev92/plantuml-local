@@ -41,6 +41,8 @@ export interface TextEditorStub {
     languageId: string;
     version: number;
     isUntitled: boolean;
+    /** Set by `_test.changeDocument`, and cleared by `_test.saveDocument`. */
+    isDirty: boolean;
     uri: { toString(): string; scheme: string; path: string; fsPath: string };
     getText(): string;
     lineAt(line: number): {
@@ -970,11 +972,11 @@ export interface VscodeStub {
     diagnostics: Map<string, readonly DiagnosticStub[]>;
     /** Opens `document`: adds it to `textDocuments` and fires the open listeners. */
     openDocument(document: TextEditorStub['document']): void;
-    /** Fires the change listeners for `document`, as an edit would. */
-    changeDocument(document: TextEditorStub['document'], contentChanges?: unknown[]): void;
+    /** Fires the change listeners for `document`, as an edit would, or with `dirty` false, as VS Code does after another program wrote its file or every edit was undone. */
+    changeDocument(document: TextEditorStub['document'], contentChanges?: unknown[], dirty?: boolean): void;
     /** Closes `document`: removes it from `textDocuments` and fires the close listeners. */
     closeDocument(document: TextEditorStub['document']): void;
-    /** Fires the save listeners for `document`, as a save would. */
+    /** Fires the change listeners with no change, and the save listeners, for `document`, as a save would. */
     saveDocument(document: TextEditorStub['document']): void;
     /** Trusts the workspace and fires the listeners, as granting trust would. */
     grantTrust(): void;
@@ -1067,6 +1069,11 @@ export function createVscodeStub(): VscodeStub {
   type DocumentStub = TextEditorStub['document'];
   const openListeners: ((document: DocumentStub) => void)[] = [];
   const changeListeners: ((event: { document: DocumentStub; contentChanges: unknown[] }) => void)[] = [];
+  const tellChange = (document: DocumentStub, contentChanges: unknown[]): void => {
+    for (const listener of [...changeListeners]) {
+      listener({ document, contentChanges });
+    }
+  };
   const closeListeners: ((document: DocumentStub) => void)[] = [];
   const saveListeners: ((document: DocumentStub) => void)[] = [];
   const trustListeners: (() => void)[] = [];
@@ -2231,18 +2238,29 @@ export function createVscodeStub(): VscodeStub {
           listener(document);
         }
       },
-      changeDocument: (document, contentChanges = [{}]) => {
-        for (const listener of changeListeners) {
-          listener({ document, contentChanges });
+      changeDocument: (document, contentChanges = [{}], dirty = true) => {
+        // In the order of VS Code 1.144.0: of the change first, while the
+        // document is still unsaved or not as before, and then of that alone
+        // (its listener in src/vs/workbench/api/browser/mainThreadDocuments.ts
+        // is there before the one that marks the document as unsaved).
+        tellChange(document, contentChanges);
+        if (document.isDirty !== dirty) {
+          document.isDirty = dirty;
+          tellChange(document, []);
         }
       },
       closeDocument: (document) => {
-        hooks.openDocuments.splice(hooks.openDocuments.indexOf(document), 1);
+        const at = hooks.openDocuments.indexOf(document);
+        if (at !== -1) {
+          hooks.openDocuments.splice(at, 1);
+        }
         for (const listener of closeListeners) {
           listener(document);
         }
       },
       saveDocument: (document) => {
+        document.isDirty = false;
+        tellChange(document, []);
         for (const listener of saveListeners) {
           listener(document);
         }

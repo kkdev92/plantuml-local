@@ -301,6 +301,15 @@ export function viewerBody(labels: ToolbarLabels, escape: (text: string) => stri
   ].join('');
 }
 
+/** What the status line says of a drawing, and what a screen reader is told of it. */
+interface Outcome {
+  text: string;
+  error: boolean;
+  /** Whether there is no drawing to show with it. */
+  clear: boolean;
+  spoken: string;
+}
+
 /** One PlantUML file's viewer. */
 export class DiagramViewer {
   private readonly selection: ViewerSelection;
@@ -312,6 +321,12 @@ export class DiagramViewer {
   private generation = 0;
   /** Says the diagram is not drawn again since the file changed, or ''. */
   private note = '';
+  /** The source the drawing shown is of, or the one under way; null for none. */
+  private drawnFrom: string | null = null;
+  /** Whether a file that drawing includes has changed since. */
+  private includesChanged = false;
+  /** What came of the drawing, given the line of the file its source starts on; null until it has landed. */
+  private outcome: ((sourceLine: number) => Outcome) | null = null;
   /** What the local includes of the diagram drawn last looked at (path keys). */
   private dependencies: readonly string[] = [];
   private reading?: { changes: Map<string, boolean>; react?: (change: 'edited' | 'saved') => void };
@@ -388,16 +403,18 @@ export class DiagramViewer {
     await this.update(text);
   }
 
-  /** Update identity synchronously even when drawing is deferred until a save. */
+  /**
+   * Updates identity synchronously even when drawing is deferred until a
+   * save. True once there is a diagram to show where there was none.
+   */
   sync(text: string, changes?: readonly TextChange[], replaced = false): boolean {
     const before = this.selection.current;
-    const waiting = this.selection.waiting;
     this.selection.read(text, changes, replaced);
     if (before !== this.selection.current) {
       this.lost = !this.selection.current;
       this.invalidate();
     }
-    return waiting && !!this.selection.current;
+    return before === undefined && this.selection.current !== undefined;
   }
 
   /** A reopened document, or a changed version for which no edit event was delivered. */
@@ -409,6 +426,11 @@ export class DiagramViewer {
     }
   }
 
+  /**
+   * Takes a change of the file. True when it is to be drawn again, which is
+   * left to the caller; with `note`, which says that it is not, it is not
+   * drawn, and the note is shown if the diagram shown is another one now.
+   */
   changed(text: string, changes: readonly TextChange[], replaced: boolean, note: string | null): boolean {
     if (this.sync(text, changes, replaced)) {
       void this.update(text);
@@ -419,10 +441,23 @@ export class DiagramViewer {
       void this.noSelection();
       return false;
     }
-    if (note !== null) {
-      void this.stale(note);
+    if (note === null) {
+      return true;
     }
-    return note === null;
+    if (this.includesChanged || this.shown()?.source !== this.drawnFrom) {
+      void this.outOfDate(note);
+    } else {
+      // Another diagram of the file was edited, or the edit was undone.
+      this.note = '';
+      void this.tell();
+    }
+    return false;
+  }
+
+  /** The diagram chosen, as the text read last has it. */
+  private shown(): PlantUmlBlock | undefined {
+    const { current, diagrams } = this.selection;
+    return current === undefined ? undefined : diagrams[current.index];
   }
 
   /**
@@ -547,13 +582,37 @@ export class DiagramViewer {
   }
 
   /**
-   * Keeps the diagram shown, saying with `note` that the file has changed
-   * since it was drawn, for a file drawn again only on save or on request.
-   * A render still in progress keeps the note once it lands.
+   * Keeps the diagram shown, saying with `note` that a file it includes has
+   * changed since it was drawn, for a file drawn again only on save or on
+   * request.
    */
   async stale(note: string): Promise<void> {
+    this.includesChanged = true;
+    await this.outOfDate(note);
+  }
+
+  /** Says `note` of the diagram shown. A render still in progress keeps it once it lands. */
+  private async outOfDate(note: string): Promise<void> {
     this.note = note;
     await this.status(note, false, false);
+  }
+
+  /** Says what came of the drawing, by where its diagram is in the file now; nothing while one is under way. */
+  private async tell(): Promise<void> {
+    const diagram = this.shown();
+    if (this.outcome !== null && diagram !== undefined) {
+      const { text, error, clear, spoken } = this.outcome(diagram.sourceLine);
+      await this.status(text, error, clear, spoken);
+    }
+  }
+
+  /** Says why there is no drawing of the diagram: `reason`. */
+  private async fail(reason: string): Promise<void> {
+    this.outcome = (): Outcome => {
+      const text = this.withPendingEdit(reason);
+      return { text, error: true, clear: true, spoken: text };
+    };
+    await this.tell();
   }
 
   /** Has the page do `action`, chosen in the panel's context menu. */
@@ -597,10 +656,13 @@ export class DiagramViewer {
     const generation = ++this.generation;
     this.reading = undefined;
     this.note = '';
+    this.includesChanged = false;
+    this.outcome = null;
     const { labels } = this.deps;
     const current = this.selection.current;
     const index = current?.index ?? -1;
     const diagram = this.selection.diagrams[index];
+    this.drawnFrom = diagram?.source ?? null;
     await this.list();
     if (generation !== this.generation) {
       return;
@@ -613,12 +675,12 @@ export class DiagramViewer {
     }
 
     if (hasRemoteReference(diagram.source)) {
-      await this.status(labels.remoteReference, true, true);
+      await this.fail(labels.remoteReference);
       return;
     }
     const shape = diagramShape(diagram.source);
     if (shape.kind !== 'drawable') {
-      await this.status(labels.pages, true, true);
+      await this.fail(labels.pages);
       return;
     }
 
@@ -698,21 +760,26 @@ export class DiagramViewer {
       // place, and the reason is named with the line of the file it points
       // to. sourceLine counts from 0 and the engine's line from 1.
       if (failure === null) {
-        // Not drawn as asked: say why, unless the drawing is not up to date.
-        const why = this.note === '' && dark !== asked ? labels.otherPalette(dark) : this.note;
         const warnings = recognizeEngineWarnings(svg).flatMap((message) => {
           const translated = labels.errorMessage(message);
           return translated === message ? [] : [translated];
         });
         // And what the engine drew the diagram without.
         const leftOut = unsupportedKinds(shape.source).map((kind) => notationLabel(kind, labels));
-        const text = [...warnings, ...leftOut, why].filter((part) => part !== '').join(' ');
-        await this.status(text, false, false, [labels.rendered(label), text].filter((part) => part !== '').join(' '));
+        this.outcome = (): Outcome => {
+          // Not drawn as asked: say why, unless the drawing is not up to date.
+          const why = this.note === '' && dark !== asked ? labels.otherPalette(dark) : this.note;
+          const text = [...warnings, ...leftOut, why].filter((part) => part !== '').join(' ');
+          return { text, error: false, clear: false, spoken: [labels.rendered(label), text].filter((part) => part !== '').join(' ') };
+        };
       } else {
-        const line = failure.line === null ? null : diagram.sourceLine + failure.line;
-        const reason = this.withPendingEdit(labels.engineError(withIncludeReason(failure.message, failedIncludes), line));
-        await this.status(reason, true, false, before === null ? reason : `${reason} ${labels.kept}`);
+        this.outcome = (sourceLine): Outcome => {
+          const line = failure.line === null ? null : sourceLine + failure.line;
+          const text = this.withPendingEdit(labels.engineError(withIncludeReason(failure.message, failedIncludes), line));
+          return { text, error: true, clear: false, spoken: before === null ? text : `${text} ${labels.kept}` };
+        };
       }
+      await this.tell();
     } catch (error: unknown) {
       if (generation !== this.generation) {
         return;
@@ -724,8 +791,7 @@ export class DiagramViewer {
         }
       }
       const message = error instanceof Error ? error.message : String(error);
-      const reason = EMOJI_UNAVAILABLE.test(message) ? labels.emojiUnavailable : labels.errorMessage(message);
-      await this.status(this.withPendingEdit(reason), true, true);
+      await this.fail(EMOJI_UNAVAILABLE.test(message) ? labels.emojiUnavailable : labels.errorMessage(message));
     }
   }
 

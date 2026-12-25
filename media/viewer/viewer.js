@@ -169,19 +169,22 @@
     return true;
   }
 
-  function revealMatch(position) {
+  /** The middle of `box`, a label, on the diagram at 100%. */
+  function middleOf(box) {
+    return size === null ? null : { x: (box.left + box.width / 2) * size.width, y: (box.top + box.height / 2) * size.height };
+  }
+
+  /** Goes to the match at `position`, brought into view unless `stay`: the diagram was only drawn again. */
+  function revealMatch(position, stay = false) {
     current = matches.length === 0 ? 0 : (position + matches.length) % matches.length;
     findSource.hidden = matchArea() === -1;
     previous.disabled = nextMatch.disabled = matches.length === 0;
     const box = matches[current];
-    if (box && size !== null) {
+    const middle = box && !stay ? middleOf(box) : null;
+    if (middle !== null) {
       // A long diagram can fit at just a few percent. Bring the label up
       // to its natural size, but keep a closer view the user has chosen.
-      view = {
-        fit: false, zoom: Math.max(1, zoom),
-        x: (box.left + box.width / 2) * size.width,
-        y: (box.top + box.height / 2) * size.height,
-      };
+      view = { fit: false, zoom: Math.max(1, zoom), ...middle };
       apply();
       remember();
     } else {
@@ -189,6 +192,7 @@
       scheduleMinimap();
     }
     const words = count.dataset;
+    const before = count.textContent;
     let result;
     if (index !== null && index.labels.length === 0) {
       result = words.unavailable;
@@ -199,12 +203,19 @@
       }
     }
     count.textContent = result ?? '';
-    if (result) {
+    if (result && !(stay && result === before)) {
       announce(result);
     }
   }
 
-  function findLabels(position = 0) {
+  /**
+   * Finds the labels that hold the term, and goes to the match at
+   * `position`; or, in the same diagram drawn again, to the one nearest to
+   * `last`, the middle of the match before, the view staying where it is.
+   * @param {number} [position]
+   * @param {{ x: number, y: number } | null} [last]
+   */
+  function findLabels(position = 0, last) {
     if (findBar.hidden) {
       return;
     }
@@ -213,7 +224,15 @@
       index = viewerLabels(searchable);
     }
     matches = term && index ? index.labels.filter((label) => label.text.includes(term)) : [];
-    revealMatch(Math.min(position, Math.max(0, matches.length - 1)));
+    if (last === undefined) {
+      revealMatch(Math.min(position, Math.max(0, matches.length - 1)));
+      return;
+    }
+    const away = matches.map((box) => {
+      const middle = middleOf(box);
+      return middle === null || last === null ? 0 : Math.hypot(middle.x - last.x, middle.y - last.y);
+    });
+    revealMatch(Math.max(0, away.indexOf(Math.min(...away))), true);
   }
 
   function closeFind() {
@@ -719,6 +738,7 @@
   /** Keeps this diagram's view, and saves everything the page keeps. */
   function remember() {
     clearTimeout(saving);
+    saving = undefined;
     if (key !== null) {
       views.delete(key);
       views.set(key, view);
@@ -873,7 +893,7 @@
     stopDrag();
   });
 
-  // However the user moved the view, the new centre is kept once it stops.
+  // However the user moved the view, the new centre is kept.
   // A scroll event is told at the next frame, before the ResizeObserver: as
   // the panel resizes, one comes for the scroll the page made to keep the
   // view, or the browser made to keep it in the stage, once the stage has
@@ -893,8 +913,8 @@
     }
     placed = { ...placed, left: NaN, top: NaN };
     view = { fit: false, zoom, ...centre() };
-    clearTimeout(saving);
-    saving = setTimeout(remember, 200);
+    // While it goes on too: the panel may be hidden before it stops.
+    saving ??= setTimeout(remember, 200);
   });
 
   // The panel resized, or scroll bars came or went: fitted again, or around the same centre.
@@ -1278,14 +1298,16 @@
           markKept(message.kept === true);
           searchable = message.kept === true ? '' : message.svg;
           index = null;
+          const last = matches[current] ? middleOf(matches[current]) : null;
+          const again = message.key === key;
           size = { width: next.naturalWidth || 1, height: next.naturalHeight || 1 };
           // The same diagram drawn again keeps its view; another gets its own.
-          if (message.key !== key) {
+          if (!again) {
             key = message.key;
             view = views.get(key) || { fit: true };
           }
           apply();
-          findLabels(current);
+          findLabels(current, again ? last : undefined);
           remember();
         }, () => {
           if (latest === url) {

@@ -128,7 +128,7 @@ export interface ViewerSet {
   /** Draws again what a viewer of `document` shows, after the file changed. */
   update(document: vscode.TextDocument): void;
   /** Says with `note`, in a viewer of `document`, that the file changed since it was drawn. */
-  changed(event: vscode.TextDocumentChangeEvent, note: string | null): boolean;
+  changed(event: Pick<vscode.TextDocumentChangeEvent, 'document' | 'contentChanges'>, note: string | null): boolean;
   /** Draws every viewer again, after the palette changed. */
   updateAll(): void;
   /**

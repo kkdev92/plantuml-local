@@ -328,6 +328,64 @@ describe('the viewer page', () => {
     expect(byId('find-hit').hidden).toBe(true);
   });
 
+  it('leaves the view where it is as the diagram is drawn again with the search open, on the label nearest to the last match', async () => {
+    const label = (y: number, text: string): string => `<text x="30" y="${String(y)}" font-size="14">${text}</text>`;
+    const long = (more = ''): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 6000">${more}${label(200, 'Order')}${label(3000, 'Order again')}${label(5800, 'Order last')}</svg>`;
+    const page = openPage({ stage: { width: 500, height: 300, bar: 15 }, diagram: { width: 600, height: 6000 } });
+    const { byId, stage, window } = page;
+    await page.show(long());
+    page.press('/');
+    search(page, 'order');
+    page.press('Enter');
+    expect(byId('find-count').textContent).toBe('2 of 3');
+
+    stage.scrollTop = 4500;
+    stage.dispatchEvent(new window.Event('scroll'));
+    await page.show(long());
+    expect(stage.scrollTop).toBe(4500);
+    expect(byId('find-count').textContent).toBe('2 of 3');
+    // One more before it: still the label it was on.
+    await page.show(long(label(100, 'Order new')));
+    expect(stage.scrollTop).toBe(4500);
+    expect(byId('find-count').textContent).toBe('3 of 4');
+
+    // The next match is brought into view, and the zoom is as chosen after another drawing.
+    byId('find-next').click();
+    expect(stage.scrollTop).toBeGreaterThan(5000);
+    byId('fit').click();
+    const fitted = byId('zoom').textContent;
+    await page.show(long());
+    expect(byId('zoom').textContent).toBe(fitted);
+    expect(byId('fit').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps where a scroll has come to while it still goes on', async () => {
+    const states: { currentView?: { y?: number } }[] = [];
+    const page = openPage({ stage: { width: 500, height: 300, bar: 0 }, diagram: { width: 600, height: 6000 } }, (window) => {
+      Object.assign(window, {
+        acquireVsCodeApi: () => ({
+          postMessage: () => undefined,
+          getState: () => undefined,
+          setState: (state: { currentView?: { y?: number } }) => {
+            states.push(state);
+          },
+        }),
+      });
+    });
+    await page.show();
+    page.press('1');
+    states.length = 0;
+    // Every 50 ms, less than the page waits before it keeps the place.
+    for (let top = 500; top <= 5000; top += 500) {
+      page.stage.scrollTop = top;
+      page.stage.dispatchEvent(new page.window.Event('scroll'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.at(-1)?.currentView?.y).toBeGreaterThan(500);
+  });
+
   it('leaves Enter to an input method and clears the search on switching diagrams', async () => {
     const page = openPage();
     await page.show(drawing);

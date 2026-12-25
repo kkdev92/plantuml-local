@@ -59,7 +59,8 @@ src/
 │                    the export share
 ├── diagnostics/     the problems of each diagram, for the Problems panel
 ├── document/        finds the diagram blocks of a Markdown or PlantUML file,
-│                    and tells such files by their names
+│                    knows them again once it has changed, and tells such
+│                    files by their names
 ├── export/          writes the diagram blocks of a document as SVG or PNG
 │                    files — one, a file's or a folder's — with the image
 │                    links and the record of the files written and what each

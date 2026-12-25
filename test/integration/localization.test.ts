@@ -71,6 +71,7 @@ describe('Japanese UI (dist)', () => {
         languageId: 'plantuml',
         version: 1,
         isUntitled: false,
+        isDirty: false,
         uri: { toString: () => `file://${path}`, scheme: 'file', path, fsPath: path },
         getText: () => text,
         lineAt: (line) => {

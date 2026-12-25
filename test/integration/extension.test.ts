@@ -111,7 +111,7 @@ describe('extension (dist)', () => {
     const md = makeMd();
     api.extendMarkdownIt(md);
     const draw = (): string => md.renderer.rules.fence!(
-      [{ info: 'plantuml', content: '@startuml\nA -> B : First load\n@enduml' }],
+      [{ type: 'fence', info: 'plantuml', content: '@startuml\nA -> B : First load\n@enduml' }],
       0, {}, { currentDocument: 'file:///docs/first.md' }, { renderToken: () => '' }
     );
     await previewRefreshesOver();
@@ -233,7 +233,7 @@ describe('extension (dist)', () => {
       if (rule === undefined) {
         throw new Error('fence rule missing');
       }
-      return rule([{ info: 'plantuml', content }], 0, {}, { currentDocument: { toString: () => uri } }, {
+      return rule([{ type: 'fence', info: 'plantuml', content }], 0, {}, { currentDocument: { toString: () => uri } }, {
         renderToken: () => '',
       });
     };
@@ -242,9 +242,13 @@ describe('extension (dist)', () => {
     const refreshes = (): number =>
       vscodeStub._test.executedCommands.filter((command) => command === 'markdown.preview.refresh').length;
     vscodeStub._test.setConfiguration('preview.updateMode', 'onSave', 'file:///c/onsave');
+    const { document } = makeEditor(uri, ['```plantuml', first, '```'].join('\n'), 0);
+    vscodeStub._test.openDocument(document);
     try {
       expect(await waitFor(() => fence(first).includes('first'))).toBe(true);
 
+      document.setText(['```plantuml', edited, '```'].join('\n'));
+      vscodeStub._test.changeDocument(document);
       const stale = fence(edited);
       expect(stale).toContain('Preview is out of date. Save the file to refresh it.');
       expect(stale).toContain('first');
@@ -252,12 +256,20 @@ describe('extension (dist)', () => {
       // Nothing renders now, so the next refresh is the one the save asks for.
       await previewRefreshesOver();
       const before = refreshes();
-      vscodeStub._test.saveDocument(makeEditor(uri, ['```plantuml', edited, '```'].join('\n'), 0).document);
+      vscodeStub._test.saveDocument(document);
       expect(await waitFor(() => refreshes() > before, 5_000)).toBe(true);
 
       expect(await waitFor(() => fence(edited).includes('edited'))).toBe(true);
-      expect(fence(edited)).not.toContain('Not updated');
+      expect(fence(edited)).not.toContain('out of date');
+
+      // Written by another program, it has nothing to save.
+      const outside = '@startuml\nAlice -> Bob : outside\n@enduml';
+      document.setText(['```plantuml', outside, '```'].join('\n'));
+      vscodeStub._test.changeDocument(document, [{}], false);
+      expect(await waitFor(() => fence(outside).includes('outside'))).toBe(true);
+      expect(fence(outside)).not.toContain('out of date');
     } finally {
+      vscodeStub._test.closeDocument(document);
       vscodeStub._test.setConfiguration('preview.updateMode', undefined, 'file:///c/onsave');
     }
   });

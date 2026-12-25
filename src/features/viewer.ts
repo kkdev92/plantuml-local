@@ -17,6 +17,7 @@ import { CONFIG, EXTENSION_ID, VIEWER_DEBOUNCE_MS, VIEWER_TYPE, VIEWER_URI_CONTE
 import { preparePng, type ExportFormat } from '../export/exporter';
 import { errorMessage, plainText } from '../core/messages';
 import { openSession } from '../includes/host';
+import { pathKey } from '../includes/tracking';
 import { diagramCalls } from '../language/diagram-calls';
 import { macroSources } from '../language/macro-sources';
 import {
@@ -396,9 +397,14 @@ export function registerViewers(module: ModuleBuilder): void {
           }
           attach(panel, document).restore(kept, document.getText());
         },
-        update: (document): void => {
-          const entry = open.get(document.uri.toString());
-          if (entry && !document.isClosed) {
+        update: (changed): void => {
+          const key = changed.uri.toString();
+          const entry = open.get(key);
+          if (entry) {
+            // Closed without saving, a file is put back as it was saved just
+            // before: the edits given up must not stay in sight.
+            const live = changed.isClosed ? vscode.workspace.textDocuments.find((each) => each.uri.toString() === key) : undefined;
+            const document = live ?? changed;
             const text = document.getText();
             entry.viewer.sync(text, undefined, document !== entry.document || document.version !== entry.version);
             entry.document = document;
@@ -412,7 +418,8 @@ export function registerViewers(module: ModuleBuilder): void {
           if (!entry) {
             return false;
           }
-          const replaced = doc !== entry.document || doc.version <= entry.version;
+          const replaced =
+            doc !== entry.document || doc.version < entry.version || (doc.version === entry.version && event.contentChanges.length > 0);
           entry.document = doc;
           entry.version = doc.version;
           return entry.viewer.changed(doc.getText(), event.contentChanges, replaced, note);
@@ -532,29 +539,88 @@ export function registerViewerCommands(module: ModuleBuilder): void {
       // has. With onSave or manual, a change only marks the diagram shown
       // as not updated.
       const timers = new Map<string, ReturnType<typeof setTimeout>>();
+      /** Does `work` for the file `key` once nothing more is asked of it for a moment. */
+      const later = (key: string, work: () => void): void => {
+        clearTimeout(timers.get(key));
+        timers.set(
+          key,
+          setTimeout(() => {
+            timers.delete(key);
+            work();
+          }, VIEWER_DEBOUNCE_MS)
+        );
+      };
+      /** Tells the viewer of a file of its text now, and whether to draw it again. */
+      const changed = (event: Parameters<ViewerSet['changed']>[0]): boolean => {
+        const { document } = event;
+        const mode = updateModeOf(settings, document.uri);
+        // Text that leaves nothing to save is what the file holds, as after a
+        // save: the file was changed outside VS Code, or an edit was undone.
+        const waits = mode === 'manual' || (mode === 'onSave' && document.isDirty);
+        return viewers.changed(event, waits ? notUpdatedNote(l10n, mode) : null);
+      };
       registrations.own(
         vscode.workspace.onDidChangeTextDocument((event) => {
-          if (event.document.languageId !== 'plantuml' || event.contentChanges.length === 0) {
+          if (event.document.languageId !== 'plantuml') {
             return;
           }
-          const mode = updateModeOf(settings, event.document.uri);
-          if (!viewers.changed(event, mode === 'onChange' ? null : notUpdatedNote(l10n, mode))) {
+          // VS Code (1.144) tells of the first edit of a document before it
+          // takes the document for unsaved, then of that with no change of the
+          // text; and of an undo of every edit in the same order. Only onSave
+          // depends on it.
+          if (event.contentChanges.length === 0 && updateModeOf(settings, event.document.uri) !== 'onSave') {
             return;
           }
           const key = event.document.uri.toString();
           clearTimeout(timers.get(key));
-          timers.set(
-            key,
-            setTimeout(() => {
-              timers.delete(key);
+          if (changed(event)) {
+            later(key, () => {
               viewers.update(event.document);
-            }, VIEWER_DEBOUNCE_MS)
-          );
+            });
+          }
+        })
+      );
+      // VS Code tells of the changes of a document only while it is open, and
+      // the editor of a file shown may have been closed since. So the folder
+      // of each is watched, as VS Code's own Markdown preview does.
+      const watchers = new Map<string, vscode.Disposable>();
+      const readAgain = async (uri: vscode.Uri): Promise<void> => {
+        let document: vscode.TextDocument;
+        try {
+          document = await vscode.workspace.openTextDocument(uri);
+        } catch {
+          // Gone again: what was drawn of it stays in sight.
+          return;
+        }
+        if (changed({ document, contentChanges: [] })) {
+          viewers.update(document);
+        }
+      };
+      registrations.own(
+        viewers.onDidChangeShown((uri) => {
+          const key = uri.toString();
+          watchers.get(key)?.dispose();
+          watchers.delete(key);
+          if (!viewers.shows(uri) || uri.scheme !== 'file') {
+            return;
+          }
+          const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(uri, '..'), '*'));
+          const written = (file: vscode.Uri): void => {
+            const open = (): boolean => vscode.workspace.textDocuments.some((document) => document.uri.toString() === key);
+            if (pathKey(file.fsPath) === pathKey(uri.fsPath) && !open()) {
+              later(key, () => void readAgain(uri));
+            }
+          };
+          watcher.onDidCreate(written);
+          watcher.onDidChange(written);
+          watchers.set(key, watcher);
         })
       );
       registrations.own(
         vscode.workspace.onDidSaveTextDocument((document) => {
           if (document.languageId === 'plantuml' && updateModeOf(settings, document.uri) === 'onSave') {
+            // Told of just before too, as a document with nothing left to save.
+            clearTimeout(timers.get(document.uri.toString()));
             viewers.update(document);
           }
         })
@@ -585,6 +651,9 @@ export function registerViewerCommands(module: ModuleBuilder): void {
       registrations.defer(() => {
         for (const timer of timers.values()) {
           clearTimeout(timer);
+        }
+        for (const watcher of watchers.values()) {
+          watcher.dispose();
         }
       });
       return undefined;
