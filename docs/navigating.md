@@ -122,11 +122,11 @@ before a Markdown or PlantUML file is opened, but nothing is read until a
 query is typed. The first one reads the Markdown files and the `.puml`,
 `.plantuml`, `.pu`, `.iuml` and `.wsd` files of the workspace folders, and the
 queries after it are answered from what was found, with the unsaved changes of
-open documents; what is created, changed or deleted on disk is searched again
-at the next query. As the export of a folder does, the search skips `.git`,
-`.hg`, `.svn`, `node_modules`, `dist` and `build` folders and follows no
-symbolic link or junction, and a workspace folder inside another is searched
-once, as its own.
+open documents; what is created, changed or deleted on disk, during a search
+too, is searched again at the next query. As the export of a folder does, the
+search skips `.git`, `.hg`, `.svn`, `node_modules`, `dist` and `build` folders
+and follows no symbolic link or junction, and a workspace folder inside
+another is searched once, as its own.
 `plantumlLocal.workspaceSymbols.exclude` leaves out more — `docs/**` a folder
 and what it holds, `**/*.wsd` every `.wsd` file — and a pattern it cannot read
 keeps the folder out of the search until it is fixed, with a warning;

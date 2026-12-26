@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { makeEditor, vscodeStub, waitFor } from './helpers/extension-harness';
 import type {
@@ -502,6 +503,59 @@ describe('Go to Symbol in Workspace (dist)', () => {
     } finally {
       await rm(join(ws, 'unseen.puml'), { force: true });
       await rm(join(ws, 'later.puml'), { force: true });
+    }
+  });
+
+  it('answers from the search under way when files are created meanwhile, and searches again at the next query', async () => {
+    await search('OrdSvc');
+    const events = watcher();
+    const created = (): void => events.fire('create', uriOf('app.log'));
+    const disk = createRequire(import.meta.url)('node:fs/promises') as typeof import('node:fs/promises');
+    const listed = vi.spyOn(disk, 'opendir');
+    /** How often the folder was gone through. */
+    const searches = (): number => listed.mock.calls.filter(([path]) => path === ws).length;
+    created();
+    // A build that writes one file after another.
+    const writing = setInterval(created, 1);
+    try {
+      for (let round = 1; round <= 5; round++) {
+        const [services, billing] = await Promise.all([search('OrdSvc'), search('Billing')]);
+        expect(rows(services), String(round)).toHaveLength(2);
+        expect(rows(billing), String(round)).toHaveLength(1);
+        // One search for the two queries, and none that starts by itself.
+        expect(searches(), String(round)).toBeLessThanOrEqual(round);
+      }
+    } finally {
+      clearInterval(writing);
+    }
+
+    // Created after its folder was gone through: found by the query after.
+    created();
+    const before = searches();
+    const underWay = search('Later');
+    expect(await waitFor(() => searches() > before, 5_000)).toBe(true);
+    await write('later.puml', ['participant Later']);
+    events.fire('create', uriOf('later.puml'));
+    try {
+      await underWay;
+      expect(rows(await search('Later'))).toEqual(['Later | participant · line 1 | later.puml']);
+      expect(searches()).toBe(before + 2);
+    } finally {
+      listed.mockRestore();
+      await rm(join(ws, 'later.puml'));
+      events.fire('delete', uriOf('later.puml'));
+    }
+  });
+
+  it('answers nothing from a search under way once the folders change, and goes through the new ones', async () => {
+    vscodeStub._test.changeWorkspaceFolders([folderAt(ws, 'ws', 0)]);
+    const underWay = search('OrdSvc');
+    vscodeStub._test.changeWorkspaceFolders([folderAt(join(base, 'other'), 'other', 0)]);
+    try {
+      expect(await underWay).toEqual([]);
+      expect(rows(await search('Service'))).toEqual(['OtherService | participant · line 1 | other.puml']);
+    } finally {
+      vscodeStub._test.changeWorkspaceFolders([folderAt(ws, 'ws', 0)]);
     }
   });
 

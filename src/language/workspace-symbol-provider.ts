@@ -36,7 +36,9 @@ import {
  * is kept, with a hash of its text, not the text; an open document is
  * searched as it is in the editor. A file created, deleted or changed on
  * disk is seen through a watcher: the next query searches again, or reads
- * the changed file again. In Restricted Mode nothing is read or listed.
+ * the changed file again. A search under way goes on all the same, and its
+ * queries are answered from it: a build may write files all the time. In
+ * Restricted Mode nothing is read or listed.
  *
  * An element declared with an alias is listed by the alias and the name
  * its diagram shows (listedName), and a query for either finds it.
@@ -118,6 +120,10 @@ interface Scan {
   /** Settles when the files are read. */
   done: Promise<void>;
   finished: boolean;
+  /** A file or a folder was created or deleted since it started: once it is finished, the next query searches again. */
+  outdated: boolean;
+  /** Not to be answered from: the folders, the settings or the trust have changed. It stops. */
+  dropped: boolean;
 }
 
 /** What a symbol given to VS Code was found as. */
@@ -223,6 +229,9 @@ export class WorkspaceSymbolSearch implements vscode.WorkspaceSymbolProvider<vsc
 
   /** Forgets what was found: the folders, the settings or the trust have changed. A search under way stops. */
   reset(): void {
+    if (this.scan !== undefined) {
+      this.scan.dropped = true;
+    }
     this.scan = undefined;
   }
 
@@ -246,18 +255,18 @@ export class WorkspaceSymbolSearch implements vscode.WorkspaceSymbolProvider<vsc
     }
     let scan = this.scan;
     if (query === '') {
-      if (scan?.finished !== true) {
+      if (scan?.finished !== true || scan.outdated) {
         this.say(l10n.t('Type to search the diagrams and declarations of the Markdown and PlantUML files.'));
         return [];
       }
     } else {
       scan = this.started();
       await until(scan.done, token);
-      if (token.isCancellationRequested || scan !== this.scan) {
+      if (token.isCancellationRequested || scan.dropped) {
         return [];
       }
       await this.readChanged(scan, token);
-      if (token.isCancellationRequested || scan !== this.scan) {
+      if (token.isCancellationRequested || scan.dropped) {
         return [];
       }
     }
@@ -301,7 +310,7 @@ export class WorkspaceSymbolSearch implements vscode.WorkspaceSymbolProvider<vsc
   }
 
   dispose(): void {
-    this.scan = undefined;
+    this.reset();
     this.status?.dispose();
     this.watcher?.dispose();
     for (const subscription of this.subscriptions) {
@@ -309,13 +318,21 @@ export class WorkspaceSymbolSearch implements vscode.WorkspaceSymbolProvider<vsc
     }
   }
 
-  /** The search of the files as they are, started if there is none. */
+  /** The search to answer from: the one under way, or finished with nothing created or deleted since, or a new one. */
   private started(): Scan {
-    if (this.scan !== undefined) {
+    if (this.scan !== undefined && !(this.scan.finished && this.scan.outdated)) {
       return this.scan;
     }
     this.watch();
-    const scan: Scan = { roots: [], files: new Map(), notes: [], done: Promise.resolve(), finished: false };
+    const scan: Scan = {
+      roots: [],
+      files: new Map(),
+      notes: [],
+      done: Promise.resolve(),
+      finished: false,
+      outdated: false,
+      dropped: false,
+    };
     this.scan = scan;
     scan.done = this.run(scan).catch((error: unknown) => {
       scan.notes.push({ kind: 'failed', error: String(error) });
@@ -357,12 +374,12 @@ export class WorkspaceSymbolSearch implements vscode.WorkspaceSymbolProvider<vsc
       return;
     }
     // A file to read, or a folder that may hold some: search again.
-    this.reset();
+    scan.outdated = true;
   }
 
   private async run(scan: Scan): Promise<void> {
     const started = Date.now();
-    const stopped = (): boolean => this.scan !== scan;
+    const stopped = (): boolean => scan.dropped;
     const folders = vscode.workspace.workspaceFolders ?? [];
     // Real paths, to find a folder inside another.
     const reals = await Promise.all(
@@ -469,7 +486,7 @@ export class WorkspaceSymbolSearch implements vscode.WorkspaceSymbolProvider<vsc
       if (!file.changed) {
         continue;
       }
-      if (token.isCancellationRequested || this.scan !== scan) {
+      if (token.isCancellationRequested || scan.dropped) {
         return;
       }
       file.changed = false;

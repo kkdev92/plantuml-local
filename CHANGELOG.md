@@ -120,6 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the search of a preview open, a diagram drawn again as you type keeps
   its place and its zoom. A preview hidden right after scrolling comes back at
   the place it was scrolled to.
+- *Go to Symbol in Workspace* goes on listing diagrams while a build creates or
+  deletes files.
 - The quick fix for a missing end line is no longer offered below a comment
   left open, where the line it adds would be part of the comment.
 
