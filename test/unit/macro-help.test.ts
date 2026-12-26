@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { libraryLines } from '../../src/includes/included-lines';
-import { callAt, type Call } from '../../src/language/calls';
+import { callAt, callNamedAt, type Call, type Reading } from '../../src/language/calls';
 import { declarationsOf } from '../../src/language/declarations';
 import {
   declarationOf,
@@ -129,6 +129,14 @@ describe('nameAround', () => {
     expect(nameAround('a b', 1)).toEqual({ start: 0, end: 1 });
     expect(nameAround('a b', 2)).toEqual({ start: 2, end: 3 });
   });
+
+  it('starts one right after a written `\\n`, as the engine does', () => {
+    expect(nameAround('A -> B : one\\nTWO(', 16)).toEqual({ start: 14, end: 17 });
+    expect(nameAround('A -> B : one\\nTWO(', 14)).toEqual({ start: 14, end: 17 });
+    // Another letter after a `\` is part of the word.
+    expect(nameAround('A -> B : one\\tTWO(', 16)).toEqual({ start: 13, end: 17 });
+    expect(nameAround('A -> B : nTWO(', 12)).toEqual({ start: 9, end: 13 });
+  });
 });
 
 describe('macroPlace', () => {
@@ -160,6 +168,8 @@ describe('macroPlace', () => {
     expect(placeAt(['@startuml', '!procedure Box‸($a)', '!endprocedure', '@enduml'])).toBeNull();
     expect(placeAt(['@startuml', '!procedure Bo‸x($a)', '!endprocedure', '@enduml'])).toBeNull();
     expect(placeAt(['@startuml', '!define WIDTH‸(w) w * 2', '@enduml'])).toBeNull();
+    expect(placeAt(['@startuml', '!define WIDTH‸ 2', '@enduml'])).toBeNull();
+    expect(placeAt(['@startuml', '!define WIDTH $‸', '@enduml'])).toMatchObject({ start: 14, end: 15 });
     expect(placeAt(['@startuml', '!procedure Box(‸', '@enduml'])).toMatchObject({ start: 15, end: 15 });
     expect(placeAt(['@startuml', '!define WIDTH(w) w * $‸', '@enduml'])).toMatchObject({ start: 21, end: 22 });
   });
@@ -172,6 +182,15 @@ describe('macroPlace', () => {
     expect(placeAt(['@startjson', '{"a": "$x‸"}', '@endjson'])).toBeNull();
   });
 
+  it('offers nothing in a comment at the start or the end of a line, and goes on around it', () => {
+    expect(placeAt(['@startuml', "A -> B : x /' $na‸ '/", '@enduml'])).toBeNull();
+    expect(placeAt(['@startuml', "/' $na‸ '/ A -> B : x", '@enduml'])).toBeNull();
+    expect(placeAt(['@startuml', "note over A : x /' $na‸ '/", '@enduml'])).toBeNull();
+    expect(placeAt(['@startuml', "A -> B : $na‸/' x '/", '@enduml'])).toMatchObject({ start: 9, end: 12, dollarOnly: false });
+    // Text goes on after it: the engine draws it, with the value of what it names.
+    expect(placeAt(['@startuml', "A -> B : x /' $na‸ '/ y", '@enduml'])).toMatchObject({ start: 14, end: 17 });
+  });
+
   it('offers only names that start with `$` in the path of an include and in quoted text and notes', () => {
     expect(placeAt(['@startuml', '!include $di‸r/a.puml', '@enduml'])).toMatchObject({
       start: 9,
@@ -182,6 +201,19 @@ describe('macroPlace', () => {
     expect(placeAt(['@startuml', 'A -> B : "hello $na‸"', '@enduml'])).toMatchObject({ dollarOnly: true });
     expect(placeAt(['@startuml', 'note over A', '  te‸xt', 'end note', '@enduml'])).toMatchObject({ dollarOnly: true });
     expect(placeAt(['@startuml', 'A -> B : $na‸', '@enduml'])).toMatchObject({ dollarOnly: false });
+  });
+
+  it.each(['title Orders of FO‸O', '  Caption FO‸O', 'mainframe: FO‸O', 'header FO‸O', 'right footer FO‸O', 'centerheader FO‸O'])(
+    'offers only names that start with `$` in the text of a title or the like on one line: %j',
+    (line) => {
+      expect(placeAt(['@startuml', line, '@enduml'])).toMatchObject({ dollarOnly: true });
+    }
+  );
+
+  it('offers every name on the word before that text, and in a member of a class that starts with it', () => {
+    expect(placeAt(['@startuml', 'tit‸le Orders', '@enduml'])).toMatchObject({ dollarOnly: false });
+    expect(placeAt(['@startuml', 'titles -> FO‸O', '@enduml'])).toMatchObject({ dollarOnly: false });
+    expect(placeAt(['@startuml', 'class Book {', '  title : FO‸O', '}', '@enduml'])).toMatchObject({ dollarOnly: false });
   });
 
   it('numbers the lines of a Markdown block as lines of the document', () => {
@@ -271,6 +303,12 @@ describe('describeEntry and definitionsOf', () => {
 });
 
 describe('macroSuggestions', () => {
+  it('offers a variable by the spelling the engine keeps it by, whichever gave it its value last', async () => {
+    const macros = await definedAt(['!define FOO a', '!$FOO = "b"', '‸']);
+    const { items } = macroSuggestions(macros, { dollarOnly: false, callOpen: false }, labels);
+    expect(items.map(({ name, snippet, kind }) => [name, snippet, kind])).toEqual([['FOO', 'FOO', 'variable']]);
+  });
+
   const world: World = {
     files: { 'common.puml': ['!procedure Shared($x)', '!endprocedure', "!$color = 'red'"] },
     libraries: { c4: { c4_context: ["' Someone who uses the system", '!procedure Person($alias, $label = "")', '!endprocedure'] } },
@@ -457,8 +495,9 @@ describe('signaturesFor', () => {
   ): Promise<ReturnType<typeof signaturesFor> | 'no call'> {
     const macros = await definedAt(lines);
     const line = marked.replace('‸', '');
-    const call = callAt(line, marked.indexOf('‸'), (name) => readingOf(macros, name));
-    return call === null ? 'no call' : signaturesFor(macros, call, line, labels, chosen);
+    const reading = (name: string): Reading | null => readingOf(macros, name);
+    const call = callAt(line, marked.indexOf('‸'), reading);
+    return call === null ? 'no call' : signaturesFor(macros, call, line, labels, chosen, callNamedAt(line, call.start, reading));
   }
 
   it('shows each definition of the name with its parameters as declared, and where each one is in the label', async () => {
@@ -495,6 +534,11 @@ describe('signaturesFor', () => {
     expect(await active('Box($a = 1, ‸')).toBe(1);
     expect(await active('Box(1, 2, 3‸')).toBe(-1);
     expect(await active('Box($zz = ‸')).toBe(-1);
+    // Those named after the cursor too, as the engine reads them all first.
+    expect(await active('Box(1‸, $a = 2)')).toBe(1);
+    expect(await active('f(Box(1‸, $a = 2), $b = 3)')).toBe(1);
+    // What follows a call without its `)` need not be its arguments.
+    expect(await active('Box(1‸ -> Bob : x, $a = 2')).toBe(0);
   });
 
   it('shows first the definition picked while it takes the arguments, or else the first that does', async () => {
@@ -511,6 +555,12 @@ describe('signaturesFor', () => {
     expect(await pick('P(‸', 1)).toMatchObject({ active: 1 });
     expect(await pick('P(1, 2, 3‸')).toMatchObject({ active: 0 });
     expect(await pick('P($b = 1‸')).toMatchObject({ active: 1 });
+    // The one that takes all the arguments written, those after the cursor too.
+    expect(await pick('P(1‸, 2)')).toMatchObject({ active: 1 });
+    expect(await pick('P(‸, 2)', 0)).toMatchObject({ active: 1 });
+    expect(await pick('P(1‸ -> Bob : x, y')).toMatchObject({ active: 0 });
+    // As many parameters as arguments by position come first, whatever is named.
+    expect(await pick('P(1‸, $b = 2)')).toMatchObject({ active: 0 });
   });
 
   it('takes `name(` and `name()` for a call with no argument yet', async () => {

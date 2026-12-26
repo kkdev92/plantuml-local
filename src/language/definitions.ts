@@ -1,13 +1,15 @@
 import { lineType } from '../core/engine-lines';
 import type { CalledElement } from './called-elements';
-import { callNamedAt, goesOnFrom, writtenArguments } from './calls';
-import { declarationsOf } from './declarations';
+import { callNamedAt, goesOnFrom, inExpression, writtenArguments } from './calls';
+import { declarationsOf, ownTextStart } from './declarations';
 import { diagramLinesAt, placeIn, readDiagram, type DiagramText } from './macro-help';
 import {
   definitionsFor,
   macroOf,
+  mayDefineMore,
   parameterOf,
   readingOf,
+  variableNamed,
   type DiagramLines,
   type Macro,
   type MacroEntry,
@@ -234,7 +236,10 @@ export function elementDeclaredAt(diagram: DiagramLines, here: number, column: n
  * The definitions `at` stands for, among `macros` (those of its diagram
  * where the cursor is): those of a call by the arguments it is given, read
  * whole on its line `text`, as the engine picks one; those of a variable by
- * its name. Null when nothing defines it.
+ * its name. A name in text that a `(` follows is a variable's too, once no
+ * procedure, function or macro has it (TContext.applyFunctionsAndVariables
+ * looks for a function first, then for a variable). Null when nothing
+ * defines it.
  */
 export function definitionsOfName(
   macros: Macros,
@@ -243,13 +248,27 @@ export function definitionsOfName(
 ): MacroEntry | null {
   if (at.call) {
     const call = callNamedAt(text, at.start, (name) => readingOf(macros, name));
-    if (call === null) {
+    if (call !== null) {
+      const { count, named } = writtenArguments(call, text);
+      return definitionsFor(macros, at.name, count, named);
+    }
+    // After a `%`, the name is a built-in function's.
+    if (readingOf(macros, at.name) !== null || text.charAt(at.start - 1) === '%') {
       return null;
     }
-    const { count, named } = writtenArguments(call, text);
-    return definitionsFor(macros, at.name, count, named);
   }
-  return macros.variables.get(at.name) ?? null;
+  /** What one of `variables` this is, spelled as it is kept, or otherwise where that finds it too. */
+  const among = (variables: ReadonlyMap<string, MacroEntry>): MacroEntry | null => {
+    const found = variableNamed(variables, at.name, true);
+    return found === variableNamed(variables, at.name, false) ||
+      inExpression(text, at.start, (name) => readingOf(macros, name))
+      ? found
+      : null;
+  };
+  const own =
+    macros.parameters !== undefined && at.start >= (ownTextStart(text) ?? Infinity) ? among(macros.parameters) : null;
+  const variable = own ?? among(macros.variables);
+  return variable !== null && at.call && mayDefineMore(macros) ? { ...variable, certainty: 'unresolved' } : variable;
 }
 
 /**

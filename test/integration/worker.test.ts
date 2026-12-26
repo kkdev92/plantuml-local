@@ -240,6 +240,30 @@ describe('render worker (dist)', () => {
       expect(string).toContain('after');
     });
 
+    it('takes the comment a line ends with off, in a note too, and draws one with more after it', async () => {
+      // As the names on a line are read (src/language/protected.ts).
+      const svg = await render(
+        [
+          '@startuml',
+          "Alice -> Bob : one /' two '/",
+          "Bob -> Alice : three /' four /' five '/",
+          "Alice -> Bob : six /' seven '/ eight",
+          "note over Bob /' nine '/",
+          "ten /' eleven '/",
+          "end note /' twelve '/",
+          "Bob -> Alice : thir/'''teen'''/ty",
+          '@enduml',
+        ].join('\n')
+      );
+      expect(svg).not.toMatch(/Syntax Error/);
+      for (const drawn of ['one', 'three', 'four', 'six', 'seven', 'eight', 'ten', 'thirty']) {
+        expect(svg, drawn).toContain(drawn);
+      }
+      for (const off of ['two', 'five', 'nine', 'eleven', 'twelve', 'teen']) {
+        expect(svg, off).not.toContain(off);
+      }
+    });
+
     it('reads start, end and newpage lines in a multi-line note or legend as its text', async () => {
       // What the extension reads as a note's text when it divides a source
       // into diagrams (see forEachShapeLine).

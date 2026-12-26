@@ -54,14 +54,15 @@ describe('includedLines', () => {
     expect(includedLines(TWO_DIAGRAMS, null)).toEqual({
       lines: ['!procedure C($a,$b)', 'Alice -> Bob : $a $b', '!endprocedure'],
       numbers: [1, 4, 5],
+      continued: new Map([[1, [3]]]),
     });
   });
 
   it('reads the diagram that `file!N` or `file!ID` asks for', () => {
     const second = { lines: ['!$second = 1'], numbers: [8] };
-    expect(includedLines(TWO_DIAGRAMS, '1')).toEqual(second);
-    expect(includedLines(TWO_DIAGRAMS, '01')).toEqual(second);
-    expect(includedLines(TWO_DIAGRAMS, 'SECOND')).toEqual(second);
+    expect(includedLines(TWO_DIAGRAMS, '1')).toMatchObject(second);
+    expect(includedLines(TWO_DIAGRAMS, '01')).toMatchObject(second);
+    expect(includedLines(TWO_DIAGRAMS, 'SECOND')).toMatchObject(second);
     expect(includedLines(TWO_DIAGRAMS, '0')).toEqual(includedLines(TWO_DIAGRAMS, null));
   });
 
@@ -97,8 +98,8 @@ describe('includedLines', () => {
 
   it('does not join the lines of a ditaa diagram', () => {
     const ditaa = text(['@startditaa', `a ${BS}`, 'b', '@endditaa', '@startuml', `c ${BS}`, 'd', '@enduml']);
-    expect(includedLines(ditaa, null)).toEqual({ lines: [`a ${BS}`, 'b'], numbers: [1, 2] });
-    expect(includedLines(ditaa, '1')).toEqual({ lines: ['c d'], numbers: [5] });
+    expect(includedLines(ditaa, null)).toMatchObject({ lines: [`a ${BS}`, 'b'], numbers: [1, 2] });
+    expect(includedLines(ditaa, '1')).toMatchObject({ lines: ['c d'], numbers: [5] });
   });
 
   it('reads a diagram written in the comments of another language', () => {
@@ -141,6 +142,7 @@ describe('sectionLines', () => {
     expect(sectionLines(SECTIONS, 'PART')).toEqual({
       lines: ['!procedure S()', 'x', '!endprocedure', '!$more = 1'],
       numbers: [1, 2, 3, 8],
+      continued: new Map([[8, [9]]]),
     });
   });
 
@@ -161,6 +163,7 @@ describe('joinContinuedLines', () => {
     expect(joinContinuedLines(numbered([`a ${BS}`, `b ${BS}`, 'c', 'd']))).toEqual({
       lines: ['a b c', 'd'],
       numbers: [0, 3],
+      continued: new Map([[0, [1, 2]]]),
     });
   });
 
@@ -175,6 +178,7 @@ describe('joinContinuedLines', () => {
     expect(joinContinuedLines(numbered([`a ${BS}`, "' c", "/' d '/", "/' e", "f '/", "/' g '/ h", 'i']))).toEqual({
       lines: ['a  h', 'i'],
       numbers: [0, 6],
+      continued: new Map([[0, [5]]]),
     });
   });
 

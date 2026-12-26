@@ -144,6 +144,49 @@ describe('references', () => {
     expect(await references(lines, 1, 14)).toEqual(['2:11-13']);
   });
 
+  it('finds a variable and a parameter where a `(` follows them, as in the members a procedure writes', async () => {
+    const lines = [
+      '!$total = "100"',
+      '!procedure $member($name, $type)',
+      '- $name : $type',
+      '+ get_$name() : $type',
+      '+ $name(value)',
+      '!endprocedure',
+      'A -> B : $total(税込) $total',
+    ];
+    expect(await references(lines, 2, 20)).toEqual(['3:2-7', '4:6-11', '5:2-7']);
+    expect(await references(lines, 5, 4)).toEqual(['3:2-7', '4:6-11', '5:2-7']);
+    expect(await references(lines, 1, 2)).toEqual(['7:9-15', '7:20-26']);
+  });
+
+  it('finds a parameter in the text its line defines a function or a macro with, apart from a variable of its name', async () => {
+    const lines = [
+      '!$color = "red"',
+      '!function $dark($color, $by = $color) !return $color + $by',
+      'A -> B : $color',
+      '!define TAG(name) [name] name',
+    ];
+    expect(await references(lines, 1, 2)).toEqual(['2:30-36', '3:9-15']);
+    expect(await references(lines, 2, 17)).toEqual(['2:46-52']);
+    expect(await references(lines, 2, 47)).toEqual(['2:46-52']);
+    expect(await references(lines, 4, 12)).toEqual(['4:19-23', '4:25-29']);
+    // On a line of a file an include reads.
+    const files = { 'parts.iuml': ['!function $dark($color) !return $color', 'B -> A : $color'] };
+    expect(await references(['!$color = "red"', '!include parts.iuml'], 1, 2, files)).toEqual(['/w/parts.iuml@1:9-15']);
+  });
+
+  it('finds a variable by its other spelling where an expression reads it', async () => {
+    const lines = ['!$shop = 1', '!if shop == 1', 'A -> B : $shop and shop', '!endif'];
+    expect(await references(lines, 1, 2)).toEqual(['2:4-8', '3:9-14']);
+    expect(await references(lines, 2, 5)).toEqual(['2:4-8', '3:9-14']);
+  });
+
+  it('finds what a loop reads before the line that gives it another value', async () => {
+    const lines = ['!$i = 0', '!while $i < 3', 'A -> B : $i', '!$i = $i + 1', '!endwhile'];
+    expect(await references(lines, 1, 2)).toEqual(['2:7-9', '3:9-11', '4:6-8']);
+    expect(await references(lines, 4, 2)).toEqual(['2:7-9', '3:9-11', '4:6-8']);
+  });
+
   it('takes a variable given a new value as another definition from there on', async () => {
     const lines = [
       '!$size = 3',
@@ -172,6 +215,14 @@ describe('references', () => {
     expect(await references(lines, 3, 10)).toBe('nothing read');
     expect(await references(lines, 3, 5)).toBe('nothing read');
     expect(await references(lines, 3, 0)).toEqual(['3:0-1']);
+  });
+
+  it('leaves out the comment a line ends with, in the diagram and in a file it includes', async () => {
+    const lines = ['!$x = 1', 'participant Web', "Web -> B : $x /' was $x '/", "Web -> B /' not Web '/", '!include parts.iuml'];
+    const files = { 'parts.iuml': ["B -> A : $x /' and $x '/"] };
+    expect(await references(lines, 1, 2, files)).toEqual(['3:11-13', '/w/parts.iuml@0:9-11']);
+    expect(await references(lines, 2, 13, files)).toEqual(['3:0-3', '4:0-3']);
+    expect(await references(lines, 3, 22, files)).toBe('no name');
   });
 
   it('takes no word of a line that shows its words as text for an element: a title, a divider, a group, a return', async () => {
@@ -238,6 +289,17 @@ describe('references', () => {
     expect(await references(lines, 4, 0, files)).toEqual(['4:0-1', '/w/parts.iuml@0:0-1']);
     // A variable the file defines: where the diagram reads it, and in the file.
     expect(await references(lines, 5, 10, files)).toEqual(['5:9-11', '/w/parts.iuml@3:9-11']);
+  });
+
+  it('finds a use on a line of a file that goes on from the one before', async () => {
+    const files = {
+      'parts.puml': ['@startuml', '!$x = 1', 'A -> B : one \\', 'two $x', '!$x = $x + \\', '$x', 'A -> B : $x', '@enduml'],
+    };
+    const lines = ['!include parts.puml', 'A -> B : $x'];
+    // The second line of an assignment reads the value the variable had before it.
+    expect(await references(['!$x = 0', ...lines], 3, 10, files)).toEqual(['3:9-11', '/w/parts.puml@6:9-11']);
+    files['parts.puml'].splice(4, 2);
+    expect(await references(lines, 2, 10, files)).toEqual(['2:9-11', '/w/parts.puml@3:4-6', '/w/parts.puml@4:9-11']);
   });
 
   it('takes a line of a file with what the diagram has defined where it first reads it', async () => {

@@ -40,6 +40,14 @@ describe('grouping sequence messages', () => {
     expect(select(['```plantuml', '', 'participant A', ...messages, '```'], 3, 5, true)?.lines).toEqual(messages);
   });
 
+  it('keeps the comments of the messages, and reads the lines around them without theirs', () => {
+    const commented = ["  A -> B /' first '/", "  B --> A : done /' then '/"];
+    const input = ['@startuml', 'participant A', 'note over A', 'text', "end note /' x '/", ...commented, '@enduml'];
+    expect(select(input, 5, 7)?.lines).toEqual(commented);
+    // In a note that ends with one too.
+    expect(select(['@startuml', 'participant A', "note over A /' x '/", ...messages, 'end note', '@enduml'], 3, 5)).toBeNull();
+  });
+
   it('leaves partial messages and selections spanning two diagrams alone', () => {
     expect(select(lines, 2, 4, false, 3)).toBeNull();
     expect(select(lines, 2, 3, false, 0, 5)).toBeNull();

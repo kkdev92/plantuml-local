@@ -58,9 +58,9 @@ export function unnamedAt(
  * of a PlantUML file, leaving blank lines where they are.
  *
  * Undefined when no diagram starts on `line`, when the diagram has its end
- * line, when the block needs more than an end line (a second diagram, pages)
- * or when a Markdown block has no closing fence: the fence is what is
- * missing then.
+ * line, when the block needs more than an end line (a second diagram, pages),
+ * when an end line would not end it, as in a comment left open, or when a
+ * Markdown block has no closing fence: the fence is what is missing then.
  */
 export function missingEndAt(
   text: string,
@@ -78,6 +78,10 @@ export function missingEndAt(
       continue;
     }
     if (!plantUml && !block.closed) {
+      return undefined;
+    }
+    const ended = diagramShape(`${block.source}\n${shape.addedEnd}`);
+    if (ended.kind !== 'drawable' || ended.addedEnd !== null) {
       return undefined;
     }
     const lines = splitLines(text);

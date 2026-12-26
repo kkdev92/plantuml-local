@@ -32,7 +32,7 @@ import type { MessageLocalizer } from '../core/messages';
 import { readStyleSheet, type OpenRule } from '../core/style-sheet';
 import { diagramAt } from './completion';
 import type { Help } from './hover';
-import { protect, protectedAt, type CodeLine } from './protected';
+import { innerComments, protect, protectedAt, withoutComments, type CodeLine } from './protected';
 
 /** The names the bundled engine gives the properties and the selectors of a style (dist/engine/style-names.json). */
 export interface StyleNames {
@@ -265,9 +265,12 @@ export function settingAt(
   if (current === undefined) {
     return null;
   }
-  return current.style === 'sheet'
-    ? inSheet(lines, code, here, column, names)
-    : onSkinparam(lines[here] ?? '', current, column);
+  if (innerComments(lines[here] ?? '').some(([start, end]) => start < column && column < end)) {
+    return null;
+  }
+  // Without the comments the engine takes off first, which are no part of a value.
+  const read = lines.map(withoutComments);
+  return current.style === 'sheet' ? inSheet(read, code, here, column, names) : onSkinparam(read[here] ?? '', current, column);
 }
 
 /** One suggestion for the look of a diagram. */

@@ -202,7 +202,8 @@ it, or with *Trigger Parameter Hints* (`Ctrl+Shift+Space`). They show each
 definition of the name with its parameters as declared, their defaults as
 written, and the parameter the cursor is in: counted by place, commas in
 quoted text and in brackets aside, or matched by name for an argument written
-`$name = value`. In a C4 diagram, for instance, typing `Pers` offers `Person`
+`$name = value`. The definition the engine takes for a call written up to its
+`)` comes first. In a C4 diagram, for instance, typing `Pers` offers `Person`
 from `<C4/C4_Context>`; picking it writes `Person($alias, $label)` with the
 two names to tab through, and in `Person(customer, ` the hints show
 `Person($alias, $label, $descr = "", $sprite = "", $tags = "", $link = "",
@@ -223,9 +224,11 @@ Person(buyer, "Customer", "Orders, returns", $tags="external")
 
 As in the bundled engine, which reads a diagram from the top, a definition
 counts from its line on, and one in an included file from the line of the
-include. A name is offered once for each number of parameters, which the
-engine tells apart, and a later definition stands for an earlier one.
-Nothing is run to find them, so a definition the diagram may leave out —
+include; in a loop, one that comes later in it counts too, as an earlier round
+may have run it. As there too, `$name` and `name` are one variable where an
+expression reads it, as an argument or a condition does. A name is offered
+once for each number of parameters, which the engine tells apart, and a later
+definition stands for an earlier one. Nothing is run to find them, so a definition the diagram may leave out —
 under `!if`, `!ifdef`, `!ifndef`, `!while` or `!foreach`, or in a file
 included under one — is marked *conditional*. Several that may hold are
 marked *ambiguous*, and none of them is shown as the one that does. An

@@ -1,7 +1,7 @@
 import { ANALYSIS_LIMITS, INCLUDE_LIMITS } from '../core/constants';
 import { splitLines } from '../core/lines';
-import { includedLines, sectionLines } from '../includes/included-lines';
-import { goesOnFrom, type Reading } from './calls';
+import { includedLines, sectionLines, type NumberedLines } from '../includes/included-lines';
+import { afterWrittenBreak, goesOnFrom, type Reading } from './calls';
 import {
   declarationsOf,
   hasBody,
@@ -143,6 +143,12 @@ export interface Macros {
   callables: ReadonlyMap<string, MacroEntry>;
   /** Variables, by name. */
   variables: ReadonlyMap<string, MacroEntry>;
+  /**
+   * The parameters of the function or the macro the line itself defines, all
+   * on that line: in the text it goes on with (`ownTextStart`), a name is
+   * one of these before it is one of {@link variables}.
+   */
+  parameters?: ReadonlyMap<string, MacroEntry>;
 }
 
 /** Where the files that includes name are read from. */
@@ -170,6 +176,18 @@ export interface DiagramLines {
 }
 
 export type AnalysisLimits = { readonly [K in keyof typeof ANALYSIS_LIMITS]: number };
+
+/** The lines of a file that `read` holds, each with the line it is part of: the one it goes on from after a `\`, or itself. */
+function linesRead(read: NumberedLines): ReadonlyMap<number, number> {
+  const lines = new Map<number, number>();
+  for (const number of read.numbers) {
+    lines.set(number, number);
+    for (const next of read.continued?.get(number) ?? []) {
+      lines.set(next, number);
+    }
+  }
+  return lines;
+}
 
 /** The key of a procedure, function or macro: its name and number of parameters, which the engine tells apart (TFunctionSignature). */
 function callableKey(name: string, parameters: number): string {
@@ -232,14 +250,42 @@ function sameOrigin(one: Origin, other: Origin): boolean {
   );
 }
 
-/** Whether `$` or a written `\n` lets a name start right after a letter (VariableManager.justAfterBackslashN). */
+/** VariableAlias.alias: the other spelling of a variable's name, which stands for the same variable: `$x` for `x`, and `x` for `$x`. */
+export function otherSpelling(name: string): string | null {
+  if (name.startsWith('$')) {
+    return name.length > 1 ? name.slice(1) : null;
+  }
+  return name === '' ? null : `$${name}`;
+}
+
+/** The names a text can write `macro` by: both spellings of a variable, and the one of anything called. */
+export function spellingsOf(macro: Macro): string[] {
+  const other = CALLABLE.has(macro.kind) ? null : otherSpelling(macro.name);
+  return other === null ? [macro.name] : [macro.name, other];
+}
+
+/**
+ * What `variables` holds for the one written as `name`. The engine keeps
+ * a variable by the spelling it was first given a value under. An
+ * `expression` finds it by the other spelling too, and so does text with a
+ * `$`, which stays before the value of a variable kept without one.
+ */
+export function variableNamed(
+  variables: ReadonlyMap<string, MacroEntry>,
+  name: string,
+  expression: boolean
+): MacroEntry | null {
+  const kept = variables.get(name);
+  if (kept !== undefined) {
+    return kept;
+  }
+  const other = expression || name.startsWith('$') ? otherSpelling(name) : null;
+  return (other === null ? undefined : variables.get(other)) ?? null;
+}
+
+/** Whether `name` can start at `at`: right after a letter only with a `$`, or after a written `\n`. */
 function startsAt(text: string, at: number, name: string): boolean {
-  return (
-    at === 0 ||
-    !goesOnFrom(text.charAt(at - 1)) ||
-    name.startsWith('$') ||
-    (at >= 2 && text.charAt(at - 2) === '\\' && text.charAt(at - 1) === 'n')
-  );
+  return at === 0 || !goesOnFrom(text.charAt(at - 1)) || name.startsWith('$') || afterWrittenBreak(text, at);
 }
 
 /** VariableManager.getVarnameAt: whether the engine puts the value of variable `name` in `text`. */
@@ -287,9 +333,18 @@ function openBodyAt(declarations: readonly Declaration[], cursor: number): Defin
 }
 
 /**
+ * Whether `declaration`, at line `cursor` or after it, is in a loop the
+ * cursor is in too, in the same body (`open`) or outside any.
+ */
+function inLoopWith(declaration: Declaration, cursor: number, open: Definition | undefined): boolean {
+  const body = open !== undefined && open.line < cursor ? open.line : undefined;
+  return declaration.again !== undefined && declaration.again <= cursor && declaration.body === body;
+}
+
+/**
  * What the walk takes of `declarations` up to line `cursor`: how many of
- * them come before the line, and the body the line is in. Two lines alike
- * in this are read alike.
+ * them come before the line, the body the line is in, and whether a loop
+ * it is in goes on to others. Two lines alike in this are read alike.
  */
 function readingKey(declarations: readonly Declaration[], cursor: number): string {
   let before = 0;
@@ -297,7 +352,8 @@ function readingKey(declarations: readonly Declaration[], cursor: number): strin
     before += 1;
   }
   const open = openBodyAt(declarations, cursor);
-  return `${String(before)}:${String(open !== undefined && open.line < cursor ? open.line : -1)}`;
+  const loops = declarations.slice(before).some((declaration) => inLoopWith(declaration, cursor, open));
+  return `${String(before)}:${String(open !== undefined && open.line < cursor ? open.line : -1)}${loops ? ':loop' : ''}`;
 }
 
 class Walk {
@@ -311,8 +367,12 @@ class Walk {
   private readonly seen = new Map<string, Seen>();
   /** Each file read, by the file it is named from and its path. */
   private readonly files = new Map<string, Read>();
-  /** Each time a local file is read, in order, by the id the include session gives it: the lines read and what they declare. */
-  readonly readings = new Map<string, { numbers: readonly number[]; declarations: readonly Declaration[] }[]>();
+  /**
+   * Each time a local file is read, in order, by the id the include session
+   * gives it: the lines read, each with the line it is part of, which
+   * differ where a line ending with a `\` goes on; and what they declare.
+   */
+  readonly readings = new Map<string, { lines: ReadonlyMap<number, number>; declarations: readonly Declaration[] }[]>();
   /** Whether the walk came to {@link until}, where it stops. */
   reached = false;
 
@@ -345,8 +405,15 @@ class Walk {
     // The body the cursor is in is not taken yet, but its parameters and what it declares before the cursor are.
     const open = openBodyAt(declarations, cursor);
     for (const declaration of declarations) {
-      if (this.stopped || this.reached || declaration.line >= cursor) {
+      if (this.stopped || this.reached) {
         return;
+      }
+      if (declaration.line >= cursor) {
+        // What a loop the cursor is in runs after the cursor, it may have run in a round before.
+        if (inLoopWith(declaration, cursor, open)) {
+          await this.take(declaration, place, true, depth);
+        }
+        continue;
       }
       if (declaration === open) {
         for (const parameter of open.parameters ?? []) {
@@ -362,23 +429,25 @@ class Walk {
 
   /**
    * Takes what a file an include reads declares, all of it: `conditional`
-   * when the include may not read it. `numbers` are the lines of the file
-   * it reads; on {@link until}, it takes what comes before that line only,
-   * and the walk stops there.
+   * when the include may not read it. `read` is what it reads of the file;
+   * on {@link until}, it takes what comes before that line only, or before
+   * the line that one goes on from, and the walk stops there.
    */
   private async walk(
     declarations: readonly Declaration[],
     place: Place,
     conditional: boolean,
     depth: number,
-    numbers: readonly number[] = []
+    read?: NumberedLines
   ): Promise<void> {
-    if (place.source === 'file') {
+    if (place.source === 'file' && read !== undefined) {
+      const lines = linesRead(read);
       const readings = this.readings.get(place.id) ?? [];
-      readings.push({ numbers, declarations });
+      readings.push({ lines, declarations });
       this.readings.set(place.id, readings);
-      if (this.until?.id === place.id && numbers.includes(this.until.line)) {
-        await this.upTo(declarations, place, this.until.line, conditional, depth);
+      const cursor = this.until?.id === place.id ? lines.get(this.until.line) : undefined;
+      if (cursor !== undefined) {
+        await this.upTo(declarations, place, cursor, conditional, depth);
         this.reached = true;
         return;
       }
@@ -415,10 +484,17 @@ class Walk {
   private define(macro: Macro, conditional: boolean, ifUnset = false): void {
     const callable = CALLABLE.has(macro.kind);
     const table = callable ? this.callables : this.variables;
-    const key = callable ? callableKey(macro.name, macro.parameters?.length ?? 0) : macro.name;
+    // A parameter and a `!local` variable are kept apart from the others in the engine.
+    const own = macro.kind === 'parameter' || macro.scope === 'local';
+    const key = callable
+      ? callableKey(macro.name, macro.parameters?.length ?? 0)
+      : own
+        ? macro.name
+        : this.keptAs(macro.name);
     const list = table.get(key) ?? [];
-    if (callable && list.some((other) => other.macro.final === true && !other.conditional)) {
-      // The engine refuses to define a `!final` one again.
+    const redefines = macro.kind === 'define' || macro.kind === 'definelong';
+    if (callable && !redefines && list.some((other) => other.macro.final === true && !other.conditional)) {
+      // The engine refuses to define a `!final` one again, but for a `!define` macro.
       return;
     }
     let maybe = conditional;
@@ -439,8 +515,15 @@ class Walk {
     }
   }
 
-  /** `!undef` removes a variable; nothing removes a procedure, function or macro. */
-  private undef(name: string, conditional: boolean): void {
+  /** VariableAlias.resolveKey: the spelling, with its `$` or without, that the variable `name` already has, or `name`. */
+  private keptAs(name: string): string {
+    const other = otherSpelling(name);
+    return !this.variables.has(name) && other !== null && this.variables.has(other) ? other : name;
+  }
+
+  /** `!undef` removes a variable, spelled either way; nothing removes a procedure, function or macro. */
+  private undef(written: string, conditional: boolean): void {
+    const name = this.keptAs(written);
     const list = this.variables.get(name);
     if (list === undefined) {
       return;
@@ -524,7 +607,7 @@ class Walk {
       if (section === null) {
         return fall('no-part');
       }
-      return this.walk(declarationsOf(section.lines, section.numbers), into, conditional, depth + 1, section.numbers);
+      return this.walk(declarationsOf(section.lines, section.numbers), into, conditional, depth + 1, section);
     }
     const key = `${file.id}\n${inclusion.selector ?? ''}`;
     const seen = this.seen.get(key);
@@ -544,7 +627,7 @@ class Walk {
     if ('problem' in lines) {
       return fall(lines.problem === 'pattern' ? 'pattern' : 'no-part');
     }
-    await this.walk(declarationsOf(lines.lines, lines.numbers), into, maybe, depth + 1, lines.numbers);
+    await this.walk(declarationsOf(lines.lines, lines.numbers), into, maybe, depth + 1, lines);
   }
 
   /**
@@ -631,6 +714,30 @@ class Walk {
   }
 }
 
+/** The function or the macro that line `line` defines, with parameters, all on that line. */
+function definedOnLine(declarations: readonly Declaration[], line: number): Definition | undefined {
+  return declarations.find(
+    (declaration): declaration is Definition =>
+      declaration.type === 'definition' &&
+      declaration.line === line &&
+      !hasBody(declaration) &&
+      (declaration.parameters ?? []).length > 0
+  );
+}
+
+/** `macros`, what is defined before the line that defines `own` at `place`, with the parameters of that one. */
+function withParameters(macros: Macros, own: Definition, place: Place): Macros {
+  if (macros.status === 'cancelled') {
+    return macros;
+  }
+  const entryOf = (parameter: Parameter): MacroEntry => ({
+    candidates: [{ macro: parameterOf(own, parameter, place), conditional: false, order: Number.POSITIVE_INFINITY }],
+    certainty: 'resolved',
+  });
+  const parameters = own.parameters ?? [];
+  return { ...macros, parameters: new Map(parameters.map((parameter) => [parameter.name, entryOf(parameter)])) };
+}
+
 /**
  * What is defined at line `line` of the document, in the diagram whose
  * lines are `diagram`: what the diagram declares before that line, and
@@ -643,8 +750,10 @@ export async function macrosAt(
   limits: AnalysisLimits = ANALYSIS_LIMITS
 ): Promise<Macros> {
   const walk = new Walk(sources, limits, Buffer.byteLength(diagram.lines.join('\n'), 'utf8'));
-  await walk.diagram(declarationsOf(diagram.lines, diagram.numbers), line);
-  return walk.result();
+  const declarations = declarationsOf(diagram.lines, diagram.numbers);
+  await walk.diagram(declarations, line);
+  const own = definedOnLine(declarations, line);
+  return own === undefined ? walk.result() : withParameters(walk.result(), own, { source: 'document' });
 }
 
 /** What the whole of a diagram reads, and what is defined at each line it reads. */
@@ -683,7 +792,7 @@ export async function diagramReading(
   return {
     macros: whole.result(),
     files: new Map(
-      [...whole.readings].map(([id, readings]) => [id, new Set(readings.flatMap(({ numbers }) => numbers))])
+      [...whole.readings].map(([id, readings]) => [id, new Set(readings.flatMap(({ lines }) => [...lines.keys()]))])
     ),
     at: (line): Promise<Macros> => {
       const key = readingKey(declarations, line);
@@ -693,17 +802,19 @@ export async function diagramReading(
         read = walk.diagram(declarations, line).then(() => walk.result());
         inDiagram.set(key, read);
       }
-      return read;
+      const own = definedOnLine(declarations, line);
+      return own === undefined ? read : read.then((macros) => withParameters(macros, own, { source: 'document' }));
     },
     inFile: (id, line): Promise<Macros | null> => {
       // The walk to the line reads the same files in the same order as the walk of the whole.
       const readings = whole.readings.get(id) ?? [];
-      const first = readings.findIndex(({ numbers }) => numbers.includes(line));
+      const first = readings.findIndex(({ lines }) => lines.has(line));
       const reading = readings[first];
-      if (reading === undefined) {
+      const cursor = reading?.lines.get(line);
+      if (reading === undefined || cursor === undefined) {
         return Promise.resolve(null);
       }
-      const key = `${id}\n${String(first)}\n${readingKey(reading.declarations, line)}`;
+      const key = `${id}\n${String(first)}\n${readingKey(reading.declarations, cursor)}`;
       let read = inFiles.get(key);
       if (read === undefined) {
         const walk = new Walk(sources, limits, bytes, { id, line });
@@ -712,7 +823,10 @@ export async function diagramReading(
           .then(() => (walk.reached || walk.stopped ? walk.result() : null));
         inFiles.set(key, read);
       }
-      return read;
+      const own = definedOnLine(reading.declarations, cursor);
+      return own === undefined
+        ? read
+        : read.then((macros) => (macros === null ? null : withParameters(macros, own, { source: 'file', id })));
     },
   };
 }
@@ -753,6 +867,11 @@ export function readingOf(macros: Macros, name: string): Reading | null {
     }
   }
   return reading;
+}
+
+/** Whether text that was not read may define a procedure, function or macro that `macros` does not have. */
+export function mayDefineMore(macros: Macros): boolean {
+  return macros.shortfalls.some(({ reason }) => GAPS.has(reason));
 }
 
 /**

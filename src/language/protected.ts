@@ -1,23 +1,26 @@
 /**
  * What in a diagram is text rather than PlantUML: comments, quoted text,
  * the text of notes, legends, titles, captions, headers and footers and of
- * descriptions over several lines, the data of sprites, style sheets, the body of a JSON object, and all of a JSON or
- * YAML diagram. The completion takes no names from it and offers nothing
- * in it.
+ * descriptions over several lines, the data of sprites, style sheets, the
+ * body of a JSON object, and all of a JSON or YAML diagram. The completion
+ * takes no names from it and offers nothing in it.
  *
  * Comments are told apart as the rest of the extension tells them apart
  * (forEachCodeLine in src/core/shape.ts): a line starting with `'`, and the
  * lines of a `/' … '/` block that starts a line. They are told apart first,
- * as the engine's preprocessor drops them before anything else is read. A
- * `/' … '/` or an apostrophe within a line is drawn as text by the bundled
- * engine, so it is code here. Notes, texts and descriptions end where the
- * folding ends them (textEnd and descriptionStart in src/core/shape.ts). The lines of a style sheet
- * stay protected from the names, and are marked for the completion and the
+ * as the engine's preprocessor drops them before anything else is read: it
+ * takes the comment a line ends with off as well, in a note too. A
+ * `/' … '/` with more after it, or an apostrophe within a line, is drawn as
+ * text by the bundled engine, so it is code here. Notes, texts and
+ * descriptions end where the folding ends them (textEnd and
+ * descriptionStart in src/core/shape.ts). The lines of a style sheet stay
+ * protected from the names, and are marked for the completion and the
  * hovers of style items (src/language/style.ts), which read them alone.
  *
  * Like the folding, this has no dependency on the `vscode` module.
  */
 
+import { withoutInnerComment } from '../core/engine-lines';
 import { maskLeadingComment } from '../core/lines';
 import { descriptionStart, noteText, textEnd } from '../core/shape';
 
@@ -95,6 +98,25 @@ function codeLine(line: string, spans: readonly (readonly [number, number])[]): 
 }
 
 const protectedLine = (line: string): CodeLine => ({ code: ' '.repeat(line.length), whole: true, spans: [] });
+
+/**
+ * The columns of the comments the engine takes out of `line` before it reads
+ * the rest (StringLocated.removeInnerComment): of the one the line starts
+ * with, or else of the one it ends with. None where all of the line is
+ * comment, or it starts one that goes on.
+ */
+export function innerComments(line: string): readonly (readonly [start: number, end: number])[] {
+  if (maskLeadingComment(line) !== line) {
+    return [[0, line.indexOf("'/") + 2]];
+  }
+  return line.trimStart().startsWith("/'") ? [] : withoutInnerComment(line).removed;
+}
+
+/** `line` with its {@link innerComments} replaced by spaces, every other column where it was. */
+export function withoutComments(line: string): string {
+  const comments = innerComments(line);
+  return comments.length === 0 ? line : codeLine(line, comments).code;
+}
 
 /**
  * The lines of a diagram, `lines` from the line after its start line, with
@@ -177,12 +199,9 @@ export function protect(lines: readonly string[], data: boolean): CodeLine[] {
       : codeLine(line, [...quotes(line, colon), [colon, Infinity]]);
   };
   return lines.map((line) => {
-    const masked = comment ? line : maskLeadingComment(line);
-    const result = read(masked);
-    if (result.whole || masked === line) {
-      return result;
-    }
-    return { ...result, spans: [[0, line.indexOf("'/") + 2], ...result.spans] };
+    const comments = comment ? [] : innerComments(line);
+    const result = read(comments.length === 0 ? line : codeLine(line, comments).code);
+    return result.whole || comments.length === 0 ? result : { ...result, spans: [...comments, ...result.spans] };
   });
 }
 

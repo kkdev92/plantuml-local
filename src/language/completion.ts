@@ -13,7 +13,7 @@
 import { splitLines } from '../core/lines';
 import { DATA, END, START, forEachShapeLine } from '../core/shape';
 import { SUPPORTED_DIAGRAMS } from '../grammar/plantuml';
-import { diagramKind, inBodies, type DiagramKind } from './diagram-kind';
+import { diagramKind, inBodies, inTitle, type DiagramKind } from './diagram-kind';
 import { protect, protectedAt } from './protected';
 import { aliasesOf, wordAt, wordsOf } from './words';
 
@@ -585,7 +585,7 @@ export function suggestNames(
   const here = line - diagram.from;
   const text = lines[here] ?? '';
   const current = code[here];
-  if (current === undefined || protectedAt(current, column) || /^\s*!/.test(text)) {
+  if (current === undefined || protectedAt(current, column) || inTitle(code, here, column) || /^\s*!/.test(text)) {
     return null;
   }
 

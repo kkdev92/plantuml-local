@@ -89,9 +89,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quote or a list item stays in it. Names are offered again after a line of a
   note that starts with `@end`, and no longer among the markers in front of a
   line, where an accepted one ended the block.
+- **Go to Definition, hovers and Find All References read names as the engine
+  does.** They now find a variable that a `(` follows, as in `$total(net)`; a
+  parameter in a function or a `!define` macro written on one line; `$name`
+  and `name` as the one variable they are in an expression; a name right after
+  a written `\n`; the value a loop gives a variable further down; and a use on
+  a line of an included file that goes on from the line before. A name in a
+  `/' … '/` comment at the end of a line is no longer taken for code.
+- The parameter hints of a call written up to its `)` show the definition the
+  engine takes for it first, and count the arguments after the cursor too. In a
+  title, a header or a footer, the completion offers only names that start with
+  `$`, as in a note.
 - With the search of a preview open, a diagram drawn again as you type keeps
   its place and its zoom. A preview hidden right after scrolling comes back at
   the place it was scrolled to.
+- The quick fix for a missing end line is no longer offered below a comment
+  left open, where the line it adds would be part of the comment.
 
 ## [1.3.1] - 2026-12-22
 

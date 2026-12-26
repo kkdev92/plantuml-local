@@ -45,8 +45,27 @@ describe('protect', () => {
     expect(code(['A -> B : “curly” label'])).toEqual([`A -> B : ${' '.repeat(7)} label`]);
   });
 
-  it('keeps an apostrophe or a /\' within a line, which the engine draws as text', () => {
-    expect(code(["A -> B : it's /' shown '/"])).toEqual(["A -> B : it's /' shown '/"]);
+  it('blanks out the comment a line ends with, which the engine takes off before it reads the line', () => {
+    const [line] = protect(["A -> B : it's /' not shown '/ "], false) as [CodeLine];
+
+    expect(line.code).toBe(`A -> B : it's${' '.repeat(17)}`);
+    expect(line.whole).toBe(false);
+    expect(line.spans).toEqual([[14, 30]]);
+    // From the last `/'` on, and whatever the line starts to quote before it.
+    expect(code(["A -> B : a /' b /' c '/", 'A -> B : "a /\' b\' \'/'])).toEqual(["A -> B : a /' b", 'A -> B :']);
+    // A line it leaves decides what the lines after it are.
+    const lines = ["note over A /' opens '/", "alt /' x '/", "end note /' closes '/", "start /' x '/", "class C { /' x '/"];
+    expect(whole(lines)).toEqual([false, true, false, false, false]);
+    expect(code(lines)).toEqual(['note over A', '', 'end note', 'start', 'class C {']);
+  });
+
+  it("blanks out a comment written /'''like this'''/ anywhere in a line", () => {
+    expect(code(["A -> B : a/'''tag'''/b"])).toEqual([`A -> B : a${' '.repeat(11)}b`]);
+  });
+
+  it('keeps an apostrophe within a line, and a comment with more after it, which the engine draws as text', () => {
+    expect(code(["A -> B : it's /' shown '/ here"])).toEqual(["A -> B : it's /' shown '/ here"]);
+    expect(code(["/' a '/ A -> B : it's /' shown '/ here"])).toEqual(["        A -> B : it's /' shown '/ here"]);
   });
 
   it('blanks out the text of notes, legends, titles, headers and footers, not the lines around it', () => {

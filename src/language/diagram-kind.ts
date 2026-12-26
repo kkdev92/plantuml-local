@@ -85,6 +85,21 @@ export function inBodies(lines: readonly CodeLine[]): boolean[] {
   });
 }
 
+/** A title, a caption, a header, a footer or the name of a frame on one line, up to its text. */
+const TITLE = /^\s*(?:title|caption|mainframe|(?:(?:left|right|center)\s*)?(?:header|footer))(?=[\s:])/i;
+
+/**
+ * Whether column `column` of the line of index `here` of `lines` is in the
+ * text of a title, a caption, a header, a footer or the name of a frame, on
+ * that line alone; a member of a class may start with such a word too. Only
+ * what is offered goes by this: the engine puts what a name stands for there
+ * as well, so a reference there is one.
+ */
+export function inTitle(lines: readonly CodeLine[], here: number, column: number): boolean {
+  const word = TITLE.exec(lines[here]?.code ?? '')?.[0];
+  return word !== undefined && column > word.length && inBodies(lines)[here] === false;
+}
+
 /**
  * The type the markers among `lines` settle on, or null when they settle
  * on none: no marker, or markers of both. The line `skip` is left out:

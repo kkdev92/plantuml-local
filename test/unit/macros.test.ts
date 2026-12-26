@@ -205,7 +205,42 @@ describe('macrosAt', () => {
       expect(macros.callables.get('H/0')?.candidates[0]?.macro.comment).toBe('Says hello.');
     });
 
-    it('keeps a `!final` definition when another follows', async () => {
+    it('keeps a variable by the spelling it was first given a value under, with its `$` or without', async () => {
+      const kept = async (lines: string[]): Promise<string[]> => {
+        const { variables } = await at([...lines, '‸']);
+        return [...variables].map(([name, entry]) => `${name} = ${values(entry).join(' | ')}`);
+      };
+      expect(await kept(['!define FOO a', '!$FOO = "b"'])).toEqual(['FOO = "b"']);
+      expect(await kept(['!$x = "one"', '!x = "two"'])).toEqual(['$x = "two"']);
+      expect(await kept(['!$x = "one"', '!x ?= "two"'])).toEqual(['$x = "one"']);
+      expect(await kept(['!$x = "one"', '!undef x'])).toEqual([]);
+      expect(await kept(['!$x = "one"', '!undef x', '!x = "two"'])).toEqual(['x = "two"']);
+      // A parameter is the body's own, whatever the diagram calls a variable.
+      const { variables } = await at(['!x = "one"', '!procedure P($x)', '‸', '!endprocedure']);
+      expect([...variables.keys()].sort()).toEqual(['$x', 'x']);
+    });
+
+    it('takes what a loop gives a value after the cursor for one an earlier round may have given', async () => {
+      const loop = ['!$i = 0', '!$once = 1', '!while $i < 3', 'A -> B : $i', '!$i = $i + 1', '!endwhile', '!$i = 9'];
+      const inLoop = await at([...loop.slice(0, 3), '‸', ...loop.slice(3)]);
+      expect(values(inLoop.variables.get('$i'))).toEqual(['0', '$i + 1']);
+      expect(summary(inLoop)).toEqual(['$i ambiguous ×2', '$once resolved']);
+      // The condition is worked out each round, before the loop it is not.
+      expect(values((await at([...loop.slice(0, 2), '‸!while $i < 3', ...loop.slice(3)])).variables.get('$i'))).toEqual(['0', '$i + 1']);
+      expect(values((await at([...loop.slice(0, 2), '‸', ...loop.slice(2)])).variables.get('$i'))).toEqual(['0']);
+      // The outermost loop runs what comes after the loop inside it again; what follows it does not run before.
+      const nested = ['!foreach $a in [1, 2]', '!while $b', '‸', '!endwhile', '!if $c', '!$last = $a', '!endif', '!endfor', '!$after = 1'];
+      expect([...(await at(nested)).variables.keys()].sort()).toEqual(['$a', '$last']);
+      // The list of a `!foreach` is worked out once.
+      expect(values((await at(['!$l = [1]', '‸!foreach $a in $l', '!$l = [2]', '!endfor'])).variables.get('$l'))).toEqual(['[1]']);
+      // A loop in a body, and none around it.
+      const body = ['!procedure P()', '!while $x', '‸', '!$x = 1', '!endwhile', '!$y = 2', '!endprocedure', '!while $z', '!$z = 3', '!endwhile'];
+      expect([...(await at(body)).variables.keys()]).toEqual(['$x']);
+    });
+
+    it('keeps a `!final` definition when another follows, but for a `!define` macro', async () => {
+      const over = await at(['!final function F($x)', '!return 1', '!endfunction', '!define F(x) [x]', '‸']);
+      expect([...over.callables.values()].map((entry) => entry.candidates.map(({ macro }) => macro.kind))).toEqual([['define']]);
       const macros = await at(['!final procedure P()', '!endprocedure', '!procedure P()', '!endprocedure', '‸']);
       expect(summary(macros)).toEqual(['P/0 resolved']);
       expect(where(macros.callables.get('P/0'))).toEqual(['document:1']);
@@ -621,16 +656,19 @@ describe('diagramReading', () => {
         'a.iuml': ['!procedure A()', '!endprocedure'],
         'm.puml': ['@startuml', '!procedure B()', '!endprocedure', '@enduml', '@startuml(id=S)', '!procedure C()', '!endprocedure', '@enduml'],
         's.iuml': ['!startsub X', '!$x = 1', '!endsub', '!$y = 2'],
+        // A line that goes on with the next one, past a comment.
+        'c.puml': ['@startuml', 'A -> B : one \\', "' note", 'two', 'B -> A', '@enduml'],
       },
     };
     const reading = await diagramReading(
-      diagramOf(['!include a.iuml', '!include m.puml!S', '!includesub s.iuml!X']),
+      diagramOf(['!include a.iuml', '!include m.puml!S', '!includesub s.iuml!X', '!include c.puml']),
       sourcesOf(world, [])
     );
     expect([...reading.files].map(([id, lines]) => `${id} ${[...lines].join(',')}`)).toEqual([
       '/w/a.iuml 0,1',
       '/w/m.puml 5,6',
       '/w/s.iuml 1',
+      '/w/c.puml 1,3,4',
     ]);
   });
 

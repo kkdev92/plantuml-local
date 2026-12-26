@@ -59,6 +59,12 @@ interface Placed {
   conditional: boolean;
   /** In the body of a procedure, function or `!definelong`: the line that declares that one. */
   body?: number;
+  /**
+   * In a `!while` or `!foreach`: the first line the engine reads again after
+   * this one, in the outermost loop: its `!while` line, whose condition it
+   * works out each time, or the line after `!foreach`.
+   */
+  again?: number;
   /** Between `!startsub NAME` and `!endsub`: the name, which `!includesub` reads again, and the `!startsub` line. */
   sub?: { name: string; line: number };
 }
@@ -398,7 +404,8 @@ function subOf(line: string): string | null {
 /**
  * The columns of the name a line declares as a procedure, function or
  * macro, even while its parameters are still being written: the bracket
- * after it opens no call. Null for any other line.
+ * after it opens no call; or of the one a `!define` gives a value. Null for
+ * any other line.
  */
 export function declaredName(line: string): { start: number; end: number } | null {
   const rawType = lineType(line);
@@ -408,15 +415,29 @@ export function declaredName(line: string): { start: number; end: number } | nul
   const cut = withoutInnerComment(line);
   const type = lineType(cut.text);
   const reader = trimmed(cut.text);
-  if (type === 'legacy-define' || type === 'legacy-definelong') {
+  if (type === 'legacy-define' || type === 'affectation-define' || type === 'legacy-definelong') {
     reader.at += 1;
-    reader.eat(type === 'legacy-define' ? 'define' : 'definelong');
+    reader.eat(type === 'legacy-definelong' ? 'definelong' : 'define');
     reader.skipSpaces();
   } else if ((type !== 'function' && type !== 'procedure') || readFlags(reader, type) === null) {
     return null;
   }
   const name = reader.name();
   return name === null ? null : { start: columnIn(cut, name.start), end: columnIn(cut, name.end - 1) + 1 };
+}
+
+/**
+ * The column from which a line that defines a function or a `!define` macro
+ * on one line goes on with what a call of it stands for, the text its
+ * parameters are read in. Null for any other line.
+ */
+export function ownTextStart(line: string): number | null {
+  const definition = declarationsOf([line])[0];
+  if (definition?.type !== 'definition' || definition.parameters === undefined || definition.value === undefined) {
+    return null;
+  }
+  const cut = withoutInnerComment(line);
+  return columnIn(cut, trimmed(cut.text).text.length - definition.value.length);
 }
 
 /**
@@ -613,10 +634,27 @@ function loopVariableOf(reader: Reader, at: DeclaringLine): Definition | null {
 }
 
 /** A procedure, function or `!definelong` whose body is still being read. */
-interface OpenBody {
+interface OpenBody extends OpenBlocks {
   definition: Definition;
-  /** How deep the `!if`, `!while` and `!foreach` of the body are. */
+}
+
+/** The `!if`, `!while` and `!foreach` open in a body, or outside any. */
+interface OpenBlocks {
+  /** How many there are. */
   depth: number;
+  /** How many there were outside the outermost loop, and the first line that one reads again; null in none. */
+  loop: { depth: number; again: number } | null;
+}
+
+/** Opens or closes a block of `blocks` at line `line` of type `type`. */
+function stepBlocks(blocks: OpenBlocks, type: LineType, line: number): void {
+  if (blocks.loop === null && (type === 'while' || type === 'foreach')) {
+    blocks.loop = { depth: blocks.depth, again: type === 'while' ? line : line + 1 };
+  }
+  blocks.depth = Math.max(0, blocks.depth + blockStep(type));
+  if (blocks.loop !== null && blocks.depth <= blocks.loop.depth) {
+    blocks.loop = null;
+  }
 }
 
 /**
@@ -645,8 +683,8 @@ export function conditionalLines(lines: readonly string[]): boolean[] {
 /** {@link declarationsOf}, with `flags`, when given, set for every line as {@link conditionalLines} tells it. */
 function read(lines: readonly string[], numbers: readonly number[] | undefined, flags?: boolean[]): Declaration[] {
   const declarations: Declaration[] = [];
-  /** The `!if`, `!while` and `!foreach` open outside a body. */
-  let depth = 0;
+  /** Those open outside a body. */
+  const outside: OpenBlocks = { depth: 0, loop: null };
   let body: OpenBody | null = null;
   let sub: { name: string; line: number } | null = null;
   let blockComment = false;
@@ -656,7 +694,7 @@ function read(lines: readonly string[], numbers: readonly number[] | undefined, 
   lines.forEach((raw, index) => {
     const number = numbers?.[index] ?? index;
     if (flags !== undefined) {
-      flags[index] = (body === null ? depth : body.depth) > 0;
+      flags[index] = (body ?? outside).depth > 0;
     }
     if (blockComment) {
       blockComment = !endsBlockComment(raw);
@@ -692,23 +730,24 @@ function read(lines: readonly string[], numbers: readonly number[] | undefined, 
       sub = null;
       return;
     }
-    const conditional = (body === null ? depth : body.depth) > 0;
+    const { depth, loop } = body ?? outside;
     const placed = {
       line: number,
-      conditional,
+      conditional: depth > 0,
+      ...(loop === null ? {} : { again: loop.again }),
       ...(body === null ? {} : { body: body.definition.line }),
       ...(sub === null ? {} : { sub }),
     };
 
     if (body === null) {
-      depth = Math.max(0, depth + blockStep(type));
+      stepBlocks(outside, type, number);
     } else if (type === 'end-function') {
       body.definition.last = number;
       body = null;
       return;
     } else {
       // In a body only what a call runs: its blocks, its variables, its includes.
-      body.depth = Math.max(0, body.depth + blockStep(type));
+      stepBlocks(body, type, number);
     }
 
     const at: DeclaringLine = { placed, documented: above === '' ? {} : { comment: above }, span };
@@ -729,7 +768,7 @@ function read(lines: readonly string[], numbers: readonly number[] | undefined, 
           return;
         }
         if (defined.opens) {
-          body = { definition: defined.definition, depth: 0 };
+          body = { definition: defined.definition, depth: 0, loop: null };
         }
         declaration = defined.definition;
         break;

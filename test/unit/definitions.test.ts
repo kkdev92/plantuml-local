@@ -108,6 +108,13 @@ describe('nameAt', () => {
     expect(at(['‸A -> B']).found).toBeNull();
   });
 
+  it('reads nothing in the comment a line ends with, an element no more than a variable', () => {
+    expect(at(['@startuml', "Web -> B : t /' was ‸$x '/", '@enduml']).found).toBeNull();
+    expect(at(['@startuml', "Web -> B /' not ‸Web '/", '@enduml']).found).toBeNull();
+    expect(at(['@startuml', "!$b = 1 /' see ‸$a '/", '@enduml']).found).toBeNull();
+    expect(at(['@startuml', "‸Web -> B /' not Web '/", '@enduml']).found?.element).toMatchObject({ name: 'Web' });
+  });
+
   it('does not read a preprocessor line as naming an element', () => {
     expect(at(['@startuml', '!$x = ‸A', '@enduml']).found).toMatchObject({ name: 'A', element: null });
   });
@@ -154,6 +161,62 @@ describe('definitionsOfName', () => {
     });
   });
 
+  it('finds a variable by its other spelling in an expression, and by a `$` before the one it is kept by', async () => {
+    const dollar = ['@startuml', '!$shop = "SHOP"', '!procedure $box($a)', '!endprocedure'];
+    const variable = { lines: [1], certainty: 'resolved' };
+    expect(await definedOn([...dollar, '$box(‸shop)', '@enduml'])).toEqual(variable);
+    expect(await definedOn([...dollar, '!if ‸shop == "SHOP"', '!endif', '@enduml'])).toEqual(variable);
+    expect(await definedOn([...dollar, '!$b = %upper(‸shop)', '@enduml'])).toEqual(variable);
+    // Text, a string and an argument read as text hold the word itself.
+    expect(await definedOn([...dollar, 'A -> B : ‸shop', '@enduml'])).toBeNull();
+    expect(await definedOn([...dollar, '$box("‸shop")', '@enduml'])).toBeNull();
+    expect(await definedOn([...dollar, '!unquoted procedure $raw($a)', '!endprocedure', '$raw(‸shop)', '@enduml'])).toBeNull();
+    // The engine leaves the `$` before the value of a variable without one.
+    expect(await definedOn(['@startuml', '!shop = "SHOP"', 'A -> B : ‸$shop', '@enduml'])).toEqual(variable);
+    expect(await definedOn(['@startuml', '!function $f($n) !return ‸n + 1', '@enduml'])).toEqual(variable);
+  });
+
+  it('takes a name before a `(` for a variable where nothing called has the name, as the engine does', async () => {
+    const defined = ['@startuml', '!$total = "100"', '!define TOTAL 100'];
+    const variable = { lines: [1], certainty: 'resolved' };
+    expect(await definedOn([...defined, 'A -> B : ‸$total(税込)', '@enduml'])).toEqual(variable);
+    expect(await definedOn([...defined, 'participant "‸$total(beta)" as P', '@enduml'])).toEqual(variable);
+    expect(await definedOn([...defined, 'A -> B : ‸TOTAL(税込)', '@enduml'])).toEqual({ lines: [2], certainty: 'resolved' });
+    expect(await definedOn(['@startuml', '!procedure $method($name)', '+ ‸$name()', '!endprocedure', '@enduml'])).toEqual(variable);
+    // Whatever arguments it takes, one that is called is called.
+    const called = [...defined, '!procedure $total($a)', '!endprocedure'];
+    expect(await definedOn([...called, '‸$total(1)', '@enduml'])).toEqual({ lines: [3], certainty: 'resolved' });
+    expect(await definedOn([...called, '‸$total(1, 2)', '@enduml'])).toBeNull();
+  });
+
+  it('takes no variable where the engine reads a call of that name, or text that was not read may define one', async () => {
+    // An expression calls any name before a `(`, and a built-in function's name starts with `%`.
+    expect(await definedOn(['@startuml', '!$total = 1', '!$x = ‸$total(1)', '@enduml'])).toBeNull();
+    expect(await definedOn(['@startuml', '!upper = "x"', 'A -> B : %‸upper("a")', '@enduml'])).toBeNull();
+    const unread = ['@startuml', '!include %getenv("PARTS")', '!$total = 1'];
+    expect(await definedOn([...unread, 'A -> B : ‸$total(1)', '@enduml'])).toEqual({ lines: [2], certainty: 'unresolved' });
+    expect(await definedOn([...unread, 'A -> B : ‸$total', '@enduml'])).toEqual({ lines: [2], certainty: 'resolved' });
+  });
+
+  it('takes the text a line defines a function or a macro with as a body, which reads its parameters first', async () => {
+    const defined = ['@startuml', '!$color = "red"', '!define name Ann'];
+    const parameter = { lines: [3], certainty: 'resolved' };
+    expect(await definedOn([...defined, '!function $dark($color) !return ‸$color + "-dark"', '@enduml'])).toEqual(parameter);
+    expect(await definedOn([...defined, '  !unquoted function $dark($color) return ‸$color', '@enduml'])).toEqual(parameter);
+    expect(await definedOn([...defined, '!define TAG(name) [‸name]', '@enduml'])).toEqual(parameter);
+    expect(await definedOn([...defined, '!define METHOD(name, type) + ‸name() : type', '@enduml'])).toEqual(parameter);
+    expect(await definedOn([...defined, "/' tag '/ !define TAG(name) [‸name]", '@enduml'])).toEqual(parameter);
+  });
+
+  it('takes a parameter of such a line for nothing outside that text: a default is worked out before there are any', async () => {
+    const defined = ['@startuml', '!$color = "red"'];
+    const variable = { lines: [1], certainty: 'resolved' };
+    expect(await definedOn([...defined, '!function $dark($color, $by = ‸$color) !return $by', '@enduml'])).toEqual(variable);
+    expect(await definedOn([...defined, '!function $dark($by) !return ‸$color', '@enduml'])).toEqual(variable);
+    expect(await definedOn([...defined, '!function $dark($color) !return 1', 'A -> B : ‸$color', '@enduml'])).toEqual(variable);
+    expect(await definedOn(['@startuml', '!function $dark($a, $by = ‸$a) !return $by', '@enduml'])).toBeNull();
+  });
+
   it('gives each definition a call may stand for when several may', async () => {
     const branches = ['!if %true()', '!procedure P()', '!endprocedure', '!else', '!procedure P()', '!endprocedure', '!endif'];
     expect(await definedOn(['@startuml', ...branches, '‸P()', '@enduml'])).toEqual({
@@ -188,6 +251,16 @@ describe('occurrencesIn', () => {
   it('finds a name as an element before the label of its line, and as a name only after it', () => {
     const lines = ['participant "Order" as A', 'A -> B : hello A', 'B -> A'];
     expect(found(lines, 'A')).toEqual(['0:23-24@', '1:0-1@', '1:15-16', '2:5-6@']);
+  });
+
+  it('finds a name right after a written `\\n`, a call or not', () => {
+    const lines = ['A -> B : one\\nFOO', 'A -> B : one\\nFOO(1)', 'A -> B : one\\tFOO'];
+    expect(found(lines, 'FOO')).toEqual(['0:14-17', '1:14-17()']);
+  });
+
+  it('finds a name in a title on one line, where the engine puts what it stands for', () => {
+    const lines = ['!define FOO bar', 'title Overview of FOO', 'header FOO', 'right footer FOO'];
+    expect(found(lines, 'FOO').map((place) => place.replace('@', ''))).toEqual(['1:18-21', '2:7-10', '3:13-16']);
   });
 });
 

@@ -21,6 +21,8 @@ import { splitLines } from '../core/lines';
 export interface NumberedLines {
   lines: string[];
   numbers: number[];
+  /** The lines of the text a line ending with a `\` goes on with, by the line it starts at, when there are any. */
+  continued?: ReadonlyMap<number, readonly number[]>;
 }
 
 const BOM = String.fromCharCode(0xfeff);
@@ -95,6 +97,7 @@ function nextCodeLine(lines: readonly string[], from: number): { text: string | 
 export function joinContinuedLines(text: NumberedLines): NumberedLines {
   const lines: string[] = [];
   const numbers: number[] = [];
+  const continued = new Map<number, number[]>();
   let joining = true;
   let index = 0;
   while (index < text.lines.length) {
@@ -114,11 +117,12 @@ export function joinContinuedLines(text: NumberedLines): NumberedLines {
         break;
       }
       line = line.slice(0, -1) + next.text;
+      continued.set(number, [...(continued.get(number) ?? []), text.numbers[index - 1] ?? index - 1]);
     }
     lines.push(line);
     numbers.push(number);
   }
-  return { lines, numbers };
+  return continued.size === 0 ? { lines, numbers } : { lines, numbers, continued };
 }
 
 /** Character.isLetterOrDigit, for one UTF-16 code unit. */
@@ -166,7 +170,7 @@ export function uncommented(text: NumberedLines): NumberedLines {
     }
     return line.startsWith(header) ? line.slice(header.length) : line;
   });
-  return { lines, numbers: text.numbers };
+  return { ...text, lines };
 }
 
 /** ReadLineWithYamlHeader: without a header from a first line `---` to the next `---`. */
@@ -176,7 +180,7 @@ function withoutYamlHeader(text: NumberedLines): NumberedLines {
   }
   const close = text.lines.indexOf('---', 1);
   const from = close === -1 ? text.lines.length : close + 1;
-  return { lines: text.lines.slice(from), numbers: text.numbers.slice(from) };
+  return { ...text, lines: text.lines.slice(from), numbers: text.numbers.slice(from) };
 }
 
 /** Why the engine cannot include a file, or why what it reads cannot be told. */
@@ -236,7 +240,11 @@ export function includedLines(
   }
   const end = read.lines.findIndex((line, index) => index > start && isEndDirective(line));
   const to = end === -1 ? read.lines.length : end;
-  return withoutYamlHeader({ lines: read.lines.slice(start + 1, to), numbers: read.numbers.slice(start + 1, to) });
+  return withoutYamlHeader({
+    ...read,
+    lines: read.lines.slice(start + 1, to),
+    numbers: read.numbers.slice(start + 1, to),
+  });
 }
 
 /** The lines the engine runs of a bundled library's file: all of them, without a YAML header. */
@@ -292,5 +300,5 @@ export function sectionLines(text: string, name: string): NumberedLines | null {
       numbers.push(read.numbers[index] ?? index);
     }
   });
-  return found && !badName ? { lines, numbers } : null;
+  return found && !badName ? { ...read, lines, numbers } : null;
 }
