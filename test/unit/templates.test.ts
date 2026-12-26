@@ -110,6 +110,37 @@ describe('templatePlace in a Markdown document', () => {
     expect(markdown('Some text', 0)).toEqual({ kind: 'insert', line: 0, character: 9, text: `\n\n${fenced}` });
   });
 
+  it.each([
+    ['a heading over its underline', 'Title\n=====\nText'],
+    ['a heading of two lines', 'Long\ntitle\n---\nText'],
+    ['a table', '| a | b |\n|---|---|\n| 1 | 2 |\n\nText'],
+    ['a paragraph', 'One\ntwo\nthree\n\nText'],
+    ['a heading in a quote', '> Title\n> ---\n> Text'],
+    ['a paragraph that goes on without the marker of its list item', '1. One\ntwo\n2. Next'],
+  ])('leaves %s whole', (_what, text) => {
+    const read = (markdownText: string): unknown[] =>
+      new MarkdownIt()
+        .parse(markdownText, {})
+        .filter(({ type }) => type !== 'fence')
+        .map(({ type, tag, content }) => [type, tag, content]);
+
+    text.split('\n').forEach((_line, line) => {
+      const result = insert(text, line);
+      expect(findPlantUmlBlocks(result), String(line)).toMatchObject([{ name: `${kind}-diagram`, closed: true }]);
+      expect(read(result), String(line)).toEqual(read(text));
+    });
+  });
+
+  it('keeps a template out of an HTML block, which goes on over the marker of an empty quote', () => {
+    // Markdown ends such a block at an empty line, which a `>` alone is not.
+    for (const [text, line] of [
+      ['<div>\n>\n', 2],
+      ['Text\n\n<div>\n>\n\nMore', 4],
+    ] as const) {
+      expect(findPlantUmlBlocks(insert(text, line)), text).toMatchObject([{ name: `${kind}-diagram`, closed: true, container: '' }]);
+    }
+  });
+
   it('keeps a template in the quote the cursor is in', () => {
     const place = markdown('> quoted\n> \n', 1);
 
@@ -137,6 +168,18 @@ describe('templatePlace in a Markdown document', () => {
     expect(markdown('```plantuml\n\n```\n', 1)).toEqual({ kind: 'insert', line: 2, character: 0, text: `${diagram}\n` });
   });
 
+  it('goes on with a block left open on the empty last line of the document', () => {
+    const inItem = diagram.replace(/^/gm, '  ');
+
+    expect(markdown('Text\n\n```plantuml\n', 3)).toEqual({ kind: 'insert', line: 3, character: 0, text: `${diagram}\n` });
+    expect(markdown('Text\r\n\r\n```plantuml\r\n\r\n', 4)).toMatchObject({ kind: 'insert', line: 4, text: `${diagram}\n` });
+    expect(markdown('- ```plantuml\n', 1)).toEqual({ kind: 'insert', line: 1, character: 0, text: `${inItem}\n` });
+    expect(markdown('```plantuml\nA -> B\n', 2)).toEqual({ kind: 'refused', reason: 'diagram' });
+    // A quote ends at a line without its marker, and the block in it too.
+    expect(markdown('> ```plantuml\n> A -> B\n', 2)).toEqual({ kind: 'insert', line: 2, character: 0, text: `\n${fenced}\n` });
+    expect(markdown('```plantuml\nA -> B\n```\n', 3)).toEqual({ kind: 'insert', line: 3, character: 0, text: `\n${fenced}\n` });
+  });
+
   it('offers a block that holds a diagram a new block after it', () => {
     expect(markdown('```plantuml\nA -> B\n```\nafter\n', 1)).toEqual({
       kind: 'after',
@@ -150,6 +193,9 @@ describe('templatePlace in a Markdown document', () => {
     expect(markdown('```plantuml\nA -> B\n', 1)).toEqual({ kind: 'refused', reason: 'diagram' });
     expect(markdown('```js\nlet a;\n```\n', 1)).toEqual({ kind: 'refused', reason: 'elsewhere' });
     expect(markdown('<!--\ncomment\n-->\n', 1)).toEqual({ kind: 'refused', reason: 'elsewhere' });
+    // Left open, they go on to the empty last line of the document.
+    expect(markdown('```js\nlet a;\n', 2)).toEqual({ kind: 'refused', reason: 'elsewhere' });
+    expect(markdown('<!--\ncomment\n', 2)).toEqual({ kind: 'refused', reason: 'elsewhere' });
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, isProseLine, isValidBlockName } from '../../src/document/blocks';
+import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, isValidBlockName, opensBlockAt } from '../../src/document/blocks';
 
 const md = (...lines: string[]): string => lines.join('\n');
 
@@ -222,7 +222,7 @@ describe('blockAtLine', () => {
   });
 });
 
-describe('isProseLine', () => {
+describe('opensBlockAt', () => {
   const doc = md(
     '---', // 0
     'title: x', // 1
@@ -238,18 +238,26 @@ describe('isProseLine', () => {
     '```plantuml', // 11
     '@startuml', // 12
     '```', // 13
-    '' // 14
+    '- item', // 14
+    '  more', // 15
+    '' // 16
   );
 
-  it('is true for the text the preview shows, quotes included', () => {
-    for (const line of [3, 10, 14]) {
-      expect(isProseLine(doc, line), String(line)).toBe(true);
+  it('is true in the text the preview shows, in a quote and a list item included', () => {
+    for (const [line, lead] of [[3, ''], [3, '   '], [10, '> '], [15, '  '], [15, '     '], [16, '']] as const) {
+      expect(opensBlockAt(doc, line, lead), `${String(line)} ${lead}|`).toBe(true);
     }
   });
 
   it('is false in front matter, code blocks and HTML blocks', () => {
-    for (const line of [0, 1, 2, 4, 5, 6, 7, 8, 9, 11, 12, 13]) {
-      expect(isProseLine(doc, line), String(line)).toBe(false);
+    for (const line of [1, 5, 8, 12]) {
+      expect(opensBlockAt(doc, line, ''), String(line)).toBe(false);
+    }
+  });
+
+  it('is false so far in that the fence is code, or text of the paragraph above it', () => {
+    for (const [line, lead] of [[10, '    '], [10, '>     '], [15, '      '], [16, '      ']] as const) {
+      expect(opensBlockAt(doc, line, lead), `${String(line)} ${lead}|`).toBe(false);
     }
   });
 });

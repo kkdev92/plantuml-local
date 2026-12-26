@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { findPlantUmlBlocks } from '../../src/document/blocks';
+import { expandSnippet, TEMPLATES } from '../../src/language/completion';
 import { makeEditor, NAMED_BLOCK, vscodeStub, waitFor } from './helpers/extension-harness';
 import {
   asSeen,
@@ -213,17 +215,98 @@ describe('templates (dist)', () => {
     expect(await complete(document, 9, 2)).toBeUndefined();
   });
 
+  it.each([
+    ['a quote', ['> ```plantuml', '> pu', '> ```']],
+    ['a quote, further in', ['> ```plantuml', '>   pu', '> ```']],
+    ['a quote without spaces', ['>```plantuml', '>pu', '>```']],
+    ['a list item', ['1. ```plantuml', '   pu', '   ```']],
+    ['a list item in a quote', ['> - ```plantuml', '>   pu', '>   ```']],
+  ])('keeps every line of a template in the empty block of %s', async (_container, [open = '', typed = '', close = '']) => {
+    const later = ['', '```plantuml later', 'A -> B', '```'];
+    const document = makeEditor('file:///c/templates/contained.md', [open, typed, close, ...later].join('\n'), 0).document;
+
+    const item = (await complete(document, 1, typed.length))?.[0];
+
+    const from = item?.range?.replacing.start.character;
+    const accepted = typed.slice(0, from) + expandSnippet(inserted(item));
+    const blocks = findPlantUmlBlocks([open, accepted, close, ...later].join('\n'));
+    expect(blocks.map(({ name, closed }) => ({ name, closed }))).toEqual([
+      { name: null, closed: true },
+      { name: 'later', closed: true },
+    ]);
+    const trimmed = (text = ''): string[] => text.split('\n').map((line) => line.trim());
+    expect(trimmed(blocks[0]?.source)).toEqual(trimmed(expandSnippet(TEMPLATES[0]?.diagram ?? '')));
+  });
+
   it('offers nothing in another code block', async () => {
     const document = makeEditor('file:///c/templates/js.md', ['```js', 'pu', '```'].join('\n'), 0).document;
 
     expect(await complete(document, 1, 2)).toBeUndefined();
   });
 
+  it('offers a block only where its fence would open one', async () => {
+    const offered = async (lines: string[]): Promise<string | undefined> => {
+      const document = makeEditor('file:///c/templates/indent.md', lines.join('\n'), 0).document;
+      const label = (await complete(document, lines.length - 1, lines.at(-1)?.length ?? 0))?.[0]?.label;
+      return typeof label === 'object' ? label.label : label;
+    };
+
+    // Four columns in, a fence is code, or goes on with the paragraph above it.
+    for (const lines of [['text', '    pu'], ['text', '\tpu'], ['text', '', '    pu'], ['> text', '>     pu'], ['- item', '', '      pu']]) {
+      expect(await offered(lines), lines.join('|')).toBeUndefined();
+    }
+    for (const lines of [['text', '   pu'], ['> text', '>    pu'], ['- item', '  pu'], ['- item', '', '\tpu'], ['1. item', '', '      pu']]) {
+      expect(await offered(lines), lines.join('|')).toBe('puml-sequence');
+    }
+  });
+
   it('does not offer a start line that would hide a diagram without delimiters', async () => {
     const file = makeEditor('file:///c/templates/bare.puml', 'A -> B\npu', 1, { languageId: 'plantuml' }).document;
     const block = makeEditor('file:///c/templates/bare.md', '~~~plantuml\npu\nA -> B\n~~~', 1).document;
     expect(await complete(file, 1, 2)).toBeUndefined();
-    expect(await complete(block, 1, 2)).toBeUndefined();
+    // No template among them: the words of the diagram the line is in.
+    expect((await complete(block, 1, 2))?.map((item) => item.label)).toEqual(['A', 'B']);
+  });
+
+  it('offers the names of a diagram without delimiters as a word that could start a template is typed', async () => {
+    const lines = ['participant "Payment" as pay', 'p'];
+    const file = makeEditor('file:///c/templates/names.puml', lines.join('\n'), 1, { languageId: 'plantuml' }).document;
+    const block = makeEditor('file:///c/templates/names.md', ['```plantuml', ...lines, '```'].join('\n'), 2).document;
+
+    for (const [document, line] of [[file, 1], [block, 2]] as const) {
+      const labels = (await complete(document, line, 1))?.map(({ label }) => (typeof label === 'string' ? label : label.label));
+      expect(labels?.[0]).toBe('pay');
+      expect(labels?.filter((label) => label.startsWith('puml-'))).toEqual([]);
+    }
+  });
+
+  it('offers no second diagram in a Markdown block, which holds one', async () => {
+    const diagram = ['@startuml', 'A -> B', '@enduml'];
+    const inBlock = (lines: string[]): TextEditorStub['document'] =>
+      makeEditor('file:///c/templates/one.md', ['> ```plantuml', ...lines.map((line) => `> ${line}`), '> ```'].join('\n'), 0).document;
+    const start = expect.objectContaining({ label: '@startuml' }) as unknown;
+
+    for (const typed of ['pu', '@']) {
+      expect(await complete(inBlock([...diagram, '', typed]), 5, 2 + typed.length), typed).toBeUndefined();
+      expect(await complete(inBlock([typed, '', ...diagram]), 1, 2 + typed.length), typed).toBeUndefined();
+    }
+    // The diagram may be the one that has no start line yet.
+    expect((await complete(inBlock(['@', 'A -> B', '@enduml']), 1, 3))?.[0]).toEqual(start);
+    // A PlantUML file holds any number.
+    const file = makeEditor('file:///c/templates/two.puml', [...diagram, '@'].join('\n'), 0, { languageId: 'plantuml' }).document;
+    expect((await complete(file, 3, 1))?.[0]).toEqual(start);
+  });
+
+  it('offers a diagram in a block typed above another, which it takes in until it is closed', async () => {
+    const above = (typed: string): TextEditorStub['document'] =>
+      makeEditor(
+        'file:///c/templates/above.md',
+        ['```plantuml', typed, '', '```plantuml later', '@startuml', 'A -> B', '@enduml', '```'].join('\n'),
+        0
+      ).document;
+
+    expect((await complete(above('@'), 1, 1))?.[0]?.label).toBe('@startuml');
+    expect(inserted((await complete(above('pu'), 1, 2))?.[0])).toMatch(/^@startuml\n/);
   });
 
   it('offers the bare diagram between the diagrams of a PlantUML file', async () => {

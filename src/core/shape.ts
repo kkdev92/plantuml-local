@@ -280,24 +280,30 @@ export function forEachCodeLine(source: string, visit: (line: string, index: num
  * Whether the line is a diagram line at all, and the diagram open at it.
  * `line` counts from 0 in `source`; null when it is a comment. `open` is
  * the kind of the diagram the line lies in (`uml`, `mindmap`…), or null
- * outside one.
+ * outside one. A line in the text of a note is a diagram line, though none
+ * there starts or ends a diagram (see forEachShapeLine).
  */
 export function lineContext(source: string, line: number): { open: string | null } | null {
-  let open: string | null = null;
   let code = false;
-  forEachCodeLine(source, (text, index) => {
-    if (index === line) {
-      code = true;
-    } else if (index < line) {
-      const start = START.exec(text);
-      if (start !== null) {
-        open = start[2] ?? null;
-      } else if (END.test(text)) {
-        open = null;
-      }
+  forEachCodeLine(source, (_text, index) => {
+    code ||= index === line;
+  });
+  if (!code) {
+    return null;
+  }
+  let open: string | null = null;
+  forEachShapeLine(source, (text, index) => {
+    if (index >= line) {
+      return;
+    }
+    const start = START.exec(text);
+    if (start !== null) {
+      open = start[2] ?? null;
+    } else if (END.test(text)) {
+      open = null;
     }
   });
-  return code ? { open } : null;
+  return { open };
 }
 
 /**

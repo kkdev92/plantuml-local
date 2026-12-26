@@ -10,7 +10,15 @@ import { basename, join, relative, sep } from 'node:path';
 import * as vscode from 'vscode';
 
 import { ANALYSIS_LIMITS, CONFIG, INCLUDE_LIMITS, remoteReferenceIn } from '../core/constants';
-import { blockAtLine, cachedBlocks, findFileDiagrams, findPlantUmlBlocks, isProseLine, markdownBody, type PlantUmlBlock } from '../document/blocks';
+import {
+  blockAtCursor,
+  cachedBlocks,
+  findPlantUmlBlocks,
+  holdsTextAt,
+  markdownBody,
+  opensBlockAt,
+  type PlantUmlBlock,
+} from '../document/blocks';
 import { maskLeadingComment, splitLines } from '../core/lines';
 import { lineContext } from '../core/shape';
 import { libraryNotBundled } from '../core/messages';
@@ -77,6 +85,7 @@ import {
 } from '../language/hover';
 import { LIBRARY_SCHEME, libraryOfPath, libraryPath, libraryText } from '../includes/library-view';
 import { settingAt, settingHelp, settingSuggestions, type StyleNames } from '../language/style';
+import { startAt } from '../language/templates';
 import { describeIncludeFailure } from '../includes/describe';
 import { asWritten, definedWords, includeDirectives } from '../includes/directives';
 import { openSession } from '../includes/host';
@@ -202,14 +211,10 @@ export function registerCompletion(module: ModuleBuilder): void {
       const snippets = snippetNames(l10n);
       const snippetHelp = snippetTexts(l10n);
 
-      /** The PlantUML block of a Markdown document that `position` lies in. */
-      const blockAt = (document: vscode.TextDocument, position: vscode.Position): PlantUmlBlock | undefined => {
-        return blocksOf(document).find(
-          (candidate) =>
-            position.line > candidate.openLine &&
-            (position.line < candidate.closeLine ||
-              (!candidate.closed && position.line === candidate.closeLine))
-        );
+      /** The PlantUML block of a Markdown document that has `line`, which reads `text`, between its fences. */
+      const blockAt = (document: vscode.TextDocument, line: number, text: string): PlantUmlBlock | null => {
+        const block = blockAtCursor(blocksOf(document), line, line === document.lineCount - 1 && text === '');
+        return block !== null && line > block.openLine && !(block.closed && line === block.closeLine) ? block : null;
       };
 
       /** What the list offers at `position`, from where on its line. */
@@ -219,26 +224,24 @@ export function registerCompletion(module: ModuleBuilder): void {
         text: string
       ): { found: Suggestions | null; offset: number } => {
         const after = text.slice(position.character);
-        if (document.languageId === 'plantuml') {
-          const where = lineContext(document.getText(), position.line);
-          const before = text.slice(0, position.character);
-          return { found: where === null ? null : inDiagram(before, after, where.open), offset: 0 };
+        const where = sourceAt(document, position, text);
+        if (where === null) {
+          // The text of the document, where a whole diagram block can start.
+          const found = suggestTemplates(text.slice(0, position.character), after, true, names);
+          const fits = found !== null && opensBlockAt(document.getText(), position.line, text.slice(0, found.start));
+          return { found: fits ? found : null, offset: 0 };
         }
-
-        const block = blockAt(document, position);
-        if (block === undefined) {
-          // The text of the document: a whole diagram block can start here.
-          const fits = isProseLine(document.getText(), position.line);
-          const before = text.slice(0, position.character);
-          return { found: fits ? suggestTemplates(before, after, true, names) : null, offset: 0 };
+        // Read with the lines after the cursor, which tell where a note ends.
+        const context = lineContext(where.source, where.line);
+        if (context === null) {
+          return { found: null, offset: where.offset };
         }
-
-        // The block's lines up to the cursor, without its quote markers.
-        const { lines, offsets } = markdownBody(block, (at) => document.lineAt(at).text, position.line);
-        const where = lineContext(lines.join('\n'), lines.length - 1);
-        const offset = offsets[lines.length - 1] ?? 0;
-        const before = text.slice(offset, position.character);
-        return { found: where === null ? null : inDiagram(before, after, where.open), offset };
+        const [container, before] = [text.slice(0, where.offset), text.slice(where.offset, position.character)];
+        const start = context.open === null ? startAt(where.source, where.line, document.languageId !== 'plantuml') : null;
+        const found =
+          suggest(before, after, context.open, completionData(), start !== null) ??
+          (start === 'diagram' ? suggestTemplates(before, after, false, names, container) : null);
+        return { found, offset: where.offset };
       };
 
       /** The themes and icons the bundled engine ships, read when first asked for. */
@@ -256,18 +259,14 @@ export function registerCompletion(module: ModuleBuilder): void {
       const styleHelpIn = (document: vscode.TextDocument): boolean =>
         settings.read({ resource: document.uri }).values[CONFIG.STYLE_HELP_ENABLED] !== false;
 
-      /** Suggestions on a diagram line: templates only where a diagram can start. */
-      const inDiagram = (before: string, after: string, open: string | null): Suggestions | null =>
-        suggest(before, after, open, completionData()) ??
-        (open === null ? suggestTemplates(before, after, false, names) : null);
-
       /**
        * The diagram source the line at `position` is read in: the PlantUML
        * file, or the Markdown block the line lies in without its quote
        * markers, with the line's index in it and the width of the markers on
-       * the line. Null in the text of a Markdown document. Either, with no
-       * start line, is one diagram, as the preview draws it: a file that is
-       * only included is read whole.
+       * the line. Null in the text of a Markdown document, and where text
+       * would end the block: among the markers, or left of the indent of its
+       * list item. Either, with no start line, is one diagram, as the preview
+       * draws it: a file that is only included is read whole.
        */
       const sourceAt = (
         document: vscode.TextDocument,
@@ -277,13 +276,25 @@ export function registerCompletion(module: ModuleBuilder): void {
         if (document.languageId === 'plantuml') {
           return { source: document.getText(), line: position.line, offset: 0, bare: true };
         }
-        const block = blockAt(document, position);
-        if (block === undefined) {
+        const block = blockAt(document, position.line, text);
+        if (block === null) {
           return null;
         }
-        const { lines, offsets } = markdownBody(block, (at) => at === position.line ? text : document.lineAt(at).text);
+        const { lines, offsets } = markdownBody(
+          block,
+          (at) => at === position.line ? text : document.lineAt(at).text,
+          block.closed ? block.closeLine - 1 : Math.max(block.closeLine, position.line)
+        );
         const line = position.line - block.openLine - 1;
-        return { source: lines.join('\n'), line, offset: offsets[line] ?? 0, bare: true };
+        const offset = offsets[line] ?? 0;
+        const blank = block.container !== '' && (lines[line] ?? '').trim() === '';
+        if (
+          position.character < offset ||
+          (blank && !holdsTextAt(document.getText(), block, position.line, text.slice(0, position.character)))
+        ) {
+          return null;
+        }
+        return { source: lines.join('\n'), line, offset, bare: true };
       };
 
       // What the diagram and the files it includes define where the cursor is
@@ -810,18 +821,6 @@ export function registerCompletion(module: ModuleBuilder): void {
             : undefined;
         }
 
-        if (found.kind === 'template') {
-          const where = sourceAt(document, position, text);
-          if (where !== null) {
-            // Ignore the trigger being replaced, but check both sides of it.
-            // A start line would hide a diagram with no explicit delimiters.
-            const lines = splitLines(where.source);
-            lines[where.line] = '';
-            if (blockAtLine(findFileDiagrams(lines.join('\n'), ''), where.line) !== null) {
-              return undefined;
-            }
-          }
-        }
         const start = new vscode.Position(position.line, offset + found.start);
         const end = new vscode.Position(position.line, offset + found.end);
         const kind = {

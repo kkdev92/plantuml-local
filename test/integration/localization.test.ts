@@ -74,6 +74,7 @@ describe('Japanese UI (dist)', () => {
         isDirty: false,
         uri: { toString: () => `file://${path}`, scheme: 'file', path, fsPath: path },
         getText: () => text,
+        lineCount: text.split('\n').length,
         lineAt: (line) => {
           const lineText = text.split('\n')[line] ?? '';
           return { text: lineText, range: new stub.Range(line, 0, line, lineText.length), firstNonWhitespaceCharacterIndex: 0 };
