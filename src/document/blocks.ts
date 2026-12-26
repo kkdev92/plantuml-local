@@ -231,25 +231,27 @@ function frontMatterEnd(lines: readonly string[]): number {
  * diagram block can start.
  */
 export function isProseLine(text: string, line: number): boolean {
-  return proseLinesOf(text)(line);
+  const lines = splitLines(text);
+  return (
+    line > frontMatterEnd(lines) &&
+    !parser
+      .parse(withoutFrontMatter(lines).join('\n'), {})
+      .some(({ type, map }) => excludesProse(type) && map !== null && line >= map[0] && line < map[1])
+  );
 }
 
 function excludesProse(type: string): boolean {
   return type === 'fence' || type === 'code_block' || type === 'html_block';
 }
 
-/**
- * {@link isProseLine} for every line of `text`, the document read once: for
- * a reader that asks about many of its lines.
- */
-export function proseLinesOf(text: string): (line: number) => boolean {
-  const lines = splitLines(text);
-  const front = frontMatterEnd(lines);
-  const blocks = parser
-    .parse(withoutFrontMatter(lines).join('\n'), {})
-    .filter((token) => excludesProse(token.type) && token.map !== null)
-    .map((token) => token.map as [number, number]);
-  return (line) => line > front && !blocks.some(([start, end]) => line >= start && line < end);
+/** The headings of a Markdown document, in source order: the line each starts on, and its text as written, on one line. */
+export function headingsOf(text: string): { line: number; text: string }[] {
+  const tokens = parser.parse(withoutFrontMatter(splitLines(text)).join('\n'), {});
+  return tokens.flatMap(({ type, map }, index) =>
+    type === 'heading_open' && map !== null
+      ? [{ line: map[0], text: splitLines(tokens[index + 1]?.content ?? '').map((line) => line.trim()).join(' ') }]
+      : []
+  );
 }
 
 /**

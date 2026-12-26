@@ -104,18 +104,18 @@ export const preprocessorRepository: Record<string, Rule> = {
     patterns: [
       {
         name: scope('comment.line.single-quote'),
-        match: re`${BOL}\s*(').*$`,
+        match: re`${BOL}\s*+(').*$`,
         captures: { 1: named('punctuation.definition.comment') },
       },
       {
         name: scope('comment.block'),
-        match: re`${BOL}\s*(/').*('/)\s*$`,
+        match: re`${BOL}\s*+(/').*('/)\s*+$`,
         captures: { 1: named('punctuation.definition.comment'), 2: named('punctuation.definition.comment') },
       },
       {
         name: scope('comment.block'),
-        begin: re`${BOL}\s*(/')(?!.*'/)`,
-        end: re`('/)\s*$`,
+        begin: re`${BOL}\s*+(/')(?!.*'/)`,
+        end: re`('/)\s*+$`,
         beginCaptures: { 1: named('punctuation.definition.comment') },
         endCaptures: { 1: named('punctuation.definition.comment') },
       },
@@ -130,7 +130,7 @@ export const preprocessorRepository: Record<string, Rule> = {
    */
   'comment-leading': {
     name: scope('comment.block'),
-    match: re`${BOL}\s*(/')(.*?)('/)`,
+    match: re`${BOL}\s*+(/')(.*?)('/)`,
     captures: { 1: named('punctuation.definition.comment'), 3: named('punctuation.definition.comment') },
   },
 
@@ -143,7 +143,7 @@ export const preprocessorRepository: Record<string, Rule> = {
     patterns: [
       {
         name: scope('comment.block'),
-        match: re`(/')(?:(?!/').)*('/)\s*$`,
+        match: re`(/')(?:(?!/').)*('/)\s*+$`,
         captures: { 1: named('punctuation.definition.comment'), 2: named('punctuation.definition.comment') },
       },
       {
@@ -158,7 +158,7 @@ export const preprocessorRepository: Record<string, Rule> = {
     patterns: [
       // !define NAME(args) body — a legacy macro with arguments.
       {
-        match: re`${BOL}\s*((?:!define))${SP}+(${IDENT})(\()([^)]*)(\))${REST}`,
+        match: re`${BOL}\s*+((?:!define))${SP}++(${IDENT})(\()([^)]*)(\))${REST}`,
         captures: {
           1: directive,
           2: named('entity.name.function.macro'),
@@ -170,7 +170,7 @@ export const preprocessorRepository: Record<string, Rule> = {
       },
       // !definelong NAME(args) — its body runs to !enddefinelong.
       {
-        match: re`${BOL}\s*((?:!definelong))${SP}+(${IDENT})\b(?:(\()([^)]*)(\)))?${REST}`,
+        match: re`${BOL}\s*+((?:!definelong))${SP}++(${IDENT})\b(?:(\()([^)]*)(\)))?${REST}`,
         captures: {
           1: directive,
           2: named('entity.name.function.macro'),
@@ -182,7 +182,7 @@ export const preprocessorRepository: Record<string, Rule> = {
       },
       // !define NAME value — a legacy constant.
       {
-        match: re`${BOL}\s*((?:!define))${SP}+(${IDENT})\b${REST}`,
+        match: re`${BOL}\s*+((?:!define))${SP}++(${IDENT})\b${REST}`,
         captures: { 1: directive, 2: named('variable.other.constant'), 3: nested('#inline') },
       },
       // !$name = { … or [ … left open on its line: a JSON value over several
@@ -190,7 +190,7 @@ export const preprocessorRepository: Record<string, Rule> = {
       // (CodeIteratorAffectation upstream); VS Code's JSON grammar reads it up
       // to its closing bracket.
       {
-        begin: re`${BOL}\s*(!${SP}*(?:(?:local|global)\b)?)${SP}*(\$?)(${IDENT})${SP}*(\??=)${SP}*(?=[\[{])(?!.*[\]}]${SP}*$)`,
+        begin: re`${BOL}\s*+(!${SP}*+(?:(?:local|global)\b)?)${SP}*+(\$?)(${IDENT})${SP}*+(\??=)${SP}*+(?=[\[{])(?!.*[\]}]${SP}*+$)`,
         end: re`(?<=[\]}])`,
         beginCaptures: {
           1: directive,
@@ -203,7 +203,7 @@ export const preprocessorRepository: Record<string, Rule> = {
       },
       // ![local|global] [$]name [?]= expression
       {
-        match: re`${BOL}\s*(!${SP}*(?:(?:local|global)\b)?)${SP}*(\$?)(${IDENT})${SP}*(\??=)${REST}`,
+        match: re`${BOL}\s*+(!${SP}*+(?:(?:local|global)\b)?)${SP}*+(\$?)(${IDENT})${SP}*+(\??=)${REST}`,
         captures: {
           1: directive,
           2: named('variable.other punctuation.definition.variable'),
@@ -214,22 +214,22 @@ export const preprocessorRepository: Record<string, Rule> = {
       },
       // !ifdef / !ifndef take a name (or names joined by || and &&), !undef one name.
       {
-        match: re`${BOL}\s*((?:!ifn?def|!undef))\b${REST}`,
+        match: re`${BOL}\s*+((?:!ifn?def|!undef))\b${REST}`,
         captures: { 1: directive, 2: nested('#expression') },
       },
       // Directives followed by an expression.
       {
-        match: re`${BOL}\s*((?:!if|!elseif|!while|!return|!assert))\b${REST}`,
+        match: re`${BOL}\s*+((?:!if|!elseif|!while|!return|!assert))\b${REST}`,
         captures: { 1: directive, 2: nested('#expression') },
       },
       // Directives without arguments.
       {
-        match: re`${BOL}\s*((?:!else|!endif|!endwhile|!endfor|!endsub|!end${SP}*(?:function|definelong|procedure)))\b${REST}`,
+        match: re`${BOL}\s*+((?:!else|!endif|!endwhile|!endfor|!endsub|!end${SP}*+(?:function|definelong|procedure)))\b${REST}`,
         captures: { 1: directive, 2: nested('#inline') },
       },
       // !foreach $item in expression
       {
-        match: re`${BOL}\s*((?:!foreach))\b${SP}*(\$?)(${IDENT})?${SP}*((?:in)\b)?${REST}`,
+        match: re`${BOL}\s*+((?:!foreach))\b${SP}*+(\$?)(${IDENT})?${SP}*+((?:in)\b)?${REST}`,
         captures: {
           1: directive,
           2: named('variable.other punctuation.definition.variable'),
@@ -241,7 +241,7 @@ export const preprocessorRepository: Record<string, Rule> = {
       // !function / !procedure declarations, optionally unquoted or final,
       // with an optional one-line `!return`.
       {
-        match: re`${BOL}\s*(!${SP}*(?:(?:unquoted|final)${SP}+)*(?:function|procedure))${SP}+(\$?)(${IDENT})${SP}*(?:(\()([^)]*)(\)))?${SP}*(?:((?:!return))\b${REST})?`,
+        match: re`${BOL}\s*+(!${SP}*+(?:(?:unquoted|final)${SP}++)*(?:function|procedure))${SP}++(\$?)(${IDENT})${SP}*+(?:(\()([^)]*)(\)))?${SP}*+(?:((?:!return))\b${REST})?`,
         captures: {
           1: directive,
           2: named('entity.name.function punctuation.definition.variable'),
@@ -255,12 +255,12 @@ export const preprocessorRepository: Record<string, Rule> = {
       },
       // Directives whose argument is a path, a name or free text.
       {
-        match: re`${BOL}\s*((?:!include(?:url|_many|_once)?|!includedef|!includesub|!import|!startsub|!theme|!log|!dump_memory))\b${REST}`,
+        match: re`${BOL}\s*+((?:!include(?:url|_many|_once)?|!includedef|!includesub|!import|!startsub|!theme|!log|!dump_memory))\b${REST}`,
         captures: { 1: directive, 2: nested('#preprocessor-argument') },
       },
       // !option key value
       {
-        match: re`${BOL}\s*((?:!option))\b${SP}*(${IDENT})?${REST}`,
+        match: re`${BOL}\s*+((?:!option))\b${SP}*+(${IDENT})?${REST}`,
         captures: { 1: directive, 2: named('variable.other.option'), 3: nested('#expression') },
       },
     ],
@@ -276,7 +276,7 @@ export const preprocessorRepository: Record<string, Rule> = {
     patterns: [
       { name: scope('string.unquoted.path'), match: re`<[^>]*>` },
       {
-        match: re`\b((?i:from))\b${SP}*(.*)$`,
+        match: re`\b((?i:from))\b${SP}*+(.*)$`,
         captures: { 1: named('keyword.operator.word'), 2: named('string.unquoted.path') },
       },
       include('inline-preprocessor'),
@@ -316,14 +316,14 @@ export const preprocessorRepository: Record<string, Rule> = {
   'inline-preprocessor': {
     patterns: [
       {
-        match: re`(%)(${BUILTINS.map((b) => b.slice(1)).join('|')})(?=${SP}*\()`,
+        match: re`(%)(${BUILTINS.map((b) => b.slice(1)).join('|')})(?=${SP}*+\()`,
         captures: {
           1: named('support.function.builtin punctuation.definition.function'),
           2: named('support.function.builtin'),
         },
       },
       {
-        match: re`(\$)(${IDENT})(?=${SP}*\()`,
+        match: re`(\$)(${IDENT})(?=${SP}*+\()`,
         captures: {
           1: named('entity.name.function punctuation.definition.function'),
           2: named('entity.name.function'),

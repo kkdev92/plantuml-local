@@ -85,11 +85,11 @@ export const creoleRepository: Record<string, Rule> = {
       htmlStyle('strike|s|del', re`(?::(?:#[0-9a-fA-F]{6}|\w+))?`, 'markup.strikethrough'),
       htmlStyle('plain', ''),
       htmlStyle('back', re`(?::#?\w+(?:[-\\|/]#?\w+)?)?`),
-      htmlStyle('size', re`[\s:]+\d+${SP}*`),
-      htmlStyle('color', re`[\s:]+(?:#[0-9a-fA-F]{1,6}|#?\w+)${SP}*`),
+      htmlStyle('size', re`[\s:]+\d+${SP}*+`),
+      htmlStyle('color', re`[\s:]+(?:#[0-9a-fA-F]{1,6}|#?\w+)${SP}*+`),
       htmlStyle(
         'font',
-        re`(?:(?:${SP}+size${SP}*=${SP}*["\x{201C}\x{201D}]?\d+["\x{201C}\x{201D}]?|${SP}+color${SP}*=${SP}*["\x{201C}\x{201D}]?(?:#[0-9a-fA-F]{1,6}|\w+)["\x{201C}\x{201D}]?)+${SP}*|[\s:]+[^>/]+/?)`
+        re`(?:(?:${SP}++size${SP}*+=${SP}*+["\x{201C}\x{201D}]?\d+["\x{201C}\x{201D}]?|${SP}++color${SP}*+=${SP}*+["\x{201C}\x{201D}]?(?:#[0-9a-fA-F]{1,6}|\w+)["\x{201C}\x{201D}]?)+${SP}*+|[\s:]+[^>/]+/?)`
       ),
       htmlStyle('sup', ''),
       htmlStyle('sub', ''),
@@ -176,8 +176,8 @@ export const creoleRepository: Record<string, Rule> = {
    */
   'embedded-diagram': {
     name: scope('meta.embedded-diagram'),
-    begin: re`${BOL}\s*(\{\{)(board|creole|chronology|chen|chart|ditaa|ebnf|files|gantt|json|mindmap|nwdiag|packetdiag|regex|salt|uml|wbs|wire|yaml)?\s*$`,
-    end: endOr(re`${BOL}\s*(\}\})\s*$`),
+    begin: re`${BOL}\s*+(\{\{)(board|creole|chronology|chen|chart|ditaa|ebnf|files|gantt|json|mindmap|nwdiag|packetdiag|regex|salt|uml|wbs|wire|yaml)?\s*+$`,
+    end: endOr(re`${BOL}\s*+(\}\})\s*+$`),
     beginCaptures: { 1: named('punctuation.section.embedded.begin'), 2: named('keyword.control.diagram') },
     endCaptures: { 1: named('punctuation.section.embedded.end') },
     patterns: [include('embedded-diagram')],
@@ -188,8 +188,8 @@ export const creoleRepository: Record<string, Rule> = {
     patterns: [
       include('embedded-diagram'),
       {
-        begin: re`(?i)${BOL}\s*(<code>)${SP}*$`,
-        end: endOr(re`(?i)${BOL}\s*(</code>)${SP}*$`),
+        begin: re`(?i)${BOL}\s*+(<code>)${SP}*+$`,
+        end: endOr(re`(?i)${BOL}\s*+(</code>)${SP}*+$`),
         beginCaptures: { 1: named('entity.name.tag.creole') },
         endCaptures: { 1: named('entity.name.tag.creole') },
         contentName: scope('markup.raw.block'),
@@ -197,7 +197,7 @@ export const creoleRepository: Record<string, Rule> = {
       // Separators: ----, ====, ____, .... and the titled forms ==x==, --x--, ..x..
       {
         name: scope('meta.separator'),
-        match: re`${BOL}\s*(?:(==|--|\.\.|__)([^=\-._]*)(\1)|(-{4,}|={4,}|_{4,}|\.{4,}))${SP}*$`,
+        match: re`${BOL}\s*+(?:(==|--|\.\.|__)([^=\-._]*)(\1)|(-{4,}|={4,}|_{4,}|\.{4,}))${SP}*+$`,
         captures: {
           1: named('punctuation.separator'),
           2: named('markup.heading'),
@@ -206,16 +206,16 @@ export const creoleRepository: Record<string, Rule> = {
         },
       },
       {
-        match: re`${BOL}\s*(=+)(.+)$`,
+        match: re`${BOL}\s*+(=+)(.+)$`,
         captures: { 1: named('punctuation.definition.heading'), 2: named('markup.heading') },
       },
       {
-        match: re`${BOL}\s*(\*+|#+)(?=.)`,
+        match: re`${BOL}\s*+(\*+|#+)(?=.)`,
         captures: { 1: named('punctuation.definition.list.begin') },
       },
       // Tables: |= header | cell | with an optional <#color> in front.
       {
-        match: re`${BOL}\s*(<#\w+(?:,#?\w+)?>)?(\|.*\|)${SP}*$`,
+        match: re`${BOL}\s*+(<#\w+(?:,#?\w+)?>)?(\|.*\|)${SP}*+$`,
         captures: {
           1: named('constant.other.color'),
           2: {
@@ -224,7 +224,7 @@ export const creoleRepository: Record<string, Rule> = {
         },
       },
       // Trees: |_ item
-      { name: scope('punctuation.definition.list.begin'), match: re`${BOL}\s*(?:\|${SP}*)*\|_` },
+      { name: scope('punctuation.definition.list.begin'), match: re`${BOL}\s*+(?:\|${SP}*+)*\|_` },
     ],
   },
 };

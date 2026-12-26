@@ -49,7 +49,7 @@ const IGNORE_NEWPAGE = /^\s*ignore\s*newpage\s*$/i;
 export const DATA = /^\s*[@\\]start(?:json|yaml)\b/;
 
 /** A note's first line, capturing what follows the word `note`. */
-export const NOTE = /^\s*(?:&\s*)?\/?\s*(?:floating\s+)?[hr]?note\b(.*)$/i;
+export const NOTE = /^\s*(?:&\s*)?(?:\/\s*)?(?:floating\s+)?[hr]?note\b(.*)$/i;
 const NOTE_END = /^\s*end\s?[hr]?note\s*$/i;
 const BRACE_END = /^\s*\}\s*$/;
 /** `note "text" as N1`, which is one line. */
@@ -78,13 +78,13 @@ const COLOURS =
 const DESCRIBED =
   /^\s*(participant|person|artifact|actor\/?|folder|card|file|package|rectangle|hexagon|label|node|frame|cloud|action|process|database|queue|stack|storage|agent|usecase\/?|component|boundary|control|entity|interface|circle|collections|port(?:in|out)?)\s+[\p{L}\p{N}_.@]+(?![\p{L}\p{N}_.@])/iu;
 /** What may stand between that name and the description: a stereotype, a link, an order and a colour. */
-const BEFORE_DESCRIPTION = /^\s*(?:<<.*>>\s*)?(?:order\s+-?\d+\s*)?(?:\[\[.*\]\]\s*)?(?:#[^\s"“”[\]]+\s*)?(as\s*)?$/i;
+const BEFORE_DESCRIPTION = /^\s*(?:<<.*>>\s*)?(?:order\s+-?\d+\s*)?(?:\[\[(?:(?!\]\]).)*\]\]\s*)?(?:#[^\s"“”[\]]+\s*)?(as\s*)?$/i;
 const BRACKET_END = /^[^[\]]*\]\s*$/;
 const QUOTE_END = /["“”]\s*$/;
 
 /** The first line of a class, an object or a map with members, which hold a line each. */
 const MEMBERS =
-  /^\s*[-+#~]?\s*(?:interface|enum|annotation|(?:(?:abstract|static)\s+)?class|abstract|entity|protocol|struct|exception|metaclass|stereotype|dataclass|record|object|map)\s+[^\s\-.<>=:{].*\{\s*$/i;
+  /^\s*(?:[-+#~]\s*)?(?:interface|enum|annotation|(?:(?:abstract|static)\s+)?class|abstract|entity|protocol|struct|exception|metaclass|stereotype|dataclass|record|object|map)\s+[^\s\-.<>=:{].*\{\s*$/i;
 
 /**
  * A line only an activity diagram has, in its new syntax (`start`,

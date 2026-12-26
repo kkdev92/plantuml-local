@@ -20,7 +20,7 @@ const PLAYER = re`[\p{L}_][\p{L}\p{N}_.]*`;
 /** A player or state name in declarations (`@` allowed). */
 const CODE = re`[\p{L}\p{N}_.@]+`;
 const QUOTED = re`${DQ}${NOT_DQ}+${DQ}`;
-const STEREO = re`(?:${SP}*<<.+>>)?${SP}*`;
+const STEREO = re`(?:${SP}*+<<.+>>)?${SP}*+`;
 const NUMBER = re`-?[0-9]*\.?[0-9]+`;
 
 /**
@@ -47,7 +47,7 @@ function labelTail(index: number): Record<number, Rule> {
 function message(timeBefore: boolean, timeAfter: boolean): Rule {
   const time = (required: boolean): string => (required ? re`(@${TIME})` : re`(@${TIME})?`);
   return {
-    match: re`${BOL}\s*(${PLAYER})${time(timeBefore)}${SP}*(-+${STYLE}>)${SP}*(${PLAYER})${time(timeAfter)}${SP}*(?:(:)${SP}*(.*?))?${EOL}`,
+    match: re`${BOL}\s*+(${PLAYER})${time(timeBefore)}${SP}*+(-+${STYLE}>)${SP}*+(${PLAYER})${time(timeAfter)}${SP}*+(?:(:)${SP}*+(.*?))?${EOL}`,
     captures: {
       1: name,
       2: nested('#timing-at-time'),
@@ -70,7 +70,7 @@ export const timingRepository: Record<string, Rule> = {
    * are left out of this: rectangles are common in description diagrams.)
    */
   'timing-context': {
-    begin: re`(?i)(?=${BOL}\s*(?:compact${SP}+)?(?:robust|concise|clock|analog|digital|binary)${SP}+(?:${DQ}|${CODE}))`,
+    begin: re`(?i)(?=${BOL}\s*+(?:compact${SP}++)?(?:robust|concise|clock|analog|digital|binary)${SP}++(?:${DQ}|${CODE}))`,
     end: DIAGRAM_END_AHEAD,
     patterns: [
       include('comment'),
@@ -104,12 +104,12 @@ export const timingRepository: Record<string, Rule> = {
     patterns: [
       // hide time-axis (otherwise read as hiding an element named time-axis)
       {
-        match: re`(?i)${BOL}\s*(hide|manual)${SP}+(time.?axis)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(hide|manual)${SP}++(time.?axis)${SP}*+$`,
         captures: { 1: kw, 2: kw },
       },
       // WB@0 <-> @50 : {50 ms lag}
       {
-        match: re`${BOL}\s*(${PLAYER})?(@${TIME})${SP}*(<-+${STYLE}-*>)${SP}*(@${TIME})${SP}*(?:(:)${SP}*(.*?))?${EOL}`,
+        match: re`${BOL}\s*+(${PLAYER})?(@${TIME})${SP}*+(<-+${STYLE}-*>)${SP}*+(@${TIME})${SP}*+(?:(:)${SP}*+(.*?))?${EOL}`,
         captures: {
           1: name,
           2: nested('#timing-at-time'),
@@ -127,7 +127,7 @@ export const timingRepository: Record<string, Rule> = {
     patterns: [
       // [compact] robust|concise|rectangle ["Full" [<<s>>] as] CODE [<<s>>] [#color]
       {
-        match: re`(?i)${BOL}\s*(?:(compact)${SP}+)?(robust|concise|rectangle)${SP}+(?:(${QUOTED})(${STEREO})(as)${SP}+)?(${CODE})(${STEREO})(${COLORS})?${SP}*$`,
+        match: re`(?i)${BOL}\s*+(?:(compact)${SP}++)?(robust|concise|rectangle)${SP}++(?:(${QUOTED})(${STEREO})(as)${SP}++)?(${CODE})(${STEREO})(${COLORS})?${SP}*+$`,
         captures: {
           1: kw,
           2: type,
@@ -141,7 +141,7 @@ export const timingRepository: Record<string, Rule> = {
       },
       // [compact] clock ["Full" as] CODE with period N [pulse N] [offset N]
       {
-        match: re`(?i)${BOL}\s*(?:(compact)${SP}+)?(clock)${SP}+(?:(${QUOTED})${SP}+(as)${SP}+)?(${CODE})${SP}+(with)${SP}+(period)${SP}+([0-9]+(?:\.[0-9]+)?)(?:${SP}+(pulse)${SP}+([0-9]+(?:\.[0-9]+)?))?(?:${SP}+(offset)${SP}+([0-9]+(?:\.[0-9]+)?))?(${STEREO})$`,
+        match: re`(?i)${BOL}\s*+(?:(compact)${SP}++)?(clock)${SP}++(?:(${QUOTED})${SP}++(as)${SP}++)?(${CODE})${SP}++(with)${SP}++(period)${SP}++([0-9]+(?:\.[0-9]+)?)(?:${SP}++(pulse)${SP}++([0-9]+(?:\.[0-9]+)?))?(?:${SP}++(offset)${SP}++([0-9]+(?:\.[0-9]+)?))?(${STEREO})$`,
         captures: {
           1: kw,
           2: type,
@@ -160,7 +160,7 @@ export const timingRepository: Record<string, Rule> = {
       },
       // [compact] analog|digital "Full" [<<s>>] [between|from N and|to N] as CODE [<<s>>]
       {
-        match: re`(?i)${BOL}\s*(?:(compact)${SP}+)?(analog|digital)${SP}+(${QUOTED})(${STEREO})(?:(between|from)${SP}+(${NUMBER})${SP}+(and|to)${SP}+(${NUMBER})${SP}+)?(as)${SP}+(${CODE})(${STEREO})$`,
+        match: re`(?i)${BOL}\s*+(?:(compact)${SP}++)?(analog|digital)${SP}++(${QUOTED})(${STEREO})(?:(between|from)${SP}++(${NUMBER})${SP}++(and|to)${SP}++(${NUMBER})${SP}++)?(as)${SP}++(${CODE})(${STEREO})$`,
         captures: {
           1: kw,
           2: type,
@@ -177,7 +177,7 @@ export const timingRepository: Record<string, Rule> = {
       },
       // [compact] binary ["Full" [<<s>>] as] CODE [<<s>>], or a numeric player by code
       {
-        match: re`(?i)${BOL}\s*(?:(compact)${SP}+)?(binary|digital|analog)${SP}+(?:(${QUOTED})(${STEREO})(as)${SP}+)?(${CODE})(${STEREO})$`,
+        match: re`(?i)${BOL}\s*+(?:(compact)${SP}++)?(binary|digital|analog)${SP}++(?:(${QUOTED})(${STEREO})(as)${SP}++)?(${CODE})(${STEREO})$`,
         captures: {
           1: kw,
           2: type,
@@ -195,7 +195,7 @@ export const timingRepository: Record<string, Rule> = {
   'timing-mark': {
     patterns: [
       {
-        match: re`${BOL}\s*(@)(${TIME})(?:${SP}+((?i:as))${SP}+(:)([\p{L}\p{N}_.]+))?${SP}*$`,
+        match: re`${BOL}\s*+(@)(${TIME})(?:${SP}++((?i:as))${SP}++(:)([\p{L}\p{N}_.]+))?${SP}*+$`,
         captures: {
           1: named('keyword.operator.time'),
           2: timeCapture,
@@ -206,7 +206,7 @@ export const timingRepository: Record<string, Rule> = {
       },
       // `@newpage` is a sequence page break, not a player.
       {
-        match: re`${BOL}\s*(@)(?!(?i:newpage)\b)(${PLAYER})${SP}*$`,
+        match: re`${BOL}\s*+(@)(?!(?i:newpage)\b)(${PLAYER})${SP}*+$`,
         captures: { 1: named('keyword.operator.time'), 2: name },
       },
     ],
@@ -215,16 +215,16 @@ export const timingRepository: Record<string, Rule> = {
   'timing-setting': {
     patterns: [
       {
-        match: re`(?i)${BOL}\s*(time[-_ ]?axis)${SP}+(unit)${SP}+(${QUOTED})${EOL}`,
+        match: re`(?i)${BOL}\s*+(time[-_ ]?axis)${SP}++(unit)${SP}++(${QUOTED})${EOL}`,
         captures: { 1: kw, 2: kw, 3: nested('#string') },
       },
       {
-        match: re`(?i)${BOL}\s*(break)${SP}+(${TIME})${SP}+(to)${SP}+(${TIME})${EOL}`,
+        match: re`(?i)${BOL}\s*+(break)${SP}++(${TIME})${SP}++(to)${SP}++(${TIME})${EOL}`,
         captures: { 1: kw, 2: timeCapture, 3: kw, 4: timeCapture },
       },
       // scale 100 as 50 pixels, scale 5 s as 10 pixels
       {
-        match: re`(?i)${BOL}\s*(scale)${SP}+(\d+)(?:${SP}?([smhdy]))?${SP}+(as)${SP}+(\d+)${SP}+(pixels?)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(scale)${SP}++(\d+)(?:${SP}?([smhdy]))?${SP}++(as)${SP}++(\d+)${SP}++(pixels?)${SP}*+$`,
         captures: {
           1: kw,
           2: named('constant.numeric'),
@@ -236,7 +236,7 @@ export const timingRepository: Record<string, Rule> = {
       },
       // highlight 200 to 450 #Gold : caption
       {
-        match: re`(?i)${BOL}\s*(highlight)${SP}+(${TIME})${SP}+(to)${SP}+(${TIME})${SP}*(${COLORS})?${SP}*(?:(:)${SP}*(.*?))?${EOL}`,
+        match: re`(?i)${BOL}\s*+(highlight)${SP}++(${TIME})${SP}++(to)${SP}++(${TIME})${SP}*+(${COLORS})?${SP}*+(?:(:)${SP}*+(.*?))?${EOL}`,
         captures: {
           1: kw,
           2: timeCapture,
@@ -246,9 +246,9 @@ export const timingRepository: Record<string, Rule> = {
           ...labelTail(6),
         },
       },
-      { match: re`(?i)${BOL}\s*(mode)${SP}+(compact)${SP}*$`, captures: { 1: kw, 2: kw } },
+      { match: re`(?i)${BOL}\s*+(mode)${SP}++(compact)${SP}*+$`, captures: { 1: kw, 2: kw } },
       {
-        match: re`(?i)${BOL}\s*(use)${SP}*(date)${SP}*(format)${SP}*(${QUOTED})${SP}*$`,
+        match: re`(?i)${BOL}\s*+(use)${SP}*+(date)${SP}*+(format)${SP}*+(${QUOTED})${SP}*+$`,
         captures: { 1: kw, 2: kw, 3: kw, 4: nested('#string') },
       },
     ],
@@ -259,34 +259,34 @@ export const timingRepository: Record<string, Rule> = {
     patterns: [
       // WU is 100 pixels height
       {
-        match: re`(?i)${BOL}\s*(${CODE})${SP}+(is)${SP}+(\d+)${SP}+(pixels?)${SP}+(height)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(${CODE})${SP}++(is)${SP}++(\d+)${SP}++(pixels?)${SP}++(height)${SP}*+$`,
         captures: { 1: name, 2: kw, 3: named('constant.numeric'), 4: kw, 5: kw },
       },
       // WU ticks every 50, WU ticks num on multiple 10
       {
-        match: re`(?i)${BOL}\s*(${CODE})${SP}+(ticks)${SP}+(every|num${SP}+on${SP}+multiple)${SP}+([0-9]+)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(${CODE})${SP}++(ticks)${SP}++(every|num${SP}++on${SP}++multiple)${SP}++([0-9]+)${SP}*+$`,
         captures: { 1: name, 2: kw, 3: kw, 4: named('constant.numeric') },
       },
       // WU has "Long label" as Short
       {
-        match: re`(?i)${BOL}\s*(${CODE})${SP}+(has)${SP}+(${QUOTED})${SP}+(as)${SP}+(${CODE})${SP}*$`,
+        match: re`(?i)${BOL}\s*+(${CODE})${SP}++(has)${SP}++(${QUOTED})${SP}++(as)${SP}++(${CODE})${SP}*+$`,
         captures: { 1: name, 2: kw, 3: nested('#string'), 4: kw, 5: named('constant.other.state') },
       },
       // WU has Idle,Waiting,Busy
       {
-        match: re`(?i)${BOL}\s*(${CODE})${SP}+(has)${SP}+([-\p{L}\p{N}_.@]+(?:,[-\p{L}\p{N}_.@]+)*)${SP}*$`,
+        match: re`(?i)${BOL}\s*+(${CODE})${SP}++(has)${SP}++([-\p{L}\p{N}_.@]+(?:,[-\p{L}\p{N}_.@]+)*)${SP}*+$`,
         captures: { 1: name, 2: kw, 3: nested('#timing-state-list') },
       },
       // WU is Idle #color : comment. The engine also accepts `WUisIdle`; a
       // space is required before `is` here so that a line of another UML
       // diagram with "is" inside a word is not taken for a state change.
       {
-        match: re`(?i)${BOL}\s*(${PLAYER})${SP}+(is)(?:${SP}+|(?=${DQ}|\{))(${STATE})${SP}*(${COLORS})?${SP}*(?:(:)${SP}*(.*?))?${EOL}`,
+        match: re`(?i)${BOL}\s*+(${PLAYER})${SP}++(is)(?:${SP}++|(?=${DQ}|\{))(${STATE})${SP}*+(${COLORS})?${SP}*+(?:(:)${SP}*+(.*?))?${EOL}`,
         captures: { 1: name, 2: kw, 3: nested('#timing-state'), 4: named('constant.other.color'), ...labelTail(5) },
       },
       // 100 is Idle — a state change at a time, inside an @player block
       {
-        match: re`(?i)${BOL}\s*(${TIME})${SP}*(is)(?:${SP}+|(?=${DQ}|\{))(${STATE})${SP}*(${COLORS})?${SP}*(?:(:)${SP}*(.*?))?${EOL}`,
+        match: re`(?i)${BOL}\s*+(${TIME})${SP}*+(is)(?:${SP}++|(?=${DQ}|\{))(${STATE})${SP}*+(${COLORS})?${SP}*+(?:(:)${SP}*+(.*?))?${EOL}`,
         captures: {
           1: timeCapture,
           2: kw,

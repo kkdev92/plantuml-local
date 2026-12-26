@@ -33,8 +33,8 @@ function dataBody(kind: 'json' | 'yaml', embedded: string): Rule {
       ...(kind === 'json' ? [include('data-hash-line')] : []),
       include('data-header'),
       {
-        begin: re`${BOL}(?=\s*\S)`,
-        while: re`${BOL}(?!\s*[@\\]end)`,
+        begin: re`${BOL}(?=\s*+\S)`,
+        while: re`${BOL}(?!\s*+[@\\]end)`,
         contentName: `meta.embedded.block.${kind} ${scope('meta.data')} ${scope(`meta.data.${kind}`)}`,
         patterns: [{ include: embedded }],
       },
@@ -48,7 +48,7 @@ export const dataRepository: Record<string, Rule> = {
 
   /** #highlight "a" / "b" / * <<stereotype>> */
   'data-highlight': {
-    match: re`${BOL}(#highlight)${SP}+([^<>]+?)${SP}*(<<.*>>)?${SP}*$`,
+    match: re`${BOL}(#highlight)${SP}+([^<>]+?)${SP}*+(<<.*>>)?${SP}*+$`,
     captures: {
       1: kw,
       2: {
@@ -70,21 +70,21 @@ export const dataRepository: Record<string, Rule> = {
   'data-header': {
     patterns: [
       {
-        match: re`${BOL}\s*(title)${SP}+(.*?)${EOL}`,
+        match: re`${BOL}\s*+(title)${SP}++(.*?)${EOL}`,
         captures: { 1: kw, 2: nested('#label') },
       },
       include('scale'),
       {
-        match: re`${BOL}\s*(skin)${SP}+(.*?)${SP}*$`,
+        match: re`${BOL}\s*+(skin)${SP}++(.*?)${SP}*+$`,
         captures: { 1: kw, 2: named('support.constant.skin') },
       },
       include('skinparam'),
       {
-        match: re`${BOL}\s*(hide)${SP}+(.*?)${SP}*$`,
+        match: re`${BOL}\s*+(hide)${SP}++(.*?)${SP}*+$`,
         captures: { 1: kw, 2: nested('#hide-show-target') },
       },
       {
-        match: re`${BOL}\s*(!pragma|!assume)${SP}+(.*?)${SP}*$`,
+        match: re`${BOL}\s*+(!pragma|!assume)${SP}++(.*?)${SP}*+$`,
         captures: { 1: named('keyword.control.directive'), 2: nested('#skinparam-value') },
       },
     ],

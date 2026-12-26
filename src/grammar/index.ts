@@ -17,7 +17,7 @@ import { mindmapRepository } from './mindmap';
 import { networkRepository } from './network';
 import { notesRepository } from './notes';
 import { afterLeadingComment, plantumlGrammar } from './plantuml';
-import { asciiWhitespace, include, merge, type Grammar, type Rule } from './rules';
+import { asciiWhitespace, include, merge, withoutLongRuns, type Grammar, type Rule } from './rules';
 import { saltRepository } from './salt';
 import { sequenceRepository } from './sequence';
 import { stateRepository } from './state';
@@ -100,7 +100,7 @@ const OTHER_KINDS = [
 export const grammars: readonly { file: string; grammar: Grammar }[] = [
   {
     file: 'plantuml.tmLanguage.json',
-    grammar: plantumlGrammar(
+    grammar: withoutLongRuns(plantumlGrammar(
       merge(
         commonRepository,
         creoleRepository,
@@ -123,7 +123,7 @@ export const grammars: readonly { file: string; grammar: Grammar }[] = [
         { 'uml-body': body('diagram-uml'), 'diagram-uml': umlLine },
         Object.fromEntries(OTHER_KINDS.map((kind) => [`${kind}-body`, body(`diagram-${kind}`)]))
       )
-    ),
+    )),
   },
   { file: 'markdown-plantuml.tmLanguage.json', grammar: markdownInjectionGrammar },
   { file: 'markdown-plantuml-fallback.tmLanguage.json', grammar: markdownFallbackGrammar },

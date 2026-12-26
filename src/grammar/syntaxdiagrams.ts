@@ -19,10 +19,10 @@ export const syntaxDiagramRepository: Record<string, Rule> = {
       include('preprocessor'),
       include('common-commands'),
       // (* comment *) filling the line
-      { name: comment, match: re`${BOL}\s*\(\*.*\*\)${SP}*$` },
+      { name: comment, match: re`${BOL}\s*+\(\*.*\*\)${SP}*+$` },
       // name = definition ;  (possibly over several lines, with comments around the name)
       {
-        begin: re`${BOL}\s*(?:(\(\*.*?\*\))${SP}*)?(${RULE_NAME})${SP}*(?:(\(\*.*?\*\))${SP}*)?(=)`,
+        begin: re`${BOL}\s*+(?:(\(\*.*?\*\))${SP}*+)?(${RULE_NAME})${SP}*+(?:(\(\*.*?\*\))${SP}*+)?(=)`,
         end: endOr(re`;`),
         beginCaptures: {
           1: named('comment.block'),
@@ -36,13 +36,13 @@ export const syntaxDiagramRepository: Record<string, Rule> = {
       // (** note **) and (* comment *) over several lines
       {
         name: comment,
-        begin: re`${BOL}\s*\(\*\*`,
-        end: endOr(re`\*\*\)${SP}*$`),
+        begin: re`${BOL}\s*+\(\*\*`,
+        end: endOr(re`\*\*\)${SP}*+$`),
       },
       {
         name: comment,
-        begin: re`${BOL}\s*\(\*`,
-        end: endOr(re`\*\)${SP}*$`),
+        begin: re`${BOL}\s*+\(\*`,
+        end: endOr(re`\*\)${SP}*+$`),
       },
     ],
   },
@@ -84,7 +84,7 @@ export const syntaxDiagramRepository: Record<string, Rule> = {
       // At least one character: a match of nothing on a blank line would
       // make the tokenizer drop the diagram.
       {
-        match: re`${BOL}\s*(\S.*?)${EOL}`,
+        match: re`${BOL}\s*+(\S.*?)${EOL}`,
         captures: { 1: { name: scope('string.regexp'), patterns: [include('regex-pattern')] } },
       },
     ],

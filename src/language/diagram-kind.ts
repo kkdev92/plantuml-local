@@ -43,7 +43,7 @@ const MARKERS: readonly (readonly [DiagramKind, readonly RegExp[]])[] = [
       /^\s*==.*==\s*$/,
       // Messages from or to outside the diagram: `[-> A`, `A ->]`.
       /^\s*\[[ox]?[-<]/,
-      /-+>{1,2}[ox]?\s*\](?:\s*:|\s*$)/,
+      /->{1,2}[ox]?\s*\]\s*(?::|$)/,
     ],
   ],
   [

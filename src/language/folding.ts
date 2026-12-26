@@ -46,7 +46,7 @@ const SECTIONS: readonly { open: Pick<RegExp, 'test'>; close: RegExp }[] = [
   PROCEDURE,
   { open: /^\s*(?:#\S+?:)?if\s*[("]/i, close: /^\s*end\s*if\b/i },
   { open: /^\s*(?:#\S+?:)?while\s*\(/i, close: /^\s*(?:end\s*while|while\s*end)\b/i },
-  { open: /^\s*fork\s*;?\s*$/i, close: /^\s*(?:end\s*(?:fork|merge)|fork\s*end)\b/i },
+  { open: /^\s*fork\s*(?:;\s*)?$/i, close: /^\s*(?:end\s*(?:fork|merge)|fork\s*end)\b/i },
   // Sequence groups: `end`, or `end` and a word that names no other block.
   {
     open: /^\s*(?:&\s*)?(?:opt|alt|loop|par2?|break|critical|group|partition)(?:#\w+)?(?:\s|$)/i,

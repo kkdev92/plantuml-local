@@ -344,7 +344,7 @@ function commentText(line: string): string {
 }
 
 /** What Java's String.trim takes off the end of a path, and the no-break space (getTrimmed). */
-const TRAILING = /[\0-\x20\xa0]+$/;
+const TRAILING = /(?<![\0-\x20\xa0])[\0-\x20\xa0]+$/;
 
 /**
  * The target and selector of an include line (EaterInclude,

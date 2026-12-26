@@ -42,14 +42,14 @@ export const SUPPORTED_DIAGRAMS: readonly DiagramKind[] = [
 ];
 
 const diagramEnd = {
-  end: re`${BOL}\s*([@\\]end)(\S*)(.*)$`,
+  end: re`${BOL}\s*+([@\\]end)(\S*)(.*)$`,
   endCaptures: { 1: named('keyword.control.diagram'), 2: named('keyword.control.diagram') },
 };
 
 function diagram(kind: DiagramKind): Rule {
   return {
     name: scope(`meta.diagram.${kind.names[0]}`),
-    begin: re`${BOL}\s*([@\\]start)((?i:${kind.names.join('|')}))(.*)$`,
+    begin: re`${BOL}\s*+([@\\]start)((?i:${kind.names.join('|')}))(.*)$`,
     beginCaptures: {
       1: named('keyword.control.diagram'),
       2: named('keyword.control.diagram'),
@@ -63,7 +63,7 @@ function diagram(kind: DiagramKind): Rule {
 /** Everything else after `@start`: the engine reports it as unsupported. */
 const unsupportedDiagram: Rule = {
   name: scope('meta.diagram.unsupported'),
-  begin: re`${BOL}\s*([@\\]start)(\S+)(.*)$`,
+  begin: re`${BOL}\s*+([@\\]start)(\S+)(.*)$`,
   beginCaptures: {
     1: named('keyword.control.diagram'),
     2: named('invalid.illegal.unsupported-diagram'),
@@ -79,7 +79,7 @@ const unsupportedDiagram: Rule = {
  */
 export function afterLeadingComment(body: string): Rule {
   return {
-    begin: re`${BOL}\s*(/')(.*?)('/)`,
+    begin: re`${BOL}\s*+(/')(.*?)('/)`,
     beginCaptures: {
       0: named('comment.block'),
       1: named('punctuation.definition.comment'),

@@ -132,10 +132,12 @@ const LETTER_OR_DIGIT = /^[\p{L}\p{Nd}]$/u;
 function beforeStart(line: string): string | null {
   let inside = false;
   for (let at = 0; at < line.length; at++) {
-    if (directiveAt(line, at, 'start') !== -1) {
+    const char = line.charAt(at);
+    // Inside white space, what follows it was looked at from its start.
+    const inSpace = at > 0 && WHITESPACE.has(char) && WHITESPACE.has(line.charAt(at - 1));
+    if (!inSpace && directiveAt(line, at, 'start') !== -1) {
       return line.slice(0, at);
     }
-    const char = line.charAt(at);
     if (inside) {
       inside = char !== '>';
     } else if (char === '<') {
@@ -250,7 +252,7 @@ function startsubName(line: string): string | null {
   if (!STARTSUB.test(line)) {
     return null;
   }
-  const rest = line.replace(/[\0-\x20\xa0]+$/, '').replace(STARTSUB, '');
+  const rest = line.replace(/(?<![\0-\x20\xa0])[\0-\x20\xa0]+$/, '').replace(STARTSUB, '');
   let at = 0;
   while (at < rest.length && WHITESPACE.has(rest.charAt(at))) {
     at += 1;
