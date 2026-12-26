@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   different one until the new one was ready, or, with `onSave` and `manual`,
   until the next refresh. In a document of more than 200 diagrams, `onSave`
   and `manual` also drew some of them again too early.
+- Updating the image links of a document no longer adds a second image when
+  the marked one is written as a reference definition, or its marker with a
+  character reference such as `&#35;`. A definition that leads to another
+  file is left alone, and its line is named.
 - **The preview of a PlantUML file stays on its diagram.** Closing the file
   and opening it again, undoing after the whole file was deleted, or editing
   the diagram's `@startuml` line could leave the preview asking for the

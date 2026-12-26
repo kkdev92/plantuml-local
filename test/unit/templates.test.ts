@@ -33,7 +33,7 @@ describe('templatePlace in a Markdown document', () => {
     const blocks = findPlantUmlBlocks(result);
     expect(blocks.map((block) => block.name)).toEqual(['orders', 'sequence-diagram']);
     expect(managedReferenceOf(result.split('\n'), blocks[0]!)).toEqual({
-      line: 4, alt: 'Order flow', target: 'images/orders.svg#plantuml-local',
+      line: 4, alt: 'Order flow', target: 'images/orders.svg#plantuml-local', path: 'images/orders.svg',
     });
     expect(result.startsWith(text)).toBe(true);
     expect(planReferenceEdits(result, new Set(['orders', 'sequence-diagram']), 'images')).toEqual([

@@ -12,6 +12,9 @@ import { findPlantUmlBlocks, readImageLine, unescapeMarkdown, type PlantUmlBlock
  * block. The fragment marks the line as this extension's (see
  * {@link EXPORT_FRAGMENT}), and only marked lines are ever rewritten:
  * everything a person wrote by hand is out of bounds by construction.
+ * What marks an image is where it leads, as Markdown reads it: an editor
+ * may have written the fragment another way, or moved the target to a
+ * reference definition.
  * On a marked line that holds for the words too: a description written
  * in place of the name and a title after the target stay as written, and
  * only the target is led to where the file is now.
@@ -66,14 +69,14 @@ function imagePath(unescaped: string): string | null {
   return path === '' || /^(?:[A-Za-z][A-Za-z0-9+.-]*:|[/\\])/.test(path) ? null : path;
 }
 
-/** A backslash can escape the marker's #. Strip the fragment after reading Markdown. */
-export function managedImagePath(target: string): string | null {
-  const unescaped = unescapeMarkdown(target);
-  return unescaped.endsWith(EXPORT_FRAGMENT) ? imagePath(unescaped.slice(0, -EXPORT_FRAGMENT.length)) : null;
+/** `destination`, as Markdown reads it, without this extension's marker, or null when it has none. */
+function withoutMarker(destination: string): string | null {
+  return destination.endsWith(EXPORT_FRAGMENT) ? destination.slice(0, -EXPORT_FRAGMENT.length) : null;
 }
 
-function sameImage(target: string, wanted: string): boolean {
-  const existing = imagePath(target);
+/** Whether `destination`, as Markdown reads it, leads to the image at `wanted`, marked or not. */
+function sameImage(destination: string, wanted: string): boolean {
+  const existing = imagePath(withoutMarker(destination) ?? destination);
   const expected = imagePath(wanted);
   return existing !== null && expected !== null && posix.normalize(existing) === posix.normalize(expected);
 }
@@ -83,7 +86,7 @@ function targetPath(directory: string, name: string): string {
   // Keep URI delimiters, escapes and Markdown character references in
   // folder names literal. The managed fragment is added separately.
   const path = process.platform === 'win32' ? directory.replaceAll('\\', '/') : directory;
-  const trimmed = path.replace(/\/+$/, '').replace(/[%#?&<>:\\\t\r\n]/g, encodeURIComponent);
+  const trimmed = path.replace(/(?<!\/)\/+$/, '').replace(/[%#?&<>:\\\t\r\n]/g, encodeURIComponent);
   return trimmed === '' || trimmed === '.' ? `${name}.svg` : `${trimmed}/${name}.svg`;
 }
 
@@ -99,9 +102,9 @@ function written(target: string): string {
   return /[ ()]/.test(target) ? `<${target}>` : target;
 }
 
-/** The name a marked target was written for: its file, without the extension. */
-function nameIn(target: string): string {
-  const file = target.slice(target.lastIndexOf('/') + 1, -EXPORT_FRAGMENT.length);
+/** The name the target `path` was written for: its file, without the extension. */
+function nameIn(path: string): string {
+  const file = path.slice(path.lastIndexOf('/') + 1);
   const dot = file.lastIndexOf('.');
   return dot < 0 ? file : file.slice(0, dot);
 }
@@ -132,6 +135,16 @@ function insideContainer(container: string): (line: string) => string | null {
 }
 
 /**
+ * An empty line for between `container` and `next`, a line outside it: with
+ * the markers of the quotes around the container that `next` goes on with,
+ * which a line without them would end.
+ */
+function emptyLineBefore(next: string, container: string): string {
+  const outer = [...container.matchAll(/>/g)].map(({ index }) => container.slice(0, index + 1)).reverse();
+  return outer.find((markers) => insideContainer(markers)(next) !== null) ?? '';
+}
+
+/**
  * The slot of `block`: the first non-blank line after its closing fence,
  * within its container, and that line as the container sees it — or, with
  * no such line, the line the container ends before and null.
@@ -147,11 +160,15 @@ function slotOf(lines: readonly string[], block: PlantUmlBlock): { slot: number;
   return { slot, occupant: (lines[slot] ?? '').replace(/^[ \t>]+/, '') };
 }
 
-/** A marked image reference: the line it is on (counting from 0), its alt text, and its target as written. */
+/** A marked image reference: the line it is on (counting from 0), and where it leads. */
 export interface ManagedReference {
   line: number;
-  alt: string;
+  /** Its description as written; absent where its line is not one that can be rewritten. */
+  alt?: string;
+  /** Its target as written, or as the reference definition it goes through gives it. */
   target: string;
+  /** The path it leads to, relative to the document, or null for a target that is none. */
+  path: string | null;
 }
 
 /**
@@ -166,37 +183,50 @@ export function managedReferenceOf(lines: readonly string[], block: PlantUmlBloc
   }
   const { slot, occupant } = slotOf(lines, block);
   const image = occupant === null ? null : readImageLine(occupant);
-  return image === null || !image.target.endsWith(EXPORT_FRAGMENT)
-    ? null
-    : { line: slot, alt: image.alt, target: image.target };
+  const leads = withoutMarker(image === null ? (block.followingImage ?? '') : unescapeMarkdown(image.target));
+  if (leads === null) {
+    return null;
+  }
+  // A literal ? or # ends the path. Only an encoded one names a file.
+  const path = imagePath(leads);
+  return image === null
+    ? { line: slot, target: block.followingImage ?? '', path }
+    : { line: slot, alt: image.alt, target: image.target, path };
 }
 
 /**
- * Whether the slot of `block` holds a marked reference that
- * {@link readImageLine} does not read: a paragraph that starts as an image
- * and carries the marker, but runs over lines, goes on after the image or
- * is cut short. Such a line is neither rewritten, which would be a guess,
- * nor given a reference above it, which would show the diagram twice.
+ * Where the slot of `block` holds the marker of a reference that
+ * {@link readImageLine} does not read: in the text of a paragraph that
+ * starts as an image but runs over lines, goes on after the image or is cut
+ * short, or in the reference definition its image goes through. Null for no
+ * such reference. It is neither rewritten — which would be a guess, or
+ * change the other images of a definition — nor given a reference above it,
+ * which would show the diagram twice.
  */
-function unreadIn(lines: readonly string[], block: PlantUmlBlock, slot: number, occupant: string | null): boolean {
+function unreadIn(
+  lines: readonly string[],
+  block: PlantUmlBlock,
+  slot: number,
+  occupant: string | null
+): 'text' | 'definition' | null {
   if (occupant === null || !/^\s*!\[/.test(occupant)) {
-    return false;
+    return null;
   }
-  const end = block.followingParagraph?.[1] ?? slot;
-  for (let at = slot; at < end; at++) {
-    if (lines[at]?.includes(EXPORT_FRAGMENT) === true) {
-      return true;
-    }
+  const paragraph = lines.slice(slot, block.followingParagraph?.[1] ?? slot);
+  if (paragraph.some((line) => unescapeMarkdown(line).includes(EXPORT_FRAGMENT))) {
+    return 'text';
   }
-  return false;
+  return withoutMarker(block.followingImage ?? '') === null ? null : 'definition';
 }
 
 /**
  * The lines, counting from 0, of the marked references after the blocks
- * named in `exportedNames` that {@link planReferenceEdits} left as they
- * are because it could not read them.
+ * named in `exportedNames`, exported to `directory`, that
+ * {@link planReferenceEdits} left as they are because it could not read
+ * them. One that goes through a reference definition to the very file is
+ * as it should be.
  */
-export function unreadReferences(text: string, exportedNames: ReadonlySet<string>): number[] {
+export function unreadReferences(text: string, exportedNames: ReadonlySet<string>, directory: string): number[] {
   const lines = splitLines(text);
   const unread: number[] = [];
   for (const block of findPlantUmlBlocks(text)) {
@@ -204,7 +234,12 @@ export function unreadReferences(text: string, exportedNames: ReadonlySet<string
       continue;
     }
     const { slot, occupant } = slotOf(lines, block);
-    if (occupant !== null && unreadIn(lines, block, slot, occupant) && readImageLine(occupant) === null) {
+    if (occupant !== null && readImageLine(occupant) !== null) {
+      continue;
+    }
+    const marker = unreadIn(lines, block, slot, occupant);
+    const { followingImage = '' } = block;
+    if (marker === 'text' || (marker === 'definition' && !sameImage(followingImage, targetPath(directory, block.name)))) {
       unread.push(slot);
     }
   }
@@ -243,8 +278,13 @@ export function planReferenceEdits(
     // within the block's container.
     const { slot, occupant } = slotOf(lines, block);
     const image = occupant === null ? null : readImageLine(occupant);
+    // A reference definition or a wrapped description can supply the
+    // image without an editable destination on this line. The parser has
+    // already decoded its Markdown escapes and entities.
+    const leads = image === null ? block.followingImage : unescapeMarkdown(image.target);
+    const marked = withoutMarker(leads ?? '');
 
-    if (image !== null && image.target.endsWith(EXPORT_FRAGMENT)) {
+    if (image !== null && marked !== null) {
       // Ours. Lead it to the file only if the name or directory moved under
       // it, keeping the rest of the line. The description moves with the
       // name while it is the name the export wrote, the file's; one written
@@ -252,7 +292,7 @@ export function planReferenceEdits(
       if (image.target !== wanted) {
         const line = lines[slot] ?? '';
         const shift = line.length - (occupant ?? line).length;
-        const alt = image.alt === nameIn(image.target) ? block.name : image.alt;
+        const alt = image.alt === nameIn(marked) ? block.name : image.alt;
         const afterAlt = shift + image.altStart + image.alt.length;
         edits.push({
           kind: 'replace-line',
@@ -269,25 +309,21 @@ export function planReferenceEdits(
       continue;
     }
 
-    // A reference definition or a wrapped description can supply the
-    // same image without an editable destination on this line. The
-    // parser has already decoded its Markdown escapes and entities.
-    const source = image === null ? block.followingImage : unescapeMarkdown(image.target);
-    if (source !== undefined && sameImage(source, targetPath(directory, block.name))) {
+    if (leads !== undefined && sameImage(leads, targetPath(directory, block.name))) {
       // A hand-written reference to the very file this block exports to.
       // It renders the same image; adding a managed line above it would
       // show the diagram twice everywhere but the preview.
       continue;
     }
 
-    if (image === null && unreadIn(lines, block, slot, occupant)) {
+    if (image === null && unreadIn(lines, block, slot, occupant) !== null) {
       continue;
     }
 
     // Empty slot (or occupied by unrelated content): insert after the
     // fence, keeping one blank line on each side that needs one. Inside a
     // block quote, the blank lines keep the quote's marker; a line right
-    // after the quote gets a plain one, or it would join the reference's
+    // after the quote gets one without it, or it would join the reference's
     // paragraph inside the quote.
     const blank = container.trimEnd();
     const next = lines[block.closeLine + 1];
@@ -296,7 +332,7 @@ export function planReferenceEdits(
       next === undefined || next.trim() === '' || nextBody?.trim() === ''
         ? ''
         : nextBody === null
-          ? '\n'
+          ? `\n${emptyLineBefore(next, container)}`
           : `\n${blank}`;
     edits.push({
       kind: 'insert-after',

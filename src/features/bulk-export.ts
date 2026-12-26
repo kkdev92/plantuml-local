@@ -425,7 +425,7 @@ export function registerExportAll(module: ModuleBuilder): void {
       const edits = planReferenceEdits(document.text, exported, directory);
       // A marked link the plan could not read was left as it is: said by
       // its line, as it is numbered once the edits are in.
-      const unread = unreadReferences(document.text, exported).map((line) => lineAfterEdits(edits, line + 1));
+      const unread = unreadReferences(document.text, exported, directory).map((line) => lineAfterEdits(edits, line + 1));
 
       const extra: string[] = [];
       let applyFailed = false;

@@ -4,7 +4,7 @@ import { isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { artifactKey, sameKey, type ArtifactKey, type ArtifactRecord } from './history';
 import { RENDER_CONTRACT, type InputManifest, type Palette, type RendererIdentity } from './manifest';
 import type { DrawnFrom, InputChange } from './recheck';
-import { managedImagePath, managedReferenceOf } from './references';
+import { managedReferenceOf } from './references';
 import type { ReplayReason } from './replay';
 
 /**
@@ -367,12 +367,10 @@ export async function checkFreshness(
       if (reference === null) {
         continue;
       }
-      // A literal ? or # ends the path. Only an encoded one names a file.
-      const path = managedImagePath(reference.target);
       const problem: ReferenceProblem['problem'] | null =
-        path === null
+        reference.path === null
           ? 'invalid'
-          : deps.resolve(document, path) !== each.output
+          : deps.resolve(document, reference.path) !== each.output
             ? 'elsewhere'
             : there.get(each.output) === true
               ? null

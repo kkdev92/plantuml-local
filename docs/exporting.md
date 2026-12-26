@@ -135,7 +135,8 @@ brackets — say what the diagram shows, for a reader who cannot see it — and 
 title after the path are kept as written, and only the path is rewritten. A
 description that is still the name the export wrote follows the block when you
 rename it. A marked reference that is not one image on a line of its own — it
-runs over two lines, or text follows it — is left as it is and named in the
+runs over two lines, text follows it, or its path is in a reference definition
+and leads to another file — is left as it is and named in the
 summary, rather than given a second reference above it. The update command is
 idempotent: running it twice changes nothing, and one Undo reverts whatever it
 wrote. A block inside a block quote or a list item gets its reference inside

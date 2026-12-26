@@ -385,7 +385,8 @@ export function findPlantUmlBlocks(text: string): PlantUmlBlock[] {
       container: token.level === 0 ? '' : containerOf(opening.slice(0, Math.max(opening.indexOf(token.markup), 0))),
       // The parser counts the opening and any closing line in its map,
       // but neither in the content. A fence indented as code is content.
-      closed: end - openLine === held.length + 2,
+      // An empty last line of the document is not in the content either.
+      closed: end - openLine === held.length + 2 && !/^[ \t>]*$/.test(lines[end - 1] ?? ''),
     });
   }
 
