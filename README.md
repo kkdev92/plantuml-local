@@ -399,9 +399,9 @@ That's it — no Java runtime, no Graphviz install, no external tools.
 > and 1.96 before that. Older installations keep the version they have and stop
 > receiving updates.
 
-CI runs the test suite on Windows, macOS and Linux (x64 on Windows and Linux,
-ARM64 on macOS). The extension is plain JavaScript and WebAssembly, so other
-combinations are expected to work; please open an issue if one does not.
+CI runs the test suite on Windows, macOS and Linux, on x64. The extension is
+plain JavaScript and WebAssembly, so it is expected to work on ARM64 as well;
+please open an issue if it does not.
 
 In a remote window (WSL, a Dev Container, SSH), PlantUML Local is installed on
 the remote machine and runs there, so that is where diagrams are rendered and
