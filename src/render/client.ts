@@ -4,6 +4,7 @@ import { Worker } from 'node:worker_threads';
 import { DEFAULT_MAX_SVG_SIZE, RENDER_TIMEOUT_MS, WORKER_IDLE_TIMEOUT_MS } from '../core/constants';
 import { englishMessages, RENDER_STOPS, type MessageLocalizer } from '../core/messages';
 import { recognizeGraphvizCrash } from './engine-error';
+import { asWritten, forEngine, isCutShort, pathAsWritten } from './no-break-spaces';
 import type {
   DrawnElements,
   IncludeLoader,
@@ -71,6 +72,8 @@ interface Pending {
   reject: (error: Error) => void;
   request: RenderRequestMessage;
   load: IncludeLoader | undefined;
+  /** The texts the engine was given otherwise than they are written (no-break-spaces.ts). */
+  written: string[];
   /** When it was asked for, on the clock of `performance.now()`. */
   asked: number;
   /**
@@ -123,12 +126,13 @@ export class RendererClient {
       const id = this.nextId++;
       const request: RenderRequestMessage = {
         id,
-        source,
+        source: forEngine(source),
         dark,
         maxSvgSize: this.maxSvgSize(),
         includes: load !== undefined,
       };
-      this.pending.set(id, { resolve, reject, request, load, asked: performance.now(), turn: undefined });
+      const written = request.source === source ? [] : [source];
+      this.pending.set(id, { resolve, reject, request, load, written, asked: performance.now(), turn: undefined });
       this.timeOldest();
       this.stopIdleTimer();
       try {
@@ -387,11 +391,16 @@ export class RendererClient {
       this.logTime(message.id, entry);
       const libraries = message.libraries ?? [];
       if (message.error !== undefined) {
-        entry.reject(new RenderFailure(message.error, libraries));
+        entry.reject(new RenderFailure(asWritten(message.error), libraries));
         return;
       }
-      const svg = message.svg ?? '';
-      entry.resolve(message.elements === undefined ? { svg, libraries } : { svg, libraries, elements: message.elements });
+      const svg = asWritten(message.svg ?? '');
+      if (isCutShort(svg)) {
+        const inC4 = libraries.some(({ library }) => library === 'c4');
+        entry.reject(new RenderFailure(inC4 ? RENDER_STOPS.cutShortInC4 : RENDER_STOPS.cutShort, libraries));
+      } else {
+        entry.resolve(message.elements === undefined ? { svg, libraries } : { svg, libraries, elements: message.elements });
+      }
       if (recognizeGraphvizCrash(svg)) {
         // The diagram keeps the engine's report; the renders queued behind
         // it would get the same one, so they go to a fresh Graphviz.
@@ -436,14 +445,18 @@ export class RendererClient {
         worker.postMessage(response);
       }
     };
-    const load = this.pending.get(message.render)?.load;
-    if (load === undefined) {
+    const entry = this.pending.get(message.render);
+    if (entry?.load === undefined) {
       reply({ error: 'Local includes are not answered for this render' });
       return;
     }
-    load(message.path, message.from, message.kind).then(
+    entry.load(pathAsWritten(message.path, entry.written), message.from, message.kind).then(
       (file) => {
-        reply({ file });
+        const text = forEngine(file.text);
+        if (text !== file.text) {
+          entry.written.push(file.text);
+        }
+        reply({ file: { ...file, text } });
       },
       (error: unknown) => {
         reply({ error: error instanceof Error ? error.message : String(error) });

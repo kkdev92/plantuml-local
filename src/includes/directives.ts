@@ -60,8 +60,11 @@ const FROM = ' from ';
 const TRAILING = /(?<![\t-\r \u00a0])[\t-\r \u00a0]+$/;
 /** What it trims from the start of the folder of a theme. */
 const LEADING = /^[\t-\r ]+/;
-/** A block comment that ends a line, by its last `'/`. */
-const END_COMMENT = /'\/[\t-\r ]*$/;
+/**
+ * A block comment that ends a line, by its last `'/`. The engine is given a
+ * space for a no-break space after it (src/render/no-break-spaces.ts).
+ */
+const END_COMMENT = /'\/[\t-\r \u00a0]*$/;
 
 /** Words the text defines, which the engine puts the value of in place of the same word in a path. */
 const DEFINITIONS: readonly RegExp[] = [

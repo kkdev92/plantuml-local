@@ -28,7 +28,7 @@ describe('includePathOf', () => {
     ["!include common.puml /' note '/", 9, 'common.puml'],
     ["!include common.puml/' note '/", 9, 'common.puml'],
     ["!include common.puml\t/' note '/\t", 9, 'common.puml'],
-    [`!include common.puml /' note '/${NO_BREAK_SPACE}`, 9, "common.puml /' note '/"],
+    [`!include common.puml /' note '/${NO_BREAK_SPACE}`, 9, 'common.puml'],
     ["!include common.puml /' a '/ /' b '/", 9, "common.puml /' a '/"],
     ["!include common.puml /' note '/ x", 9, "common.puml /' note '/ x"],
     ["!include common.puml /' open", 9, "common.puml /' open"],

@@ -2,8 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { RENDER_STOPS } from '../../src/core/messages';
 import { RendererClient } from '../../src/render/client';
-import { recognizeGraphvizCrash } from '../../src/render/engine-error';
+import { recognizeEngineError, recognizeGraphvizCrash } from '../../src/render/engine-error';
 
 /**
  * Exercises the extension-host worker client directly (it has no vscode
@@ -227,6 +228,95 @@ describe('RendererClient', () => {
 
     maxSvgSize = 8192;
     await expect(client.render('@startuml\nAlice -> Bob : Hello\n@enduml', false)).resolves.toContain('Hello');
+  });
+
+  describe('a no-break space', () => {
+    const NBSP = String.fromCharCode(0xa0);
+    const labels = (svg: string): string[] => [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map((match) => match[1] ?? '');
+
+    it('is drawn as a space, in the diagram and in a file it includes, with what follows it', async () => {
+      client = new RendererClient(realWorkerPath, log);
+      const source = [
+        '@startuml',
+        `title Orders${NBSP}today`,
+        `Alice -> Bob : one${NBSP}two`,
+        '!include part.puml',
+        'Bob -> Carol : last',
+        '@enduml',
+      ].join('\r\n');
+
+      const svg = await client.render(source, false, () =>
+        Promise.resolve({ id: '/ws/part.puml', text: `Alice -> Bob : three${NBSP}four\n` })
+      );
+
+      expect(labels(svg)).toEqual(expect.arrayContaining(['Orders today', 'one two', 'three four', 'last']));
+    });
+
+    // Observed with the engine given these lines as they are.
+    it.each([
+      [[`!include my${NBSP}part.puml`], `my${NBSP}part.puml`],
+      [[`!include my${NBSP}part.puml!2`], `my${NBSP}part.puml`],
+      [[`!includesub my${NBSP}part.puml!PART`], `my${NBSP}part.puml`],
+      [[`!include "my${NBSP}part.puml"`], `"my${NBSP}part.puml"`],
+      [[`!theme my${NBSP}theme from my${NBSP}folder`], `my${NBSP}folder/puml-theme-my${NBSP}theme.puml`],
+      [[`${NBSP}!include part.puml${NBSP}`], 'part.puml'],
+      [[`!include part.puml${NBSP}/' a${NBSP}note '/`], 'part.puml'],
+      [[`!include${NBSP}part.puml`], `${NBSP}part.puml`],
+      [[`!$file = "my${NBSP}part.puml"`, '!include $file'], `my${NBSP}part.puml`],
+      [[`!$folder = "my${NBSP}parts"`, `!include $folder/a${NBSP}b.puml`], `my${NBSP}parts/a${NBSP}b.puml`],
+      [['!procedure $read($file)', '!include $file', '!endprocedure', `$read("my${NBSP}part.puml")`], `my${NBSP}part.puml`],
+      [[`title my${NBSP}part`, '!include my part.puml'], 'my part.puml'],
+    ])('leaves the file that %j asks for as it is written', async (lines, path) => {
+      client = new RendererClient(realWorkerPath, log);
+      const asked: string[] = [];
+      await client.render(['@startuml', ...lines, 'Alice -> Bob', '@enduml'].join('\n'), false, (name) => {
+        asked.push(name);
+        return Promise.resolve({ id: `/ws/${name}`, text: '' });
+      });
+      expect(asked).toEqual([path]);
+    });
+
+    it('in the name of a file is in the error that names the file', async () => {
+      client = new RendererClient(realWorkerPath, log);
+      const source = `@startuml\n!include my${NBSP}part.puml\n@enduml`;
+
+      const missing = await client.render(source, false, () => Promise.reject(new Error('missing')));
+      expect(recognizeEngineError(missing)).toEqual({ message: `cannot include my${NBSP}part.puml`, line: 2 });
+
+      const broken = await client.render(source, false, (name) =>
+        Promise.resolve({ id: `/ws/${name}`, text: `Alice -> Bob : one${NBSP}two\nthis is not valid` })
+      );
+      expect(recognizeEngineError(broken)).toMatchObject({ line: null, origin: `my${NBSP}part.puml` });
+    });
+
+    it.each([
+      ['an escape', ['Alice -> Bob : one<U+00A0>two'], 'one two', RENDER_STOPS.cutShort],
+      ['a character reference', ['class A {', '  &#160;', '}'], ' ', RENDER_STOPS.cutShort],
+      ['a function', ['Alice -> Bob : one%chr(160)two'], 'one two', RENDER_STOPS.cutShort],
+      [
+        'an empty line in a C4 label',
+        ['!include <C4/C4_Container>', 'Person(u, "User")', 'System(s, "Shop")', 'Rel(u, s, "one\\n\\ntwo")'],
+        'two',
+        RENDER_STOPS.cutShortInC4,
+      ],
+    ])('the engine makes from %s fails the render, which would come out cut short', async (_what, lines, shown, reason) => {
+      client = new RendererClient(realWorkerPath, log);
+      await expect(client.render(['@startuml', ...lines, '@enduml'].join('\n'), false)).rejects.toThrow(reason);
+      // Written the way the reason says, it is drawn.
+      const mended = lines.map((line) => line.replace(/<U\+00A0>|&#160;|%chr\(160\)/, '<U+0020>').replace('\\n\\n', '\\n<U+0020>\\n'));
+      const svg = await client.render(['@startuml', ...mended, '@enduml'].join('\n'), false);
+      expect(recognizeEngineError(svg)).toBeNull();
+      expect(labels(svg)).toContain(shown);
+    });
+
+    it('is not seen in a diagram that shows the words of a broken drawing', async () => {
+      client = new RendererClient(realWorkerPath, log);
+      const svg = await client.render(
+        '@startuml\nAlice -> Bob : <parsererror xmlns="x">&nbsp;</parsererror>\nBob -> Carol : last\n@enduml',
+        false
+      );
+      expect(labels(svg)).toContain('last');
+    });
   });
 
   describe('after Graphviz crashes', () => {

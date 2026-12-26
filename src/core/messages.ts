@@ -38,6 +38,10 @@ export const RENDER_STOPS = {
   workerExited: 'Render worker exited',
   /** The extension is being deactivated. */
   deactivated: 'Extension deactivated',
+  /** The drawing ends at a no-break space (src/render/no-break-spaces.ts). */
+  cutShort: 'Drawing cut short at a no-break space',
+  /** As above, in a diagram of the C4 library, which writes such spaces itself. */
+  cutShortInC4: 'Drawing cut short at a no-break space of C4',
 } as const;
 
 /** Separates the location added by recognizeEngineError, including parentheses in a path. */
@@ -95,6 +99,10 @@ function translateDetail(detail: string, l10n: MessageLocalizer): string {
       return l10n.t('The diagram renderer stopped unexpectedly. Run "PlantUML Local: Clear Render Cache and Re-render" to try again.');
     case RENDER_STOPS.deactivated:
       return l10n.t('Rendering stopped because PlantUML Local was deactivated.');
+    case RENDER_STOPS.cutShort:
+      return l10n.t('The drawing is cut short at a no-break space (U+00A0). Write <U+0020> in its place.');
+    case RENDER_STOPS.cutShortInC4:
+      return l10n.t('The drawing is cut short at a no-break space (U+00A0), which C4 writes for an empty line in a label. Write <U+0020> on that line, also where \\n starts or ends the label.');
     case 'PlantUML rendering failed':
       return l10n.t('PlantUML could not render this diagram. Check its source code and try again.');
     case 'PlantUML did not return an SVG document':
