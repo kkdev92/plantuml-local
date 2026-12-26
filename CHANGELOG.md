@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-26
+
 ### Security
 
 - **An `!include` no longer reads a version control folder by its short
@@ -62,8 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   label, a title or an included file, a Markdown preview showed the error
   `Entity 'nbsp' not defined` in place of the diagram. The preview of a
   PlantUML file and an export had only the part before that text, and nothing
-  said so. It is now drawn as a space. One written as `<U+00A0>` or `&#160;`
-  shows a message that says what to write in its place.
+  said so. It is now drawn as a space. Export the diagram again to replace an
+  image written before, which *Check Export Freshness* does not point out. One
+  written as `<U+00A0>` or `&#160;` shows a message that says what to write in
+  its place.
 - **A document that is not open is read as VS Code would open it.** Exporting
   or checking a folder, and an export on save, read it as UTF-8 whatever
   `files.encoding` says. The text of a Shift_JIS document was drawn as
@@ -1953,7 +1957,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/kkdev92/plantuml-local/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/kkdev92/plantuml-local/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/kkdev92/plantuml-local/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/kkdev92/plantuml-local/compare/v1.2.1...v1.2.2
