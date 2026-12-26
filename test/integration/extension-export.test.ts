@@ -2586,7 +2586,7 @@ describe('export (dist)', () => {
       const md = makeMd();
       api.extendMarkdownIt(md);
       const fence = (content: string): string =>
-        md.renderer.rules.fence!([{ info: 'plantuml orders', content }], 0, {}, { currentDocument: { toString: () => uri } }, {
+        md.renderer.rules.fence!([{ type: 'fence', info: 'plantuml orders', content }], 0, {}, { currentDocument: { toString: () => uri } }, {
           renderToken: () => '',
         });
       vscodeStub._test.setConfiguration('preview.updateMode', 'manual', 'file:///c/stale');

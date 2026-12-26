@@ -24,8 +24,8 @@ describe('tracking a viewer selection', () => {
     expect(s.diagrams[0]?.closed).toBe(false);
   });
 
-  it('does not reuse an opening line after replacement, missed changes, or a new document', () => {
-    for (const kind of ['replace', 'missed', 'reopen', 'overlap', 'invalid']) {
+  it('knows a diagram by its text after replacement, missed changes, or a new document', () => {
+    for (const kind of ['replace', 'missed', 'reopen', 'invalid']) {
       const s = new ViewerSelection(uriName);
       s.read(before + second);
       s.choose(1);
@@ -34,14 +34,72 @@ describe('tracking a viewer selection', () => {
         case 'replace': s.read(s.text, [{ rangeOffset: before.length, rangeLength: 9, text: '@startuml' }]); break;
         case 'missed': s.read(second); break;
         case 'reopen': s.read(s.text, undefined, true); break;
-        case 'overlap': s.read(s.text.replace(second, 'X' + second), [{ rangeOffset: before.length, rangeLength: 0, text: 'X' }]); break;
         case 'invalid': s.read(second, [{ rangeOffset: -1, rangeLength: 0, text: '' }]); break;
       }
-      expect(s.current, kind).toBeUndefined();
+      expect(s.current, kind).toMatchObject({ key, index: s.diagrams.length - 1 });
+      // Followed from there as before.
+      const at = s.text.lastIndexOf('@startuml');
+      s.read(s.text.slice(0, at) + '\r\n' + s.text.slice(at), [{ rangeOffset: at, rangeLength: 0, text: '\r\n' }]);
+      expect(s.current?.key, kind).toBe(key);
+    }
+  });
+
+  it.each<[string, string, string]>([
+    ['the only diagram of a file, whatever became of it', second, block('別の図', 'other')],
+    ['a file with no opening line, once it has one', 'A -> B', second],
+    ['one edited between two that are as they were', before + second + '\r\n' + before, before + block('直した') + '\r\n' + before],
+  ])('knows %s in a file opened again', (_kind, from, to) => {
+    const s = new ViewerSelection(uriName);
+    s.read(from);
+    s.choose(s.diagrams.length === 3 ? 1 : 0);
+    const { key, index } = s.current!;
+    s.read(to, undefined, true);
+    expect(s.current).toMatchObject({ key, index });
+  });
+
+  it('gives a diagram up that cannot be told from the others, rather than take one for it', () => {
+    for (const to of [
+      // It is gone, and the other one is as it was.
+      before,
+      // Both were edited, and one more was written.
+      block('一') + '\r\n' + block('二') + '\r\n' + block('三'),
+      // The other one was moved above, and this one edited.
+      second + '\r\n' + block('直した') + '\r\n' + block('足した'),
+    ]) {
+      const s = new ViewerSelection(uriName);
+      s.read(before + second);
+      s.choose(to === before ? 1 : 0);
+      const key = s.current?.key;
+      s.read(to, undefined, true);
+      expect(s.current).toBeUndefined();
       expect(s.waiting).toBe(false);
       s.choose(0);
       expect(s.current?.key).not.toBe(key);
     }
+  });
+
+  it('shows a diagram again that was nowhere in the file for a moment', () => {
+    const s = new ViewerSelection(uriName);
+    s.read(before + second);
+    s.choose(1);
+    const key = s.current?.key;
+    // A letter before the opening line, and taken away again.
+    s.read(before + 'X' + second, [{ rangeOffset: before.length, rangeLength: 0, text: 'X' }]);
+    expect(s.current).toBeUndefined();
+    s.read(before + second, [{ rangeOffset: before.length, rangeLength: 1, text: '' }]);
+    expect(s.current).toMatchObject({ key, index: 1 });
+    // Everything deleted, and put back by an undo.
+    s.read('', [{ rangeOffset: 0, rangeLength: s.text.length, text: '' }]);
+    expect(s.current).toBeUndefined();
+    s.read(before + second, [{ rangeOffset: 0, rangeLength: 0, text: before + second }]);
+    expect(s.current).toMatchObject({ key, index: 1 });
+
+    // Chosen by the reader meanwhile, another one stays.
+    s.read(before, undefined, true);
+    s.choose(0);
+    const other = s.current?.key;
+    s.read(before + second, undefined, true);
+    expect(s.current).toMatchObject({ key: other, index: 0 });
   });
 
   // Where the second diagram's opening line ends and its line break starts.
@@ -75,15 +133,31 @@ describe('tracking a viewer selection', () => {
   it.each<[string, string, TextChange]>([
     ['text typed at its end', before + second.replace('@startuml', '@startuml x'), { rangeOffset: end, rangeLength: 0, text: ' x' }],
     ['the next line joined to it', before + second.replace('\r\n', ''), { rangeOffset: end, rangeLength: 2, text: '' }],
-  ])('retires an opening line changed by %s', (_kind, to, change) => {
+  ])('keeps a diagram through %s, an edit of its opening line', (_kind, to, change) => {
     const s = new ViewerSelection(uriName);
     s.read(before + second);
     s.choose(1);
+    const key = s.current?.key;
     s.read(to, [change]);
-    expect(s.current).toBeUndefined();
+    expect(s.current).toMatchObject({ key, index: 1 });
   });
 
-  it('tracks unique explicit IDs through reordering and retires them on duplication', () => {
+  it('keeps a diagram as its ID is typed, through one another diagram has', () => {
+    const s = new ViewerSelection(uriName);
+    const other = block('A', 'order') + '\r\n';
+    s.read(other + block('B', 'orde'));
+    s.choose(1);
+    const key = s.current?.key;
+    for (const id of ['order', 'orders', 'orders2']) {
+      s.read(other + block('B', id), [{ rangeOffset: other.length + '@startuml(id='.length + id.length - 1, rangeLength: 0, text: id.slice(-1) }]);
+      expect(s.current, id).toMatchObject({ key, index: 1 });
+    }
+    // By that ID again, wherever it goes.
+    s.read(block('B', 'orders2') + '\r\n' + block('C') + '\r\n' + block('D'), undefined, true);
+    expect(s.current).toMatchObject({ key, index: 0 });
+  });
+
+  it('tracks unique explicit IDs through reordering, and a duplicated one by its text', () => {
     const s = new ViewerSelection(uriName);
     const a = block('A', 'orders'), b = block('B', 'orders');
     s.read(before + a);
@@ -92,14 +166,14 @@ describe('tracking a viewer selection', () => {
     s.read(a + '\r\n' + before);
     expect(s.current).toMatchObject({ index: 0, key });
     s.read(a + '\r\n' + b);
-    expect(s.current).toBeUndefined();
-    s.choose(0);
-    const first = s.current?.key;
+    expect(s.current).toMatchObject({ index: 0, key });
+    // The ID names neither: after a restart it would not say which.
+    expect(s.saved()).toEqual({ name: null, nameBasis: null });
     s.choose(1);
-    expect(s.current?.key).not.toBe(first);
+    expect(s.current?.key).not.toBe(key);
     expect(s.saved()).toEqual({ name: null, nameBasis: null });
     s.choose(0);
-    expect(s.current?.key).toBe(first);
+    expect(s.current?.key).toBe(key);
   });
 
   it('keeps a file-named opening line distinct from a newly declared ID of the same name', () => {
@@ -112,7 +186,7 @@ describe('tracking a viewer selection', () => {
     expect(s.saved().name).toBeNull();
   });
 
-  it('distinguishes an initially empty document, a bare diagram and a lost selection', () => {
+  it('follows the only diagram of a file from the first line written, through none at all', () => {
     const s = new ViewerSelection(uriName);
     s.read("' still empty");
     expect(s.waiting).toBe(true);
@@ -121,11 +195,11 @@ describe('tracking a viewer selection', () => {
     s.read('A -> B : changed');
     expect(s.current?.key).toBe(key);
     s.read(second);
-    expect(s.current).toBeUndefined();
-    s.choose(0);
+    expect(s.current?.key).toBe(key);
     s.read('');
-    s.read(second);
     expect(s.current).toBeUndefined();
+    s.read(block('another'));
+    expect(s.current).toMatchObject({ key, index: 0 });
   });
 
   it('only restores a name with an unambiguous origin', () => {

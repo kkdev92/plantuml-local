@@ -625,6 +625,50 @@ describe('diagram dependencies (dist)', () => {
     });
   });
 
+  it('with onSave, draws a PlantUML file again once a file it includes is saved, or its edits are undone, not as it is edited', async () => {
+    const folder = uriOf('docs/viewed');
+    await mkdir(pathOf('docs/viewed'), { recursive: true });
+    await writeFile(pathOf('docs/viewed/part.iuml'), 'Alice -> Bob : before\n');
+    const flow = onDisk('docs/viewed/flow.puml', ['@startuml', '!include part.iuml', '@enduml'], 1, 'plantuml');
+    const part = onDisk('docs/viewed/part.iuml', ['Alice -> Bob : before', ''], 0, 'plantuml').document;
+    vscodeStub._test.openDocument(flow.document);
+    vscodeStub._test.openDocument(part);
+    vscodeStub._test.setActiveEditor(flow);
+    vscodeStub._test.setConfiguration('preview.updateMode', 'onSave', folder);
+    const before = vscodeStub._test.webviewPanels.length;
+    await vscodeStub._test.registeredCommands.get('plantumlLocal.openPreview')?.();
+    const panel = vscodeStub._test.webviewPanels[before]!;
+    const posted = (type: string): { svg?: string; text?: string }[] =>
+      (panel.webview.posted as { type: string; svg?: string; text?: string }[]).filter((message) => message.type === type);
+    const status = (): string | undefined => posted('status').at(-1)?.text;
+    panel.receive({ type: 'ready' });
+    try {
+      expect(await waitFor(() => posted('render').at(-1)?.svg?.includes('before') === true)).toBe(true);
+      const drawn = posted('render').length;
+
+      part.setText('Alice -> Bob : edited\n');
+      vscodeStub._test.changeDocument(part);
+      expect(await waitFor(() => status() === 'Preview is out of date. Save the file to refresh it.')).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(posted('render')).toHaveLength(drawn);
+
+      part.setText('Alice -> Bob : before\n');
+      vscodeStub._test.changeDocument(part, [{}], false);
+      expect(await waitFor(() => posted('render').length > drawn && status() === '')).toBe(true);
+
+      part.setText('Alice -> Bob : edited\n');
+      vscodeStub._test.changeDocument(part);
+      await writeFile(pathOf('docs/viewed/part.iuml'), 'Alice -> Bob : edited\n');
+      vscodeStub._test.saveDocument(part);
+      expect(await waitFor(() => posted('render').at(-1)?.svg?.includes('edited') === true)).toBe(true);
+    } finally {
+      vscodeStub._test.setConfiguration('preview.updateMode', undefined, folder);
+      vscodeStub._test.closeDocument(part);
+      vscodeStub._test.closeDocument(flow.document);
+      panel.dispose();
+    }
+  });
+
   describe('a diagram exported on save', () => {
     /** Writes `text` to the file `name` and saves it, as an editor does. */
     const save = async (name: string, text: string): Promise<void> => {

@@ -6,7 +6,8 @@ import { DependencyFolders, pathKey } from './tracking';
 /**
  * Tells when a file that a diagram with a local include depends on changes:
  * edited in the editor, saved, closed with its changes thrown away, or
- * created, changed or deleted on disk.
+ * created, changed or deleted on disk. An edit that leaves nothing to save,
+ * as undoing the others does, tells as a save would.
  *
  * The folders of the files are watched with a pattern that does not recurse,
  * which VS Code serves from its watcher of the workspace and, for a folder
@@ -30,7 +31,7 @@ export class IncludeWatcher implements vscode.Disposable {
   private readonly watchers = new Map<string, vscode.FileSystemWatcher>();
   private readonly emitter = new vscode.EventEmitter<ReadonlyMap<string, boolean>>();
   private readonly subscriptions: vscode.Disposable[] = [];
-  private pending = new Map<string, boolean>();
+  private pending = new Map<string, { saved: boolean; edited: vscode.TextDocument | undefined }>();
   private timer: NodeJS.Timeout | undefined;
 
   /** Fires with the changed path keys, each true when saved or changed on disk. */
@@ -40,7 +41,7 @@ export class IncludeWatcher implements vscode.Disposable {
     this.subscriptions.push(
       vscode.workspace.onDidChangeTextDocument((event) => {
         if (event.contentChanges.length > 0) {
-          this.note(event.document.uri, false);
+          this.note(event.document.uri, false, event.document);
         }
       }),
       vscode.workspace.onDidSaveTextDocument((document) => {
@@ -105,7 +106,7 @@ export class IncludeWatcher implements vscode.Disposable {
     this.emitter.dispose();
   }
 
-  private note(uri: vscode.Uri, saved: boolean): void {
+  private note(uri: vscode.Uri, saved: boolean, edited?: vscode.TextDocument): void {
     if (uri.scheme !== 'file') {
       return;
     }
@@ -114,13 +115,17 @@ export class IncludeWatcher implements vscode.Disposable {
     if (!this.folders.has(dirname(key))) {
       return;
     }
-    this.pending.set(key, this.pending.get(key) === true || saved);
+    const before = this.pending.get(key);
+    this.pending.set(key, { saved: before?.saved === true || saved, edited: edited ?? before?.edited });
     if (this.timer === undefined) {
       this.timer = setTimeout(() => {
         this.timer = undefined;
-        const changes = this.pending;
+        const { pending } = this;
         this.pending = new Map();
-        this.emitter.fire(changes);
+        // Whether an edit leaves something to save is asked only now: VS Code
+        // (1.144) tells of the first edit of a document before it takes the
+        // document for unsaved.
+        this.emitter.fire(new Map([...pending].map(([path, { saved: written, edited: document }]) => [path, written || document?.isDirty === false])));
       }, GATHER_MS);
     }
   }

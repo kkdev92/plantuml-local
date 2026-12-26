@@ -13,6 +13,7 @@ import { hasLocalInclude } from '../core/local-files';
 import { notationLabel, unsupportedKinds } from '../core/notation';
 import { diagramShape } from '../core/shape';
 import type { DiagramRender, IncludedStyle, RenderLog } from '../core/types';
+import { sameBlocks, type BlockText } from '../document/same-blocks';
 import { failedDependencies } from '../includes/drawings';
 import { changeTo } from '../includes/tracking';
 import { drawReadable } from '../render/palette';
@@ -28,8 +29,8 @@ import type { Refresh } from './refresh';
  *
  * 1. `fence` is called; if the SVG for this source is cached, return it.
  * 2. Otherwise start rendering in the background, and return the diagram
- *    last shown at this place in the document (or a placeholder the first
- *    time), so editing a block does not make the preview flicker.
+ *    this block showed last (or a placeholder the first time), so editing a
+ *    block does not make the preview flicker.
  * 3. When the render settles, store the result and ask VS Code to
  *    refresh the preview (`requestRefresh`).
  * 4. The refreshed preview calls `fence` again; the cache hits and the
@@ -37,8 +38,9 @@ import type { Refresh } from './refresh';
  *    always terminates.
  *
  * With the update mode `onSave` or `manual`, a block that already shows a
- * diagram starts no render at step 2 until its document is saved or
- * everything is drawn again; the diagram stays, marked as not updated.
+ * diagram goes on being drawn from the text it had then, until its document
+ * is saved or everything is drawn again; the diagram is marked as not
+ * updated while the text is another.
  *
  * This module deliberately has no dependency on the `vscode` module —
  * everything host-specific arrives through {@link PluginDeps} — so the
@@ -108,6 +110,8 @@ export interface PluginDeps {
   hideExportedImages(): boolean;
   /** When the changed blocks of `document`, a URI, are drawn again. */
   updateMode(document: string): UpdateMode;
+  /** Whether `document`, a URI, has edits that are not saved. */
+  hasUnsavedEdits(document: string): boolean;
   log: RenderLog;
   labels: PluginLabels;
 }
@@ -118,11 +122,11 @@ export interface PlantUmlPlugin {
   /** Drops all cached renders (theme switches, user command). */
   clearCache(): void;
   /**
-   * Takes the blocks of `document` as they are now, `sources`, for the ones
+   * Takes the blocks of `document` as they are now, `blocks`, for the ones
    * to draw, as when it is saved with `onSave`. The caller refreshes the
    * preview.
    */
-  accept(document: string, sources: readonly string[]): void;
+  accept(document: string, blocks: readonly { readonly source: string; readonly name: string | null }[]): void;
   /**
    * Files changed (path key → saved or changed on disk): the diagrams whose
    * local includes depend on one of them are drawn again under their update
@@ -200,6 +204,45 @@ function createBoundedStore<T extends { readonly length: number } = string>(
   };
 }
 
+/** What markdown-it says of a fence, as far as it is read here. */
+interface Fence {
+  readonly type: string;
+  readonly info: string;
+  readonly content: string;
+}
+
+/** A diagram block of a document, as its preview shows it. */
+interface ShownBlock extends BlockText {
+  text: string;
+  name: string | null;
+  /**
+   * The text it is drawn from: with `onSave` or `manual`, the one it had
+   * when it was first shown, or last saved.
+   */
+  taken: string;
+  /** What was drawn of it last, with the notes above; undefined until something was. */
+  drawn?: string;
+}
+
+/** The diagram blocks of a document, as its preview shows them. */
+interface ShownDocument {
+  /** What VS Code drew the preview with. */
+  readonly env: unknown;
+  readonly blocks: Map<Fence, ShownBlock>;
+  /** The blocks of the preview before, less those found in this one. */
+  before: ShownBlock[];
+  /**
+   * Blocks of earlier previews whose edits wait to be drawn. A fence being
+   * written above a block holds it until the fence is closed, and a block
+   * being moved is nowhere for a moment: they are known again by their text.
+   */
+  gone: ShownBlock[];
+  readonly length: number;
+}
+
+/** How many blocks that are gone from a document are still known in case they come back. */
+const MAX_GONE = 50;
+
 export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
   /**
    * Document → the keys of the diagrams its latest preview showed, for the
@@ -242,14 +285,13 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
   /** key → error message for renders that failed. */
   const failed = createBoundedStore(MAX_CACHE_ENTRIES, MAX_CACHE_BYTES, isInView);
   /**
-   * Document and block position → the diagram last shown there. A source
-   * that changed by one character is a cache miss; showing what was there
-   * until the new render lands keeps the preview from flickering while the
-   * author types.
+   * Document → its blocks, with the diagram each showed last. A source that
+   * changed by one character is a cache miss; showing what was there until
+   * the new render lands keeps the preview from flickering while the author
+   * types. The blocks of the documents in view are never forgotten: which
+   * edits of theirs wait would be too.
    */
-  const shown = createBoundedStore<{ source: string; html: string; length: number }>(MAX_CACHE_ENTRIES, MAX_CACHE_BYTES);
-  /** Document → the sources of its blocks when last accepted, as on a save. */
-  const accepted = new Map<string, readonly string[]>();
+  const shown = createBoundedStore<ShownDocument>(MAX_CACHE_ENTRIES, MAX_CACHE_BYTES, (document) => inView.has(document));
   /**
    * Key → the document and the paths that a cached diagram with a local
    * include depends on: a change to one of them makes the drawing stale.
@@ -310,18 +352,37 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
   }
 
   /**
-   * Where a block sits: its document and how many ```plantuml blocks come
-   * before it, so a diagram is never carried over to another document.
+   * The block of `document` that `token` is, one of the `tokens` its preview
+   * is being drawn from with `env`: the same as in the preview before, as
+   * long as it can be told.
    */
-  function blockOrdinal(tokens: { type: string; info: string }[], index: number): number {
-    let ordinal = 0;
-    for (let i = 0; i < index; i++) {
-      const token = tokens[i];
-      if (token?.type === 'fence' && isPlantUmlFence(token)) {
-        ordinal++;
-      }
+  function blockOf(document: string, env: unknown, tokens: readonly Fence[], token: Fence): ShownBlock {
+    let preview = shown.get(document);
+    if (preview === undefined || preview.env !== env) {
+      // VS Code draws a preview with a new env each time.
+      const before = [...(preview?.blocks.values() ?? [])];
+      const waiting = (preview?.before ?? []).filter(({ text, taken }) => text !== taken);
+      const gone = [...(preview?.gone ?? []), ...waiting].slice(-MAX_GONE);
+      const length = [...before, ...gone].reduce((sum, { text, taken, drawn = '' }) => sum + text.length + taken.length + drawn.length, 0);
+      preview = { env, blocks: new Map(), before, gone, length };
+      shown.set(document, preview);
     }
-    return ordinal;
+    const known = preview.blocks.get(token);
+    if (known !== undefined) {
+      return known;
+    }
+    const { blocks, before, gone } = preview;
+    const fences = tokens.filter((each) => each.type === 'fence' && isPlantUmlFence(each) && !blocks.has(each));
+    const now = fences.map((each) => ({ text: each.content.trim(), name: each.info.trim().split(/\s+/)[1] ?? null }));
+    const was = sameBlocks(before, now);
+    now.forEach((written, i) => {
+      const at = was[i] ?? null;
+      const back = at === null ? gone.findIndex(({ text }) => text === written.text) : -1;
+      const block = at !== null ? before[at] : gone.splice(back, back === -1 ? 0 : 1)[0];
+      blocks.set(fences[i]!, Object.assign(block ?? { taken: written.text }, written));
+    });
+    preview.before = before.filter((_, index) => !was.includes(index));
+    return blocks.get(token) ?? { text: token.content.trim(), name: null, taken: token.content.trim() };
   }
 
   function startRender(source: string, dark: boolean, key: string, document: string | undefined): void {
@@ -420,15 +481,21 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
       rendered.clear();
       failed.clear();
       shown.clear();
-      accepted.clear();
       changedWhileRendering.clear();
       dependents.clear();
       stale.clear();
       deps.requestRefresh();
     },
 
-    accept(document: string, sources: readonly string[]): void {
-      accepted.set(document, sources);
+    accept(document: string, written: readonly { readonly source: string; readonly name: string | null }[]): void {
+      const blocks = [...(shown.get(document)?.blocks.values() ?? [])];
+      const was = sameBlocks(blocks, written.map(({ source, name }) => ({ text: source, name })));
+      written.forEach(({ source, name }, i) => {
+        const block = blocks[was[i] ?? -1];
+        if (block !== undefined) {
+          Object.assign(block, { text: source, name, taken: source });
+        }
+      });
       // Saved: what it includes is drawn as it is now, as its own text is.
       for (const key of [...stale]) {
         if (dependents.get(key)?.document === document) {
@@ -496,24 +563,39 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
             : self.renderToken(tokens, index, options);
         }
 
-        const source = token.content.trim();
+        const written = token.content.trim();
+        const document = documentOf(env);
+        const mode = document === undefined ? 'onChange' : deps.updateMode(document);
+        const block = document === undefined ? undefined : blockOf(document, env, tokens, token);
+        // Text that is not waiting for a save is what the file holds: it was
+        // changed outside VS Code, or saved without this preview being told.
+        const saved = (): boolean => mode === 'onSave' && document !== undefined && !deps.hasUnsavedEdits(document);
+        if (block !== undefined && block.taken !== written && (mode === 'onChange' || block.drawn === undefined || saved())) {
+          block.taken = written;
+        }
+        const source = block?.taken ?? written;
+        const waiting = (): string =>
+          mode === 'onChange' ? '' : `<div class="plantuml-notice">${deps.escapeHtml(deps.labels.notUpdated(mode))}</div>`;
+        // A cached drawing of the text as it is now, even one from another
+        // block, does not mean the author has accepted this edit.
+        const mark = source === written ? '' : waiting();
 
         if (source === '') {
-          return errorBlock(deps.labels.emptySource);
+          return mark + errorBlock(deps.labels.emptySource);
         }
 
         if (hasRemoteReference(source)) {
-          return errorBlock(deps.labels.remoteReference);
+          return mark + errorBlock(deps.labels.remoteReference);
         }
 
         // The engine would draw only the first diagram or page, so say so
         // instead of drawing part of it.
         const shape = diagramShape(source);
         if (shape.kind === 'several') {
-          return errorBlock(deps.labels.severalDiagrams);
+          return mark + errorBlock(deps.labels.severalDiagrams);
         }
         if (shape.kind === 'pages') {
-          return errorBlock(deps.labels.pages);
+          return mark + errorBlock(deps.labels.pages);
         }
         const unsupported = unsupportedKinds(shape.source);
         const notice = [
@@ -526,29 +608,9 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
           .join('');
 
         const dark = deps.isDark();
-        const document = documentOf(env);
         const key = cacheKey(shape.source, dark, document);
-
-        const ordinal = document === undefined ? 0 : blockOrdinal(tokens, index);
-        const position = document === undefined ? undefined : `${document}\n${String(ordinal)}`;
         if (document !== undefined) {
           showing(document, env, key);
-        }
-
-        const mode = document === undefined ? 'onChange' : deps.updateMode(document);
-        const previous = position === undefined ? undefined : shown.get(position);
-        const waiting = (): string =>
-          mode === 'onChange' ? '' : `<div class="plantuml-notice">${deps.escapeHtml(deps.labels.notUpdated(mode))}</div>`;
-        // A cached drawing (even one from another block) does not mean
-        // the author has accepted this edit at this position.
-        if (
-          previous !== undefined &&
-          previous.source !== source &&
-          document !== undefined &&
-          mode !== 'onChange' &&
-          !(mode === 'onSave' && accepted.get(document)?.[ordinal] === source)
-        ) {
-          return notice + waiting() + previous.html;
         }
         if (stale.has(key) && mode === 'onChange') {
           // The update mode has changed since: draw it again now.
@@ -561,20 +623,20 @@ export function createPlantUmlPlugin(deps: PluginDeps): PlantUmlPlugin {
         const message = failed.get(key);
         const settled = html ?? (message === undefined ? undefined : errorBlock(message, source));
         if (settled !== undefined) {
-          if (position !== undefined) {
-            shown.set(position, { source, html: settled, length: source.length + settled.length });
+          if (block !== undefined) {
+            block.drawn = notice + settled;
           }
-          return notice + (stale.has(key) ? waiting() : '') + settled;
+          return (stale.has(key) ? waiting() : mark) + notice + settled;
         }
 
         startRender(shape.source, dark, key, document);
-        if (document !== undefined && previous === undefined) {
+        if (block !== undefined && block.drawn === undefined) {
           deps.requestRefresh.loading();
         }
         return (
-          notice +
-          (previous?.html ??
-            `<div class="plantuml-diagram plantuml-loading">${deps.escapeHtml(deps.labels.loading)}</div>`)
+          mark +
+          (block?.drawn ??
+            `${notice}<div class="plantuml-diagram plantuml-loading">${deps.escapeHtml(deps.labels.loading)}</div>`)
         );
       };
 

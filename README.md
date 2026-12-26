@@ -168,9 +168,10 @@ A changed diagram is drawn again as you type. For a large one,
 `plantumlLocal.preview.updateMode` can wait instead: `onSave` draws it again
 when the file is saved, and `manual` only with *Clear Render Cache and
 Re-render*. Until then the Markdown preview and the `.puml` preview keep the
-diagram they show, with a note that it is not updated. A diagram shown for the
-first time is drawn whatever the mode; the Problems checks still follow every
-change, and export always uses the current text.
+diagram they show, with a note that it is not updated. A file another program
+changes has nothing to save, so `onSave` draws it again at once. A diagram
+shown for the first time is drawn whatever the mode; the Problems checks still
+follow every change, and export always uses the current text.
 
 While the source of a diagram has an error, as a line being typed often has,
 the `.puml` preview keeps showing the diagram as it was last drawn, under a

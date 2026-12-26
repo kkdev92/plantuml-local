@@ -131,7 +131,13 @@ export class RendererClient {
       this.pending.set(id, { resolve, reject, request, load, asked: performance.now(), turn: undefined });
       this.timeOldest();
       this.stopIdleTimer();
-      this.getWorker().postMessage(request);
+      try {
+        this.getWorker().postMessage(request);
+      } catch (error: unknown) {
+        // No worker could be started for it: nothing will answer.
+        this.settle(id);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   }
 
@@ -343,8 +349,13 @@ export class RendererClient {
     this.worker = null;
     this.stopIdleTimer();
     this.stopTimer();
-    for (const entry of this.pending.values()) {
-      this.getWorker().postMessage(entry.request);
+    try {
+      for (const entry of this.pending.values()) {
+        this.getWorker().postMessage(entry.request);
+      }
+    } catch (error: unknown) {
+      // Without a worker, none of them would be answered.
+      this.failAll(error instanceof Error ? error.message : String(error));
     }
     this.timeOldest();
   }

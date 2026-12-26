@@ -77,6 +77,9 @@ const FLOWS = [
   '@enduml',
 ].join('\n');
 
+/** The same file once its first diagram is deleted. */
+const WITHOUT_FIRST = FLOWS.slice(FLOWS.indexOf('@startuml\nC'));
+
 const of = (sent: unknown[], type: string): unknown[] =>
   sent.filter((message) => (message as { type: string }).type === type);
 
@@ -172,10 +175,17 @@ describe('DiagramViewer', () => {
     await viewer.show('', null);
     viewer.changed(FLOWS, [{ rangeOffset: 0, rangeLength: 0, text: FLOWS }], false, 'stale');
     await vi.waitFor(() => expect(of(panel.sent, 'render')).toHaveLength(1));
-    viewer.changed('', [{ rangeOffset: 0, rangeLength: FLOWS.length, text: '' }], false, 'stale');
-    viewer.changed(FLOWS, [{ rangeOffset: 0, rangeLength: 0, text: FLOWS }], false, 'stale');
-    expect(last(panel, 'diagrams')).toMatchObject({ selected: -1 });
+    // Written on, it waits to be asked for.
+    const more = FLOWS.replace('A -> B : orders', 'A -> B : more');
+    viewer.changed(more, [{ rangeOffset: FLOWS.indexOf('orders\n@end'), rangeLength: 6, text: 'more' }], false, 'stale');
+    expect(last(panel, 'status')).toMatchObject({ text: 'stale' });
     expect(deps.render).toHaveBeenCalledTimes(1);
+    // Gone, and back by an undo, where nothing is shown of it any more.
+    viewer.changed('', [{ rangeOffset: 0, rangeLength: more.length, text: '' }], false, 'stale');
+    expect(last(panel, 'status')).toMatchObject({ text: 'empty', clear: true });
+    viewer.changed(more, [{ rangeOffset: 0, rangeLength: 0, text: more }], false, 'stale');
+    await vi.waitFor(() => expect(of(panel.sent, 'render')).toHaveLength(2));
+    expect(last(panel, 'diagrams')).toMatchObject({ selected: 0 });
   });
 
   it('lists the diagrams and draws the one at the cursor, on its palette', async () => {
@@ -246,8 +256,12 @@ describe('DiagramViewer', () => {
     await viewer.receive({ type: 'exportPng', targetToken: last(panel, 'render').targetToken }, FLOWS);
     expect(deps.exportPng).toHaveBeenLastCalledWith(expect.objectContaining({ block: expect.objectContaining({ openLine: 0 }) }));
 
-    await viewer.receive({ type: 'exportPng', targetToken: last(panel, 'render').targetToken }, FLOWS.replace('(id=orders)', '(id=renamed)'));
-    expect(deps.exportPng).toHaveBeenCalledTimes(2);
+    // Renamed since, it is the same diagram; deleted, none is taken for it.
+    const renamed = FLOWS.replace('(id=orders)', '(id=renamed)');
+    await viewer.receive({ type: 'exportPng', targetToken: last(panel, 'render').targetToken }, renamed);
+    expect(deps.exportPng).toHaveBeenLastCalledWith(expect.objectContaining({ block: expect.objectContaining({ name: 'renamed' }) }));
+    await viewer.receive({ type: 'exportPng', targetToken: last(panel, 'render').targetToken }, WITHOUT_FIRST);
+    expect(deps.exportPng).toHaveBeenCalledTimes(3);
   });
 
   it('copies the diagram shown as SVG text when the page asks, and none in place of one that has gone', async () => {
@@ -262,7 +276,7 @@ describe('DiagramViewer', () => {
     await viewer.receive({ type: 'copySvg', targetToken: last(panel, 'render').targetToken }, FLOWS);
     expect(deps.copySvgText).toHaveBeenLastCalledWith(expect.objectContaining({ block: expect.objectContaining({ openLine: 0 }) }));
     // The named diagram shown is gone: nothing is copied in its place.
-    await viewer.receive({ type: 'copySvg', targetToken: last(panel, 'render').targetToken }, FLOWS.replace('(id=orders)', '(id=renamed)'));
+    await viewer.receive({ type: 'copySvg', targetToken: last(panel, 'render').targetToken }, WITHOUT_FIRST);
     expect(deps.copySvgText).toHaveBeenCalledTimes(2);
   });
 
@@ -302,7 +316,7 @@ describe('DiagramViewer', () => {
 
     await viewer.receive({ type: 'copyPng', targetToken: last(panel, 'render').targetToken, id: 1 }, FLOWS);
     await viewer.receive({ type: 'copyPng', targetToken: last(panel, 'render').targetToken, id: 2 }, FLOWS);
-    await viewer.receive({ type: 'copyPng', targetToken: last(panel, 'render').targetToken, id: 3 }, FLOWS.replace('(id=orders)', '(id=renamed)'));
+    await viewer.receive({ type: 'copyPng', targetToken: last(panel, 'render').targetToken, id: 3 }, WITHOUT_FIRST);
 
     expect(of(panel.sent, 'copyFailed')).toMatchObject([
       { type: 'copyFailed', id: 1, message: 'too large' },
@@ -588,8 +602,11 @@ describe('DiagramViewer and the source of its diagram', () => {
   it('names no line once the diagram chosen cannot be told from another, nor for a file with no diagram', () => {
     const viewer = viewerOf();
     viewer.select(TWO, 5);
-    // The file read again with the id of the diagram chosen on both.
+    // The file read again with the id of the diagram chosen on both: told by its text.
     viewer.reconcile(TWO.replace('id=overview', 'id=detail'));
+    expect(viewer.sourceLine()).not.toBeNull();
+    // And with others in place of both.
+    viewer.reconcile(['one', 'two', 'three'].map((label) => `@startuml\nX -> Y : ${label}\n@enduml\n`).join(''));
     expect(viewer.sourceLine()).toBeNull();
 
     const empty = viewerOf();
@@ -642,6 +659,66 @@ describe('DiagramViewer not updated', () => {
     viewer.sync('@startuml\nnew\n@enduml', [{ rangeOffset: 10, rangeLength: 3, text: 'new' }]);
     await viewer.update('@startuml\nnew\n@enduml');
     expect(of(panel.sent, 'status').at(-1)).toMatchObject({ type: 'status', text: '', error: false, clear: false, spoken: 'rendered one' });
+  });
+
+  /** A viewer of FLOWS on its second diagram, and an edit of the file told to it, with a note for what it leaves undrawn. */
+  async function edited(svg = '<svg>drawn</svg>'): Promise<{ viewer: DiagramViewer; edit: (from: string, to: string) => void; said: () => unknown }> {
+    const panel = makePanel();
+    const viewer = new DiagramViewer(panel, makeDeps({ render: () => Promise.resolve(svg) }), 'flows', 'file:///flows.puml');
+    await viewer.show(FLOWS, 5);
+    let text = FLOWS;
+    return {
+      viewer,
+      edit: (from, to) => {
+        const at = text.indexOf(from);
+        text = text.replace(from, () => to);
+        expect(viewer.changed(text, [{ rangeOffset: at, rangeLength: from.length, text: to }], false, 'not updated')).toBe(false);
+      },
+      said: () => of(panel.sent, 'status').at(-1),
+    };
+  }
+
+  it('says so of the diagram shown alone, and no longer once its edit is undone', async () => {
+    const { viewer, edit, said } = await edited();
+    const drawn = { text: '', error: false, clear: false, spoken: 'rendered Diagram 2 of flows' };
+    expect(said()).toMatchObject(drawn);
+
+    // The other diagram of the file.
+    edit('A -> B : orders', 'A -> B : more');
+    expect(said()).toMatchObject(drawn);
+    edit('C -> D : unnamed', 'C -> D : more');
+    expect(said()).toMatchObject({ text: 'not updated' });
+    // The other one again: this one is as out of date as before.
+    edit('A -> B : more', 'A -> B : most');
+    expect(said()).toMatchObject({ text: 'not updated' });
+    edit('C -> D : more', 'C -> D : unnamed');
+    expect(said()).toMatchObject(drawn);
+
+    // What it includes has changed: its own text says nothing of that.
+    await viewer.stale('not updated');
+    edit('A -> B : most', 'A -> B : orders');
+    expect(said()).toMatchObject({ text: 'not updated' });
+  });
+
+  it('names the line of an error where it is now, as lines are written above the diagram', async () => {
+    const { edit, said } = await edited(readFileSync(join(__dirname, 'fixtures/engine-output/syntax-error.svg'), 'utf8'));
+    const line = (): number => Number(/@ (\d+)$/.exec((said() as { text: string }).text)?.[1]);
+    const before = line();
+    expect(before).toBeGreaterThan(4);
+    edit('A -> B : orders', 'A -> B : orders\nA -> B : more');
+    expect(line()).toBe(before + 1);
+    expect(said()).toMatchObject({ error: true, clear: false });
+  });
+
+  it('keeps saying why a diagram is not drawn, and not of an edit that was undone', async () => {
+    const panel = makePanel();
+    const viewer = new DiagramViewer(panel, makeDeps({ render: () => Promise.reject(new Error('drawing failed')) }), 'one', 'file:///one.puml');
+    const one = '@startuml\nA -> B\n@enduml';
+    await viewer.show(one, 0);
+    viewer.changed(one + ' ', [{ rangeOffset: one.length, rangeLength: 0, text: ' ' }], false, 'not updated');
+    expect(of(panel.sent, 'status').at(-1)).toMatchObject({ text: 'not updated' });
+    viewer.changed(one, [{ rangeOffset: one.length, rangeLength: 1, text: '' }], false, 'not updated');
+    expect(of(panel.sent, 'status').at(-1)).toMatchObject({ text: 'drawing failed', error: true, clear: true });
   });
 });
 
@@ -1057,12 +1134,15 @@ describe('DiagramViewer while the source of its diagram has an error', () => {
 
     expect(renders().at(-1)).toMatchObject({ svg: '<svg>first</svg>', kept: true, label: 'orders' });
 
-    // Its id is given to the other diagram too: which one it was cannot be
-    // told, and choosing one again starts with nothing kept.
+    // Its id is given to the other diagram too: it is still told by its text.
     const twice = FLOWS.replace('@startuml\nC', '@startuml(id=orders)\nC');
     await viewer.update(twice);
+    expect(renders().at(-1)).toMatchObject({ svg: '<svg>first</svg>', kept: true });
+
+    // Once it is gone, choosing another starts with nothing kept.
+    await viewer.update(WITHOUT_FIRST);
     expect(panel.sent.at(-1)).toMatchObject({ type: 'status', text: 'gone', clear: true });
-    await viewer.receive({ type: 'select', index: 0, listRevision: last(panel, 'diagrams').listRevision }, twice);
+    await viewer.receive({ type: 'select', index: 0, listRevision: last(panel, 'diagrams').listRevision }, WITHOUT_FIRST);
 
     expect(renders().at(-1)).toMatchObject({ svg: fixture('syntax-error'), kept: false });
   });

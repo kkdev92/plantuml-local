@@ -8,11 +8,12 @@ A guide to [PlantUML Local](../README.md#usage). The other guides: [Writing](wri
 title bar of a `.puml` file's editor — opens a panel showing the diagram under
 the cursor. The panel stays with that file while the focus moves elsewhere,
 lists the file's diagrams when it holds several, and draws the diagram again as
-the file changes. Running the command again in the same file brings its panel
-back rather than opening another. *Open Diagram Preview* does the same in the
-editor's own group (or hold Alt on the button). A panel left open comes back
-when VS Code restarts. It restores a unique diagram ID, or a lone diagram
-named after the file. Otherwise, choose the diagram again from the list.
+the file changes, whether in VS Code or by another program. Running the command
+again in the same file brings its panel back rather than opening another.
+*Open Diagram Preview* does the same in the editor's own group (or hold Alt on
+the button). A panel left open comes back when VS Code restarts. It restores a
+unique diagram ID, or a lone diagram named after the file. Otherwise, choose
+the diagram again from the list.
 
 **Compare two local diagrams.** For a before-and-after review, use two
 self-contained PlantUML files, each with one diagram.
@@ -102,9 +103,10 @@ Shift to its left and right edges, and `C` to its centre; the panel's context
 menu has these, *Zoom to Area* and *Fit to Width* too.
 These shortcuts leave the diagram list and the search field free for typing.
 The panel keeps each diagram’s zoom and position as you edit or hide the
-panel. For unnamed diagrams or duplicate IDs, it follows the opening line.
-If that line is replaced or the diagram becomes ambiguous, choose it again
-to start at Fit. Copy and export use the selected diagram’s current text,
+panel. Unnamed diagrams and duplicate IDs are followed by their opening line,
+or, once that line has changed or the file is opened again, by their text and
+the diagrams around them. If it cannot tell which diagram it was, choose it
+again to start at Fit. Copy and export use the selected diagram’s current text,
 including edits waiting for a preview refresh. The PNG button beside them exports
 the diagram shown as *Export Diagram as PNG* does, at its own size and scale
 rather than the zoom of the panel, and in the palette of exports: light,
@@ -116,7 +118,8 @@ for the next match, Shift+Enter for the previous one, or use the arrows
 beside the count. Both directions wrap. Esc closes the search and leaves
 you at the match. The first match brings a zoomed-out diagram up to 100%.
 The highlight stays in place as you zoom. If the minimap would cover
-the match, it moves to the top right.
+the match, it moves to the top right. A diagram drawn again as you edit
+keeps its place and zoom, and the match its label.
 
 When the centre of the highlighted label falls on a single source
 target, choose **↗** or press Ctrl+Enter (Cmd+Enter on macOS) in the

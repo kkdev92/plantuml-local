@@ -1,4 +1,4 @@
-import type MarkdownIt from 'markdown-it';
+import MarkdownIt from 'markdown-it';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MAX_CACHE_ENTRIES, MAX_DOCUMENTS_IN_VIEW } from '../../src/core/constants';
 import type { DiagramRender } from '../../src/core/types';
 import { DrawingFailure } from '../../src/includes/drawings';
+import { findPlantUmlBlocks } from '../../src/document/blocks';
 import { createPlantUmlPlugin, type PluginDeps, type UpdateMode } from '../../src/preview/plugin';
 
 /**
@@ -38,10 +39,11 @@ interface Harness {
   deps: PluginDeps & { render: ReturnType<typeof vi.fn>; updateMode: ReturnType<typeof vi.fn> };
   plugin: ReturnType<typeof createPlantUmlPlugin>;
   /**
-   * Renders one fence. `env` is what VS Code passes (`currentDocument` in a
-   * preview); `before` are the ```plantuml blocks above it in the document.
+   * Renders one fence, in a preview of its own. `env` is what VS Code passes
+   * (`currentDocument` in a preview), a new object each time; `before` and
+   * `after` are the other ```plantuml blocks of the document.
    */
-  fence(info: string, content: string, env?: object, before?: string[]): string;
+  fence(info: string, content: string, env?: object, before?: string[], after?: string[]): string;
   refreshes(): number;
   /** Waits until all in-flight renders have settled. */
   settle(): Promise<void>;
@@ -56,6 +58,8 @@ function makeHarness(options?: {
   render?: (source: string, dark: boolean, document?: string) => Promise<string | DiagramRender>;
   resolvePalette?: (source: string, dark: boolean) => Promise<boolean>;
   updateMode?: UpdateMode;
+  /** Whether the document has edits that are not saved: it does when left out, as while it is written. */
+  unsaved?: () => boolean;
 }): Harness {
   let refreshCount = 0;
   let pending: Promise<unknown> = Promise.resolve();
@@ -83,6 +87,7 @@ function makeHarness(options?: {
     }, { loading: vi.fn(), cancel: vi.fn() }),
     escapeHtml: (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
     updateMode: vi.fn((): UpdateMode => options?.updateMode ?? 'onChange'),
+    hasUnsavedEdits: options?.unsaved ?? ((): boolean => true),
     log: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
     labels: LABELS,
   };
@@ -105,17 +110,18 @@ function makeHarness(options?: {
   return {
     deps,
     plugin,
-    fence(info, content, env = {}, before = []) {
+    fence(info, content, env = {}, before = [], after = []) {
       const rule = md.renderer.rules.fence;
       if (rule === undefined) {
         throw new Error('fence rule missing');
       }
-      const above = before.map((c) => ({ type: 'fence', info: 'plantuml', content: c }));
+      const others = (sources: string[]): object[] => sources.map((c) => ({ type: 'fence', info: 'plantuml', content: c }));
+      const above = others(before);
       return rule(
-        [...above, { type: 'fence', info, content }] as never,
+        [...above, { type: 'fence', info, content }, ...others(after)] as never,
         above.length,
         {},
-        env,
+        { ...env },
         self as never
       );
     },
@@ -513,12 +519,32 @@ describe('createPlantUmlPlugin', () => {
       // Changed back to what it showed: up to date again.
       expect(h.fence('plantuml', SOURCE, DOC)).not.toContain('not updated');
 
-      h.plugin.accept('file:///docs/a.md', [EDITED]);
+      h.plugin.accept('file:///docs/a.md', [{ source: EDITED, name: null }]);
       const saved = h.fence('plantuml', EDITED, DOC);
       expect(saved).not.toContain('not updated');
       expect(saved).toContain(`<svg>${SOURCE}</svg>`);
       await h.settle();
       expect(h.fence('plantuml', EDITED, DOC)).toContain(`<svg>${EDITED}</svg>`);
+    });
+
+    it('with onSave, draws a block changed outside VS Code, as there is nothing to save; with manual, it waits', async () => {
+      let unsaved = true;
+      const h = makeHarness({ updateMode: 'onSave', unsaved: () => unsaved });
+      h.fence('plantuml', SOURCE, DOC);
+      await h.settle();
+      h.fence('plantuml', SOURCE, DOC);
+      expect(h.fence('plantuml', EDITED, DOC)).toContain('not updated (onSave)');
+      // The edit was given up, and another program wrote the file.
+      unsaved = false;
+      expect(h.fence('plantuml', EDITED, DOC)).not.toContain('not updated');
+      await h.settle();
+      expect(h.fence('plantuml', EDITED, DOC)).toContain(`<svg>${EDITED}</svg>`);
+
+      const manual = makeHarness({ updateMode: 'manual', unsaved: () => false });
+      manual.fence('plantuml', SOURCE, DOC);
+      await manual.settle();
+      manual.fence('plantuml', SOURCE, DOC);
+      expect(manual.fence('plantuml', EDITED, DOC)).toContain('not updated (manual)');
     });
 
     it.each(['onSave', 'manual'] as const)('keeps the shown diagram in %s even when another preview cached the edit', async (updateMode) => {
@@ -527,11 +553,16 @@ describe('createPlantUmlPlugin', () => {
       h.fence('plantuml', EDITED, { currentDocument: 'file:///docs/b.md' });
       await h.settle();
       expect(h.fence('plantuml', SOURCE, DOC)).toContain('<svg>');
-      h.plugin.accept(DOC.currentDocument, updateMode === 'manual' ? [EDITED] : [SOURCE, EDITED]);
-      const edited = h.fence('plantuml', EDITED, DOC);
+      // Saved with the same text in the block below: that block's text was accepted, not this one's.
+      const below = updateMode === 'manual' ? [] : [EDITED];
+      h.fence('plantuml', SOURCE, DOC, [], below);
+      if (updateMode === 'onSave') {
+        h.plugin.accept(DOC.currentDocument, [SOURCE, EDITED].map((source) => ({ source, name: null })));
+      }
+      const edited = h.fence('plantuml', EDITED, DOC, [], below);
       expect(edited).toContain('not updated');
       expect(edited).toContain('<svg>' + SOURCE + '</svg>');
-      expect(h.fence('plantuml', SOURCE, DOC)).not.toContain('not updated');
+      expect(h.fence('plantuml', SOURCE, DOC, [], below)).not.toContain('not updated');
     });
 
     it('with manual, draws an edited block again only once everything is', async () => {
@@ -553,6 +584,139 @@ describe('createPlantUmlPlugin', () => {
       expect(h.fence('plantuml', EDITED)).toContain('plantuml-loading');
       await h.settle();
       expect(h.deps.render).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('in a document whose blocks move', () => {
+    const uri = 'file:///docs/moving.md';
+    const block = (label: string, name = '', end = '\n@enduml'): string => `~~~plantuml ${name}\n@startuml\nA -> B : ${label}${end}\n~~~`;
+    /** What the preview of a document of `blocks` shows for each: the label drawn, with `*` where it is marked as not updated. */
+    const previewOf = (h: Harness): { show(blocks: string[]): string[]; settled(blocks: string[]): Promise<string[]>; save(blocks: string[]): void } => {
+      const md = h.plugin.extendMarkdownIt(new MarkdownIt());
+      const text = (blocks: string[]): string => blocks.join('\n\ntext\n\n');
+      const show = (blocks: string[]): string[] => {
+        const html = md.render(text(blocks), { currentDocument: uri });
+        return html
+          .split('<p>text</p>')
+          .map((part) => `${/A -> B : (\w+)/.exec(part)?.[1] ?? 'loading'}${part.includes('not updated') ? '*' : ''}`);
+      };
+      return {
+        show,
+        settled: async (blocks) => {
+          show(blocks);
+          await h.settle();
+          return show(blocks);
+        },
+        save: (blocks) => {
+          h.plugin.accept(uri, findPlantUmlBlocks(text(blocks)));
+        },
+      };
+    };
+    const [a, b, c, d] = [block('Apple'), block('Berry'), block('Cherry'), block('Date')];
+
+    it.each(['onSave', 'manual', 'onChange'] as const)('shows each block its own drawing in %s, wherever it is put', async (updateMode) => {
+      const preview = previewOf(makeHarness({ updateMode }));
+      expect(await preview.settled([a, b, c])).toEqual(['Apple', 'Berry', 'Cherry']);
+
+      // One written first, which is drawn at once; the others are as they were.
+      expect(preview.show([d, a, b, c])).toEqual(['loading', 'Apple', 'Berry', 'Cherry']);
+      expect(await preview.settled([d, a, b, c])).toEqual(['Date', 'Apple', 'Berry', 'Cherry']);
+      // Swapped, reversed, taken out and written twice.
+      expect(preview.show([a, d, b, c])).toEqual(['Apple', 'Date', 'Berry', 'Cherry']);
+      expect(preview.show([c, b, d, a])).toEqual(['Cherry', 'Berry', 'Date', 'Apple']);
+      expect(preview.show([b, d, a])).toEqual(['Berry', 'Date', 'Apple']);
+      expect(preview.show([a])).toEqual(['Apple']);
+      expect(preview.show([a, a])).toEqual(['Apple', 'Apple']);
+    });
+
+    it.each(['onSave', 'manual'] as const)('keeps the drawing of an edited block with it in %s, wherever it is put', async (updateMode) => {
+      const h = makeHarness({ updateMode });
+      const preview = previewOf(h);
+      await preview.settled([a, b, c]);
+      const edited = block('Blueberry');
+      expect(preview.show([a, edited, c])).toEqual(['Apple', 'Berry*', 'Cherry']);
+
+      expect(await preview.settled([d, a, edited, c])).toEqual(['Date', 'Apple', 'Berry*', 'Cherry']);
+      expect(preview.show([edited, c, d, a])).toEqual(['Berry*', 'Cherry', 'Date', 'Apple']);
+      expect(preview.show([edited])).toEqual(['Berry*']);
+      expect(preview.show([a, edited, c])).toEqual(['Apple', 'Berry*', 'Cherry']);
+      // Edited again where it is now, and to the text of another block, which is drawn already.
+      expect(preview.show([a, block('Banana'), c])).toEqual(['Apple', 'Berry*', 'Cherry']);
+      expect(preview.show([a, a, c])).toEqual(['Apple', 'Berry*', 'Cherry']);
+      expect(preview.show([a, c, c])).toEqual(['Apple', 'Berry*', 'Cherry']);
+      // Changed back.
+      expect(preview.show([a, b, c])).toEqual(['Apple', 'Berry', 'Cherry']);
+    });
+
+    it('tells the blocks of one edit apart by their names, and by their place where there are as many', async () => {
+      const preview = previewOf(makeHarness({ updateMode: 'manual' }));
+      const named = (label: string, name: string): string => block(label, name);
+      await preview.settled([named('Apple', 'one'), named('Berry', 'two')]);
+
+      expect(preview.show([named('Date', 'new'), named('Avocado', 'one'), named('Banana', 'two')])).toEqual(['loading', 'Apple*', 'Berry*']);
+      expect(preview.show([named('Blueberry', 'two'), named('Apricot', 'one')])).toEqual(['Berry*', 'Apple*']);
+      // Another name is an edit too, as the letters of one are typed.
+      expect(preview.show([named('Blueberry', 'two'), named('Elder', 'other')])).toEqual(['Berry*', 'Apple*']);
+      // Without names, by the place alone.
+      const plain = previewOf(makeHarness({ updateMode: 'manual' }));
+      await plain.settled([a, b]);
+      expect(plain.show([block('Avocado'), block('Banana')])).toEqual(['Apple*', 'Berry*']);
+    });
+
+    it('draws a saved block though the document changes before the drawing lands', async () => {
+      const preview = previewOf(makeHarness({ updateMode: 'onSave' }));
+      const edited = block('Blueberry');
+      await preview.settled([a, b]);
+      expect(preview.show([a, edited])).toEqual(['Apple', 'Berry*']);
+
+      preview.save([a, edited]);
+      // What it showed stays until the drawing lands, now without the mark.
+      expect(preview.show([a, edited])).toEqual(['Apple', 'Berry']);
+      expect(await preview.settled([d, a, edited])).toEqual(['Date', 'Apple', 'Blueberry']);
+      // Saved: that text, not the text another block was saved with.
+      expect(preview.show([d, a, a])).toEqual(['Date', 'Apple', 'Blueberry*']);
+    });
+
+    it('takes a save for a document that no preview shows for nothing', async () => {
+      const h = makeHarness({ updateMode: 'onSave' });
+      const preview = previewOf(h);
+      preview.save([a]);
+      expect(preview.show([b])).toEqual(['loading']);
+      await h.settle();
+      expect(preview.show([b])).toEqual(['Berry']);
+      expect(preview.show([a])).toEqual(['Berry*']);
+    });
+
+    it.each(['onSave', 'manual'] as const)('has an edit wait in %s in a document of more diagrams than the cache holds', async (updateMode) => {
+      const h = makeHarness({ updateMode });
+      const preview = previewOf(h);
+      const many = Array.from({ length: MAX_CACHE_ENTRIES + 5 }, (_, i) => block(`D${String(i)}`));
+      const shown = many.map((_, i) => `D${String(i)}`);
+      expect(await preview.settled(many)).toEqual(shown);
+      const drawings = h.deps.render.mock.calls.length;
+
+      for (const at of [0, 1, many.length - 1]) {
+        const edited = many.map((each, i) => (i === at ? block(`Edited${String(at)}`) : each));
+        expect(await preview.settled(edited)).toEqual(shown.map((each, i) => (i === at ? `${each}*` : each)));
+      }
+      expect(h.deps.render.mock.calls.length).toBe(drawings);
+    });
+
+    it('says above a drawing not updated what is so of that drawing, not of the text since', async () => {
+      const h = makeHarness({ updateMode: 'manual' });
+      const md = h.plugin.extendMarkdownIt(new MarkdownIt());
+      const show = (text: string): string => md.render(text, { currentDocument: uri });
+      show(block('Apple'));
+      await h.settle();
+      expect(show(block('Apple'))).not.toContain('no @enduml');
+
+      expect(show(block('Apple', '', ''))).toContain('not updated');
+      expect(show(block('Apple', '', ''))).not.toContain('no @enduml');
+      h.plugin.clearCache();
+      show(block('Apple', '', ''));
+      await h.settle();
+      expect(show(block('Apple', '', ''))).toContain('no @enduml');
+      expect(show(block('Berry'))).toContain('no @enduml');
     });
   });
 
@@ -630,12 +794,10 @@ describe('createPlantUmlPlugin', () => {
     // Evicting one would have the next refresh render it again, and that
     // render would evict another: the preview would never settle.
     const h = makeHarness();
+    const md = h.plugin.extendMarkdownIt(new MarkdownIt());
     const sources = Array.from({ length: MAX_CACHE_ENTRIES + 50 }, (_, i) => `diagram ${String(i)}`);
-    // VS Code draws a preview with a new env each time.
-    const pass = (): string[] => {
-      const env = { currentDocument: 'file:///docs/big.md' };
-      return sources.map((source) => h.fence('plantuml', source, env));
-    };
+    const text = sources.map((source) => `~~~plantuml\n${source}\n~~~`).join('\n\ntext\n\n');
+    const pass = (): string[] => md.render(text, { currentDocument: 'file:///docs/big.md' }).split('<p>text</p>');
 
     pass();
     await h.settle();
@@ -808,7 +970,7 @@ describe('a diagram whose included files change', () => {
       h.plugin.filesChanged(new Map([[COMMON, true]]));
       if (updateMode === 'manual') {
         expect(h.fence('plantuml', SOURCE, DOC)).toContain('page in fragment');
-        h.plugin.accept(DOC.currentDocument, [SOURCE]);
+        h.plugin.accept(DOC.currentDocument, [{ source: SOURCE, name: null }]);
       }
     }
     h.fence('plantuml', SOURCE, DOC);
@@ -887,7 +1049,7 @@ describe('a diagram whose included files change', () => {
     h.fence('plantuml', SOURCE, DOC);
     await h.settle();
     h.plugin.filesChanged(new Map([[COMMON, false]]));
-    h.plugin.accept('file:///docs/a.md', [SOURCE]);
+    h.plugin.accept('file:///docs/a.md', [{ source: SOURCE, name: null }]);
     h.fence('plantuml', SOURCE, DOC);
     await h.settle();
     expect(h.deps.render).toHaveBeenCalledTimes(2);
