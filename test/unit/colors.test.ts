@@ -40,6 +40,29 @@ describe('hexOf and rgbOf', () => {
 });
 
 describe('findColors', () => {
+  it('finds none in the text of a note, a legend, a caption or a description, which a pick would rewrite', () => {
+    expect(
+      hexes(
+        '@startuml',
+        'participant A #pink',
+        'note over A #pink;line:blue',
+        'participant B #red',
+        'end note',
+        'legend right',
+        'skinparam backgroundColor #EEE',
+        'end legend',
+        'caption',
+        'state S #red',
+        'end caption',
+        'component C [',
+        'node N #red',
+        ']',
+        'participant D #ABC',
+        '@enduml'
+      )
+    ).toEqual(['#FFC0CB', '#AABBCC']);
+  });
+
   it('finds the value of a skinparam, on its own line and in a block', () => {
     expect(findColors(puml('@startuml', 'skinparam backgroundColor #EEEEEE', 'A -> B', '@enduml'))).toEqual([
       { line: 1, start: 26, end: 33, hex: '#EEEEEE' },

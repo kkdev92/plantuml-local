@@ -28,12 +28,13 @@ language PlantUML, with the same colouring. *Toggle Line Comment* uses `'` and
 (below), and its diagrams can be exported to SVG or PNG.
 
 In a `.puml` file, each diagram folds from its `@start…` line, and so do block
-comments, multi-line notes, legends, headers, footers, titles and `ref over`
-blocks, `{ … }` bodies, preprocessor sections (`!if`, `!procedure`, `!foreach`,
-…), sequence groups (`alt`, `loop`, …) and activity blocks (`if`, `while`,
-`fork`). A file with none of these folds by indentation; to fold every
-PlantUML file that way, set `"editor.foldingStrategy": "indentation"` under
-`"[plantuml]"` in the settings.
+comments, multi-line notes, legends, headers, footers, titles, captions,
+descriptions and `ref over` blocks, `{ … }` bodies, preprocessor sections
+(`!if`, `!procedure`, `!foreach`, …), sequence groups (`alt`, `loop`, …) and
+activity blocks (`if`, `while`, `fork`). A file with none of these folds by
+indentation; to fold every PlantUML file that way, set
+`"editor.foldingStrategy": "indentation"` under `"[plantuml]"` in the
+settings.
 
 The Outline view, the breadcrumbs and *Go to Symbol in Editor* (Ctrl+Shift+O;
 Cmd+Shift+O on macOS) list the diagrams of a `.puml` file, each by its id or
@@ -42,7 +43,8 @@ and the other participants of a sequence diagram, `class`, `interface`,
 `enum`, `annotation`, `component`, `node`, `package`, `namespace`, `state` and
 `usecase`. A declaration is listed by its alias, with the name the diagram
 shows beside it, and what a `{ … }` body declares sits under it. A name that
-only appears in a relation, or that a procedure creates, is not listed.
+only appears in a relation, or that a procedure creates, is not listed, nor is
+a member of a class or a line of a note or a description.
 
 The procedures, the functions and the `!define` and `!definelong` macros a
 file defines are listed too, each by its name with its parameters beside it
@@ -345,6 +347,7 @@ as `#RRGGBB` in place of the token, as one edit. A pick with an alpha is
 offered nothing to write, as the token cannot carry it. A gradient
 (`#red/blue`), a colour with a style modifier (`#red;line:blue`), a colour
 with an alpha (`#80AABBCC`), a style value with a comment after it, which
-the engine reads as part of the value, and a `#` in a comment, a string or a
-URL get no swatch and are left as they are. VS Code's `editor.colorDecorators`, per
+the engine reads as part of the value, and a `#` in a comment, a string, a
+URL or the text of a note or a description get no swatch and are left as they
+are. VS Code's `editor.colorDecorators`, per
 language if wanted, turns the swatches off.

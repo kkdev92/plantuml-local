@@ -19,6 +19,85 @@ describe('diagramShape', () => {
     expect(diagramShape(diagram(header + ' : caption', 'newpage'))).toEqual({ kind: 'pages', line: 3 });
   });
 
+  // Each of these is drawn whole by the bundled engine.
+  it.each([
+    ['caption', 'end caption'],
+    ['caption', 'endcaption'],
+    ['note over A #pink;line:blue', 'end note'],
+    ['note left of A #back:pink;line.dashed;line:blue', 'end note'],
+    ['NOTE left of A #Pink|Yellow;Line:Blue', 'END NOTE'],
+    ['note left of A <<warn>> #pink;line:blue', 'end note'],
+    ['rnote over A #line:blue;text:red', 'endrnote'],
+    ['participant B [', ']'],
+    ['participant B order 10 #pink [', 'last]'],
+    ['component B [first', 'last]'],
+    ['node B <<api>> #pink;line:blue [', ']'],
+    ['database B [[https://example.org]] [', ']'],
+    ['component B [see [x] and', ']'],
+    ['usecase B as "first', 'last"'],
+    ['component B <<api>> as “', '”'],
+    ['class Printer {', '}'],
+    ['+class Printer<T extends Paper> #pink;line:blue {', '  }  '],
+    ['static class "A printer" as Printer <<device>> {', '}'],
+    ['enum Key{', '}'],
+    ['entity Printer {', '}'],
+    ['record Printer {', '}'],
+    ['object Printer {', '}'],
+    ['map Printer {', '}'],
+  ])('reads newpage between %s and %s as text', (open, close) => {
+    const diagram = (...lines: string[]) => md('@startuml', open, ...lines, '@enduml');
+    expect(diagramShape(diagram('newpage', close, 'A -> B : last')).kind).toBe('drawable');
+    expect(diagramShape(diagram('newPage : boolean', close, 'A -> B : last')).kind).toBe('drawable');
+    // The text ends at its last line: a break after it still counts.
+    expect(diagramShape(diagram('text', close, 'newpage', 'A -> B : last'))).toEqual({ kind: 'pages', line: 4 });
+    // One left open is no text, as the engine draws no such diagram.
+    expect(diagramShape(diagram('newpage', 'A -> B : last'))).toEqual({ kind: 'pages', line: 2 });
+  });
+
+  it.each([
+    'note over A #pink;line:blue : caption',
+    'note over A #pink: caption',
+    'caption one line',
+    'component B',
+    'component B as "one line"',
+    'component [B] as C',
+    'component B [[https://example.org]]',
+    'database B [[https://example.org{a [tip}]]',
+    'class Printer { }',
+    'class Printer',
+    'map -> B : {',
+    'object -> B : payload {',
+  ])('still finds the page after the one line %s', (line) => {
+    expect(diagramShape(md('@startuml', line, 'newpage', 'A -> B : last', '}', 'end note', ']', '@enduml'))).toEqual({
+      kind: 'pages',
+      line: 2,
+    });
+  });
+
+  it('finds no page in an activity diagram, which has none: its texts run over several lines', () => {
+    for (const lines of [
+      ['start', ':one', 'newpage', 'two;', 'stop'],
+      [':one', 'newpage', 'two;', ':three;'],
+      ['start', '#pink:one', 'newpage', 'two;', 'stop'],
+      ['start', ':one;', '-> to the', 'newpage', 'printer;', ':two;', 'stop'],
+      ['start', 'repeat', ':one;', 'repeat while (is it', 'newpage', 'done?)', 'stop'],
+      ['(*) --> "one', 'newpage', 'two" as A', 'A --> (*)'],
+      ['(*top) --> "one', 'newpage', 'two" as A'],
+    ]) {
+      expect(diagramShape(md('@startuml', ...lines, '@enduml')).kind).toBe('drawable');
+    }
+    // What a use case diagram writes between colons, and a label, are neither.
+    for (const line of [':User: --> (Login)', ':Main Admin: as Admin', ':User: --> (Login) : signs in;', 'A -> B : count(*)', 'start -> B : go;']) {
+      expect(diagramShape(md('@startuml', line, 'newpage', line, '@enduml'))).toEqual({ kind: 'pages', line: 2 });
+    }
+  });
+
+  it('reads a legend placed by a variable as text only when it is closed', () => {
+    const pos = ['@startuml', '!$pos = "left"', 'legend $pos', 'newpage'];
+    expect(diagramShape(md(...pos, 'end legend', '@enduml')).kind).toBe('drawable');
+    expect(diagramShape(md(...pos, 'A -> B', '@enduml'))).toEqual({ kind: 'pages', line: 3 });
+  });
+
   it('finds a break at the call site through two procedures and a literal argument', () => {
     const nested = md('!procedure $cut()', 'newpage', '!endprocedure', '!procedure $go()', '$cut()', '!endprocedure');
     expect(diagramShape(md(nested, 'A -> B', '$go()', 'B -> A'))).toEqual({ kind: 'pages', line: 7 });

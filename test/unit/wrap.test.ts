@@ -23,6 +23,16 @@ describe('grouping sequence messages', () => {
     expect(select(input, 6, 8)?.lines).toEqual(messages);
   });
 
+  it.each([
+    ['caption', 'end caption'],
+    ['note over A #pink;line:blue', 'end note'],
+    ['participant B [', ']'],
+  ])('leaves the text between %s and %s alone', (header, close) => {
+    const input = ['@startuml', 'participant A', header, ...messages, close, ...messages, '@enduml'];
+    expect(select(input, 3, 5)).toBeNull();
+    expect(select(input, 6, 8)?.lines).toEqual(messages);
+  });
+
   it('accepts a selection through the next line start or the end of the last message', () => {
     expect(select(lines, 2, 4)).toEqual({ first: 2, last: 3, indent: '  ', lines: messages });
     expect(select(markdown, 4, 5, true, 2, (messages[1] ?? '').length)).toEqual({ first: 4, last: 5, indent: '  ', lines: messages });

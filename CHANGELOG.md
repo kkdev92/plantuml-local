@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GIT~1`. It had to be a file an include can read, such as a `.txt` file,
   which `.git/config` is not, and the workspace a trusted one.
 
+### Fixed
+
+- **Text over several lines is read as text.** A line of a description, a
+  caption, an action or a class member can read like a command, such as
+  `newpage` or `class Order`. Such a line could keep a diagram of one page
+  from being drawn or exported, put elements in the Outline that are not in
+  the diagram, and get a colour swatch. These texts now fold as notes do.
+- A message or a label that ends in `{` no longer folds the lines after it or
+  hides what they declare from the Outline.
+
 ## [1.3.1] - 2026-12-22
 
 ### Security

@@ -337,6 +337,12 @@ describe('elementLines', () => {
     ).toEqual([null, null, null, null, null, null, null]);
   });
 
+  it('takes a note of several lines whose colours are written with colons', () => {
+    const source = ['class A', 'note right of A #pink;line:blue', '  body text', 'end note', 'note left of A #pink;line:blue : one line'].join('\n');
+
+    expect(taken(source, entity(2, 'GMN3', 'e1', ['body text']), entity(4, 'GMN5', 'e2', ['one line']))).toEqual([1, 4]);
+  });
+
   it('looks for the text of a note of several lines no further than fifty lines down', () => {
     const body = (lines: number): string => ['note right of A', ...Array.from({ length: lines }, () => '  filler'), '  far text', 'end note'].join('\n');
 

@@ -6,11 +6,12 @@
  *
  * Only what the text declares is listed, at the line that declares it. A
  * name that only appears in a relation (`A --> B`), what a procedure or an
- * include creates, and the words of a comment or a note are left out. The
- * engine's output names elements too, but only once a drawing succeeds,
- * and including what has no line of this file. One declaration is read per
- * line, in the forms the engine accepts. For the Outline, {@link outlineOf}
- * adds the procedures, functions and macros the file defines.
+ * include creates, the members of a class, and the words of a comment, a
+ * note or a description are left out. The engine's output names elements
+ * too, but only once a drawing succeeds, and including what has no line of
+ * this file. One declaration is read per line, in the forms the engine
+ * accepts. For the Outline, {@link outlineOf} adds the procedures, functions
+ * and macros the file defines.
  *
  * A declaration whose line ends with `{` holds what its body declares;
  * everything else sits under its diagram. Like the folding, this has no
@@ -18,7 +19,19 @@
  */
 
 import { maskLeadingComment, splitLines } from '../core/lines';
-import { DATA, END, PROCEDURE, START, textEnd } from '../core/shape';
+import {
+  actionEnd,
+  closesMembers,
+  DATA,
+  descriptionStart,
+  END,
+  isActivity,
+  opensBody,
+  opensMembers,
+  PROCEDURE,
+  START,
+  textEnd,
+} from '../core/shape';
 import { DECLARED_ID, findFileDiagrams } from '../document/blocks';
 import { declarationsOf, hasBody, type Definition, type DefinitionKind } from './declarations';
 
@@ -152,8 +165,10 @@ export function declarations(source: string): Declaration[] {
   let bodies: (Declaration | null)[] = [];
   let comment = false;
   let text: RegExp | null = null;
+  let members = false;
   let procedure = false;
   let data = false;
+  let activity = isActivity(lines, 0);
 
   /** Ends the diagram at `end`, and what is still open in it at `bodyEnd`. */
   const close = (end: number, bodyEnd: number): void => {
@@ -190,6 +205,12 @@ export function declarations(source: string): Declaration[] {
       }
       text = null;
     }
+    if (members) {
+      if (!closesMembers(line) && !START.test(line) && !END.test(line)) {
+        return;
+      }
+      members = false;
+    }
     if (trimmed.startsWith("/'") && !trimmed.includes("'/")) {
       comment = true;
       return;
@@ -206,6 +227,7 @@ export function declarations(source: string): Declaration[] {
       diagram = { name: id || kind, detail: id === '' ? '' : kind, keyword: 'diagram', start: index, end: index, children: [] };
       top.push(diagram);
       data = DATA.test(line);
+      activity = isActivity(lines, index + 1);
       return;
     }
     if (END.test(line)) {
@@ -223,7 +245,7 @@ export function declarations(source: string): Declaration[] {
       procedure = true;
       return;
     }
-    const ends = textEnd(line);
+    const ends = textEnd(line) ?? (activity ? actionEnd(line) : null);
     if (ends !== null) {
       text = ends;
       return;
@@ -241,8 +263,10 @@ export function declarations(source: string): Declaration[] {
       const parent = bodies.filter((body): body is Declaration => body !== null).at(-1) ?? diagram;
       (parent?.children ?? top).push(declared);
     }
-    if (/\{\s*$/.test(line)) {
+    text = descriptionStart(line)?.close ?? null;
+    if (opensBody(line)) {
       bodies.push(declared);
+      members = opensMembers(line);
     }
   });
   close(lines.length - 1, lines.length - 1);

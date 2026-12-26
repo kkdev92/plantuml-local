@@ -1,7 +1,7 @@
 /**
  * What in a diagram is text rather than PlantUML: comments, quoted text,
- * the text of notes, legends, titles, headers and footers, the data of
- * sprites, style sheets, the body of a JSON object, and all of a JSON or
+ * the text of notes, legends, titles, captions, headers and footers and of
+ * descriptions over several lines, the data of sprites, style sheets, the body of a JSON object, and all of a JSON or
  * YAML diagram. The completion takes no names from it and offers nothing
  * in it.
  *
@@ -10,8 +10,8 @@
  * lines of a `/' … '/` block that starts a line. They are told apart first,
  * as the engine's preprocessor drops them before anything else is read. A
  * `/' … '/` or an apostrophe within a line is drawn as text by the bundled
- * engine, so it is code here. Notes and texts end where the folding ends
- * them (textEnd in src/core/shape.ts). The lines of a style sheet
+ * engine, so it is code here. Notes, texts and descriptions end where the
+ * folding ends them (textEnd and descriptionStart in src/core/shape.ts). The lines of a style sheet
  * stay protected from the names, and are marked for the completion and the
  * hovers of style items (src/language/style.ts), which read them alone.
  *
@@ -19,7 +19,7 @@
  */
 
 import { maskLeadingComment } from '../core/lines';
-import { noteText, textEnd } from '../core/shape';
+import { descriptionStart, noteText, textEnd } from '../core/shape';
 
 /** A line of a diagram, its protected text told apart. */
 export interface CodeLine {
@@ -104,6 +104,7 @@ const protectedLine = (line: string): CodeLine => ({ code: ' '.repeat(line.lengt
 export function protect(lines: readonly string[], data: boolean): CodeLine[] {
   let comment = false;
   let text: RegExp | null = null;
+  let description: RegExp | null = null;
   let sprite = false;
   let style = false;
   let json = 0;
@@ -127,6 +128,11 @@ export function protect(lines: readonly string[], data: boolean): CodeLine[] {
       }
       text = null;
       return codeLine(line, quotes(line, line.length));
+    }
+    if (description !== null) {
+      // The line that ends it holds its last words.
+      description = description.test(line) ? null : description;
+      return protectedLine(line);
     }
     if (sprite) {
       sprite = trimmed !== '}';
@@ -159,6 +165,11 @@ export function protect(lines: readonly string[], data: boolean): CodeLine[] {
     if (ends !== null) {
       text = ends;
       return codeLine(line, quotes(line, line.length));
+    }
+    const described = descriptionStart(line);
+    if (described !== null) {
+      description = described.close;
+      return codeLine(line, [[described.at, Infinity]]);
     }
     const colon = noteText(line);
     return colon === null

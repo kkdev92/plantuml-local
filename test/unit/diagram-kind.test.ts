@@ -93,6 +93,11 @@ describe('diagramKind', () => {
     expect(kind(['partition Checkout {', '  :pay;', '}'])).toBe('activity');
   });
 
+  it('reads on after a message whose text ends in a brace', () => {
+    expect(kind(['A -> B : {', 'activate B'])).toBe('sequence');
+    expect(kind(['A -[#red]> B: send {', 'activate B'])).toBe('sequence');
+  });
+
   it('decides on nothing when markers of both types are present', () => {
     expect(kind(['participant A', 'start'])).toBeNull();
   });

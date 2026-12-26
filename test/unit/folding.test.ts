@@ -75,6 +75,38 @@ describe('foldingRanges', () => {
     ]);
   });
 
+  it('folds a caption, a coloured note and a description over several lines', () => {
+    expect(
+      folds([
+        '@startuml',
+        'caption',
+        '  loop',
+        'end caption',
+        'note over A #pink;line:blue',
+        '  alt',
+        'end note',
+        'note over A #pink;line:blue : one line',
+        'component A [',
+        '  group',
+        ']',
+        'usecase B as "first',
+        '  loop',
+        'last"',
+        'loop',
+        '  A -> B',
+        'end',
+        '@enduml',
+      ])
+    ).toEqual([
+      [0, 16],
+      [1, 2],
+      [4, 5],
+      [8, 9],
+      [11, 12],
+      [14, 15],
+    ]);
+  });
+
   it('folds { … } bodies, and not a member that starts with a brace', () => {
     expect(
       folds(['@startuml', 'package P {', '  class A {', '    {static} count : int', '  }', '}', '@enduml'])
@@ -83,6 +115,14 @@ describe('foldingRanges', () => {
       [1, 4],
       [2, 3],
     ]);
+  });
+
+  it('takes no brace at the end of a label for a body', () => {
+    expect(folds(['package Shop {', '  class A', '  A --> B : {', '  class C', '}'])).toEqual([[0, 3]]);
+    // A colon elsewhere in the line leaves the brace what it is.
+    for (const line of ['package "a -> b : c" {', 'class a::b {', 'node A <<x:y>> {', 'node A [[https://example.org]] {']) {
+      expect(folds([line, '  class A', '  class B', '}']), line).toEqual([[0, 2]]);
+    }
   });
 
   it('folds preprocessor sections, but not a function written on one line', () => {

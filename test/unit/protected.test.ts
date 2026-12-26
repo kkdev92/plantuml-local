@@ -70,6 +70,35 @@ describe('protect', () => {
     expect(code(lines)[12]).toBe('A -> B');
   });
 
+  it.each([
+    ['caption', 'end caption', false],
+    ['caption', 'endcaption', false],
+    ['note over A #pink;line:blue', 'end note', false],
+    ['note right #back:pink;line.dashed;line:blue', 'end note', false],
+    ['component A [', ']', true],
+    ['component A <<api>> #pink [first', 'last]', true],
+    ['participant A [', ']', true],
+    ['usecase A as "first', 'last"', true],
+  ])('blanks out the text between %s and %s, not the line after it', (open, close, texted) => {
+    const lines = [open, 'participant "x" as y', 'loop', close, 'A -> B'];
+
+    expect(whole(lines)).toEqual([false, true, true, texted, false]);
+    expect(code(lines)[4]).toBe('A -> B');
+  });
+
+  it('keeps the name a description over several lines is of, and blanks out its first line of text', () => {
+    expect(code(['component A <<api>> [loop here', 'and there]'])).toEqual(['component A <<api>>', '']);
+    expect(code(['usecase A as "loop here', 'and there"'])).toEqual(['usecase A as', '']);
+    // On one line, or not closed yet on a line that ends in a bracket.
+    expect(code(['component A [one line]', 'loop'])).toEqual(['component A [one line]', 'loop']);
+    expect(code(['component [Web server] as A', 'loop'])).toEqual(['component [Web server] as A', 'loop']);
+  });
+
+  it('keeps the colours of a one-line note, and blanks out its text', () => {
+    expect(code(['note over A #pink;line:blue : alt and loop'])).toEqual(['note over A #pink;line:blue']);
+    expect(code(['note over A #pink: alt and loop'])).toEqual(['note over A #pink']);
+  });
+
   it('blanks out the text of a one-line note after its colon', () => {
     const [line] = protect(['note left of A : alt and loop'], false) as [CodeLine];
 

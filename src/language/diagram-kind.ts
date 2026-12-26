@@ -19,6 +19,7 @@
  * matches them.
  */
 
+import { opensBody } from '../core/shape';
 import type { CodeLine } from './protected';
 
 export type DiagramKind = 'sequence' | 'activity';
@@ -58,7 +59,6 @@ const MARKERS: readonly (readonly [DiagramKind, readonly RegExp[]])[] = [
   ],
 ];
 
-const BODY_OPEN = /\{\s*$/;
 const BODY_CLOSE = /^\s*\}/;
 /** A partition of an activity diagram, whose `{ … }` holds activity lines. */
 const PARTITION = /^\s*partition\b/i;
@@ -78,7 +78,7 @@ export function inBodies(lines: readonly CodeLine[]): boolean[] {
     }
     if (BODY_CLOSE.test(code)) {
       open.pop();
-    } else if (BODY_OPEN.test(code)) {
+    } else if (opensBody(code)) {
       open.push(!PARTITION.test(code));
     }
     return inside;
