@@ -21,6 +21,8 @@ export interface FolderDeps {
   readDirectory(path: string): Promise<readonly (readonly [string, number])[]>;
   /** `path` with `name` appended. */
   join(path: string, name: string): string;
+  /** Hears of a folder below that cannot be read, and why: the walk goes on without it. */
+  unread(path: string, error: unknown): void;
 }
 
 /** `vscode.FileType`. */
@@ -39,7 +41,8 @@ export interface FoundDocument {
 /**
  * The Markdown and PlantUML files under `folder`, directory by directory in
  * name order, or null when there are more than {@link MAX_DOCUMENTS}.
- * `stopped` ends the walk early, for a cancel.
+ * `stopped` ends the walk early, for a cancel. Rejects when `folder` itself
+ * cannot be read.
  */
 export async function findDocuments(
   deps: FolderDeps,
@@ -50,7 +53,16 @@ export async function findDocuments(
   const pending = [folder];
   while (pending.length > 0 && !stopped()) {
     const directory = pending.shift() ?? folder;
-    const entries = [...(await deps.readDirectory(directory))].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    let entries: (readonly [string, number])[];
+    try {
+      entries = [...(await deps.readDirectory(directory))].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    } catch (error: unknown) {
+      if (directory === folder) {
+        throw error;
+      }
+      deps.unread(directory, error);
+      continue;
+    }
     for (const [name, type] of entries) {
       if ((type & SYMBOLIC_LINK) !== 0) {
         continue;

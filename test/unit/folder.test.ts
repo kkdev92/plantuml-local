@@ -26,6 +26,7 @@ function depsOf(tree: Tree): FolderDeps & { read: string[] } {
       );
     },
     join: (path, name) => `${path}/${name}`,
+    unread: () => undefined,
   };
 }
 
@@ -70,6 +71,21 @@ describe('findDocuments', () => {
 
     expect(await findDocuments(depsOf(files(MAX_DOCUMENTS)), 'root')).toHaveLength(MAX_DOCUMENTS);
     expect(await findDocuments(depsOf(files(MAX_DOCUMENTS + 1)), 'root')).toBeNull();
+  });
+
+  it('goes on past a folder that cannot be read, and tells of it, but not past the folder asked for', async () => {
+    const deps = depsOf({ 'a.md': 'file', locked: { 'b.md': 'file' }, sub: { 'c.md': 'file' } });
+    const { readDirectory } = deps;
+    const denied = new Error('EACCES');
+    deps.readDirectory = (path) => (path.endsWith('/locked') ? Promise.reject(denied) : readDirectory(path));
+    const unread: [string, unknown][] = [];
+    deps.unread = (path, error) => {
+      unread.push([path, error]);
+    };
+
+    expect((await findDocuments(deps, 'root'))?.map(({ path }) => path)).toEqual(['root/a.md', 'root/sub/c.md']);
+    expect(unread).toEqual([['root/locked', denied]]);
+    await expect(findDocuments(deps, 'root/locked')).rejects.toBe(denied);
   });
 
   it('stops when told to', async () => {

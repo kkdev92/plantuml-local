@@ -803,6 +803,11 @@ export interface VscodeStub {
     textDocuments: TextEditorStub['document'][];
     /** One of `_test.openDocuments`, or a FileNotFound error. */
     openTextDocument: (uri: { toString(): string }) => Promise<TextEditorStub['document']>;
+    /**
+     * As VS Code reads a file it opens: in the encoding its byte order mark
+     * says, else in the one `_test.encodings` has for it, without the mark.
+     */
+    decode: (content: Uint8Array, options: { uri: { toString(): string } }) => Promise<string>;
     asRelativePath: (uri: { toString(): string }) => string;
     /** The workspace is taken to be /c, as `asRelativePath` takes it. */
     getWorkspaceFolder: (uri: { toString(): string }) => { uri: UriStub; name: string; index: number } | undefined;
@@ -857,6 +862,8 @@ export interface VscodeStub {
     writtenFiles: Map<string, string>;
     /** The same files' bytes as written, for binary content such as a PNG. */
     writtenBytes: Map<string, Uint8Array>;
+    /** What `files.encoding` is for a file, by its URI, as a TextDecoder takes it: UTF-8 unless a test sets it. */
+    encodings: Map<string, string>;
     /** First argument of each show*Message call. */
     notifications: { info: string[]; warn: string[]; error: string[] };
     /** Lines written to any log output channel, as `level: message`. */
@@ -1045,6 +1052,7 @@ export function createVscodeStub(): VscodeStub {
   const contextKeys = new Map<string, unknown>();
   const writtenFiles = new Map<string, string>();
   const writtenBytes = new Map<string, Uint8Array>();
+  const encodings = new Map<string, string>();
   const notifications = { info: [] as string[], warn: [] as string[], error: [] as string[] };
   const logs: string[] = [];
   const configuration = new Map<string, unknown>();
@@ -1997,6 +2005,10 @@ export function createVscodeStub(): VscodeStub {
         }
         return document;
       },
+      decode: async (content, { uri }) => {
+        const marked = content[0] === 0xff && content[1] === 0xfe ? 'utf-16le' : content[0] === 0xfe && content[1] === 0xff ? 'utf-16be' : undefined;
+        return new TextDecoder(marked ?? encodings.get(uri.toString()) ?? 'utf-8').decode(content);
+      },
       // Enough of the real rule for labels: the workspace is taken to be /c.
       asRelativePath: (uri) => uri.toString().replace(/^file:\/\/\/c\//, ''),
       getWorkspaceFolder: (uri) =>
@@ -2121,6 +2133,7 @@ export function createVscodeStub(): VscodeStub {
       contextKeys,
       writtenFiles,
       writtenBytes,
+      encodings,
       notifications,
       logs,
       get inputBoxReply() {

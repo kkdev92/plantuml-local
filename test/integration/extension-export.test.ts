@@ -2067,6 +2067,127 @@ describe('export (dist)', () => {
       }
     });
 
+    describe('with documents that are not open', () => {
+      /** Puts a file of `bytes` at `uri`, as another program would. */
+      const put = (uri: string, bytes: Uint8Array): void => {
+        vscodeStub._test.writtenFiles.set(uri, Buffer.from(bytes).toString('utf8'));
+        vscodeStub._test.writtenBytes.set(uri, bytes);
+      };
+      /** A Markdown document of one diagram that says 注文 in Shift_JIS. */
+      const shiftJis = (name: string): Buffer =>
+        Buffer.concat([Buffer.from(`\`\`\`plantuml ${name}\n@startuml\nA -> B : `), Buffer.from([0x92, 0x8d, 0x95, 0xb6]), Buffer.from('\n@enduml\n```\n')]);
+      const confirmed = async (folder: string): Promise<void> => {
+        vscodeStub._test.messageReply = 'Export';
+        try {
+          await exportFolder(folder);
+        } finally {
+          vscodeStub._test.messageReply = null;
+        }
+      };
+
+      it('draws their text as VS Code opens it: in the encoding set for a file, or the one its byte order mark says', async () => {
+        put('file:///c/encoded/a.md', shiftJis('one'));
+        vscodeStub._test.encodings.set('file:///c/encoded/a.md', 'shift_jis');
+        const utf16 = Buffer.from('@startuml(id=two)\nA -> B : 注文\n@enduml\n', 'utf16le');
+        put('file:///c/encoded/b.puml', Buffer.concat([Buffer.from([0xff, 0xfe]), utf16]));
+
+        await confirmed('file:///c/encoded');
+
+        expect(vscodeStub._test.writtenFiles.get('file:///c/encoded/images/one.svg')).toContain('注文');
+        expect(vscodeStub._test.writtenFiles.get('file:///c/encoded/images/two.svg')).toContain('注文');
+        expect(vscodeStub._test.notifications.info.at(-1)).toBe('Diagrams exported: 2');
+      });
+
+      it('writes no image of one that is not text in its encoding, and draws a replacement character that is written in one', async () => {
+        // Read as UTF-8, as no other encoding is set for it.
+        put('file:///c/garbled/a.md', shiftJis('garbled'));
+        put('file:///c/replacement/a.md', Buffer.from(block('replacement', 'is \ufffd')));
+
+        await confirmed('file:///c/garbled');
+        await confirmed('file:///c/replacement');
+
+        expect([...vscodeStub._test.writtenFiles.keys()].filter((key) => key.startsWith('file:///c/garbled/'))).toEqual(['file:///c/garbled/a.md']);
+        expect(vscodeStub._test.writtenFiles.get('file:///c/replacement/images/replacement.svg')).toContain('\ufffd');
+      });
+    });
+
+    it('exports the rest of a folder when a file or a folder in it cannot be read, and says which', async () => {
+      const { readFile, readDirectory } = vscodeStub.workspace.fs;
+      const refused = (uri: { toString(): string }): boolean => /\/(b\.md|locked)$/.test(uri.toString());
+      vscodeStub.workspace.fs.readFile = (uri) => (refused(uri) ? Promise.reject(new Error('EACCES: permission denied')) : readFile(uri));
+      vscodeStub.workspace.fs.readDirectory = (uri) => (refused(uri) ? Promise.reject(new Error('EACCES: permission denied')) : readDirectory(uri));
+      vscodeStub._test.writtenFiles.set('file:///c/partly/a.md', block('one', 'first'));
+      vscodeStub._test.writtenFiles.set('file:///c/partly/b.md', block('two', 'second'));
+      vscodeStub._test.writtenFiles.set('file:///c/partly/locked/c.md', block('three', 'third'));
+      vscodeStub._test.writtenFiles.set('file:///c/unread/b.md', block('one', 'first'));
+      const modals = vscodeStub._test.modals.length;
+      const warnings = vscodeStub._test.notifications.warn.length;
+      const logs = vscodeStub._test.logs.length;
+
+      vscodeStub._test.messageReply = 'Export';
+      try {
+        await exportFolder('file:///c/partly');
+        // With nothing else to export, that is what is said.
+        await exportFolder('file:///c/unread');
+        // The folder asked for has to be read.
+        await expect(exportFolder('file:///c/partly/locked')).rejects.toThrow('EACCES: permission denied');
+      } finally {
+        vscodeStub._test.messageReply = null;
+        vscodeStub.workspace.fs.readFile = readFile;
+        vscodeStub.workspace.fs.readDirectory = readDirectory;
+      }
+
+      expect(vscodeStub._test.modals.slice(modals)).toEqual([
+        {
+          message: 'Export the named diagram in partly?',
+          detail: 'Source files: 1\npartly/a.md\nUnreadable files: 1\nUnreadable folders: 1',
+          buttons: ['Export'],
+        },
+      ]);
+      expect(vscodeStub._test.writtenFiles.get('file:///c/partly/images/one.svg')).toContain('first');
+      expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual([
+        'Diagrams exported: 1 · Unreadable files: 1 · Unreadable folders: 1',
+        'Unreadable files: 1',
+      ]);
+      expect(
+        vscodeStub._test.logs
+          .slice(logs)
+          .filter((line) => line.includes('could not be read'))
+          .map((line) => line.replace(/ \{"application":.*\}$/, ''))
+      ).toEqual([
+        'warn: partly/locked could not be read: EACCES: permission denied',
+        'warn: partly/b.md could not be read: EACCES: permission denied',
+        'warn: unread/b.md could not be read: EACCES: permission denied',
+      ]);
+    });
+
+    it('names the document of each diagram not written, and of each drawn in part', async () => {
+      vscodeStub._test.writtenFiles.set('file:///c/alike/a/doc.md', block('flow', 'held'));
+      vscodeStub._test.writtenFiles.set('file:///c/alike/b/doc.md', block('flow', '<math>x^2</math>'));
+      const svg = makeEditor('file:///c/alike/a/images/flow.svg', '<svg>typing</svg>', 0, { languageId: 'xml' }).document;
+      Object.assign(svg, { isDirty: true });
+      vscodeStub._test.openDocument(svg);
+      const logs = vscodeStub._test.logs.length;
+
+      vscodeStub._test.messageReply = 'Export';
+      try {
+        await exportFolder('file:///c/alike');
+      } finally {
+        vscodeStub._test.messageReply = null;
+        vscodeStub._test.closeDocument(svg);
+      }
+
+      expect(
+        vscodeStub._test.logs
+          .slice(logs)
+          .filter((line) => line.startsWith('warn: ') && line.includes('flow'))
+          .map((line) => line.replace(/ \{"application":.*\}$/, ''))
+      ).toEqual([
+        'warn: Exported alike/b/doc.md: flow: The bundled engine shows <math> formulas as plain text.',
+        'warn: Could not export alike/a/doc.md: flow: The image file is open with unsaved changes, so it was not overwritten. Save or revert it, then export again.',
+      ]);
+    });
+
     it('writes nothing when the export is not confirmed, or no folder is picked', async () => {
       vscodeStub._test.writtenFiles.set('file:///c/declined/a.md', block('one', 'first'));
       const modals = vscodeStub._test.modals.length;
@@ -2391,6 +2512,115 @@ describe('export (dist)', () => {
         'file:///c/pngtree/sub/images/two.png',
       ]);
       expect(vscodeStub._test.notifications.info.at(-1)).toBe('Diagrams exported: 2');
+    });
+
+    it('draws the rest of a folder in another panel once one gave up on a drawing that took too long', async () => {
+      const block = (name: string): string => ['```plantuml ' + name, '@startuml', `A -> B : ${name}`, '@enduml', '```'].join('\n');
+      vscodeStub._test.writtenFiles.set('file:///c/pngslow/a.md', [block('one'), block('two')].join('\n\n'));
+      const panels = vscodeStub._test.webviewPanels.length;
+      const logs = vscodeStub._test.logs.length;
+      const createWebviewPanel = vscodeStub.window.createWebviewPanel;
+      vscodeStub.window.createWebviewPanel = (...args) => {
+        vscodeStub.window.createWebviewPanel = createWebviewPanel;
+        // The next clock set is the one of its first drawing: its time is up at once.
+        const { setTimeout: set } = globalThis;
+        vi.stubGlobal('setTimeout', (done: () => void) => {
+          vi.unstubAllGlobals();
+          return set(done, 0);
+        });
+        return createWebviewPanel(...args);
+      };
+
+      vscodeStub._test.messageReply = 'Export';
+      try {
+        const done = Promise.resolve(
+          vscodeStub._test.registeredCommands.get('plantumlLocal.exportFolderPng')?.(vscodeStub.Uri.parse('file:///c/pngslow'))
+        );
+        expect(await waitFor(() => vscodeStub._test.webviewPanels.length > panels + 1, 15_000), 'a second panel').toBe(true);
+        const [first, second] = vscodeStub._test.webviewPanels.slice(panels);
+        expect(first?.disposed).toBe(true);
+        second?.receive({ type: 'ready' });
+        const draw = second?.webview.posted[0] as { svg: string; width: number; height: number };
+        expect(draw.svg).toContain('two');
+        second?.receive({ type: 'png', data: pngOf(draw.width, draw.height) });
+        await done;
+        expect(second?.disposed).toBe(true);
+      } finally {
+        vscodeStub.window.createWebviewPanel = createWebviewPanel;
+        vi.unstubAllGlobals();
+        vscodeStub._test.messageReply = null;
+      }
+
+      expect(writtenUnder('file:///c/pngslow/').sort()).toEqual(['file:///c/pngslow/a.md', 'file:///c/pngslow/images/two.png']);
+      expect(vscodeStub._test.notifications.warn.at(-1)).toBe(
+        'Diagrams exported: 1 · Diagrams that could not be exported: 1. See the Output panel for the reasons.'
+      );
+      expect(vscodeStub._test.logs.slice(logs).filter((line) => line.startsWith('warn: Could not export'))).toEqual([
+        expect.stringMatching(/^warn: Could not export pngslow\/a\.md: one: Creating the PNG took longer than 30 seconds, so it was stopped\. /),
+      ]);
+    });
+
+    it.each([
+      ['cancelled', []],
+      ['closed', ['PNG export stopped because its panel was closed.']],
+    ])('draws no more of a document and writes nothing of its folder once %s', async (how, said) => {
+      const block = (name: string): string => ['```plantuml ' + name, '@startuml', `A -> B : ${name}`, '@enduml', '```'].join('\n');
+      const folder = `file:///c/pngstop/${how}`;
+      vscodeStub._test.writtenFiles.set(`${folder}/a.md`, ['one', 'two', 'three'].map(block).join('\n\n'));
+      const panels = vscodeStub._test.webviewPanels.length;
+      const warnings = vscodeStub._test.notifications.warn.length;
+      const withProgress = vscodeStub.window.withProgress;
+      const listeners: (() => void)[] = [];
+      vscodeStub.window.withProgress = async (_options, task) =>
+        task(
+          { report: () => undefined },
+          {
+            isCancellationRequested: false,
+            onCancellationRequested: (listener?: () => void) => {
+              if (listener !== undefined) {
+                listeners.push(listener);
+              }
+              return { dispose: () => undefined };
+            },
+          }
+        );
+
+      let panel: WebviewPanelStub | undefined;
+      vscodeStub._test.messageReply = 'Export';
+      try {
+        const done = Promise.resolve(vscodeStub._test.registeredCommands.get('plantumlLocal.exportFolderPng')?.(vscodeStub.Uri.parse(folder)));
+        expect(await waitFor(() => vscodeStub._test.webviewPanels.length > panels, 30_000)).toBe(true);
+        panel = vscodeStub._test.webviewPanels[panels];
+        const posted = panel?.webview.posted ?? [];
+        /** Answers the drawing asked for at `index`, once it is. */
+        const answer = async (index: number): Promise<void> => {
+          expect(await waitFor(() => posted.length > index, 30_000)).toBe(true);
+          const draw = posted[index] as { width: number; height: number };
+          panel?.receive({ type: 'png', data: pngOf(draw.width, draw.height) });
+        };
+        panel?.receive({ type: 'ready' });
+        await answer(0);
+        expect(await waitFor(() => posted.length > 1, 30_000)).toBe(true);
+        if (how === 'closed') {
+          panel?.dispose();
+        } else {
+          for (const listener of listeners) {
+            listener();
+          }
+          await answer(1);
+        }
+        await Promise.race([done, waitFor(() => posted.length > 2, 30_000)]);
+        // The third is not asked for.
+        expect(posted).toHaveLength(2);
+        await done;
+      } finally {
+        panel?.dispose();
+        vscodeStub.window.withProgress = withProgress;
+        vscodeStub._test.messageReply = null;
+      }
+
+      expect(writtenUnder(folder)).toEqual([`${folder}/a.md`]);
+      expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual(said);
     });
 
     describe('past what an export holds in memory', () => {
@@ -3017,6 +3247,39 @@ describe('export (dist)', () => {
       }
     });
 
+    it('finds an image exported from an open document current once the document is closed, whatever line ends its file has', async () => {
+      const doc = `${folder}/ends.md`;
+      const svg = `${folder}/images/orders.svg`;
+      const files = vscodeStub._test.writtenFiles;
+      const crlf = NAMED_BLOCK.replaceAll('\n', '\r\n');
+      try {
+        // Those of the file, and those VS Code gives it as it opens it: all of the kind most of them are.
+        for (const [kind, saved, opened] of [
+          ['LF', NAMED_BLOCK, NAMED_BLOCK],
+          ['CRLF', crlf, crlf],
+          ['mostly LF', NAMED_BLOCK.replace('@startuml\n', '@startuml\r\n'), NAMED_BLOCK],
+          ['mostly CRLF', crlf.replace('@startuml\r\n', '@startuml\n'), crlf],
+        ] as const) {
+          files.set(doc, saved);
+          vscodeStub._test.setActiveEditor(makeEditor(doc, opened, 1));
+          await vscodeStub._test.registeredCommands.get('plantumlLocal.exportSvg')?.();
+          expect(files.get(svg), kind).toContain('<svg');
+          vscodeStub._test.setActiveEditor(undefined);
+
+          const logged = await check();
+
+          expect(logged, kind).toContain('Recorded inputs and output match');
+          expect(logged, kind).not.toContain('Out of date');
+          files.delete(svg);
+        }
+      } finally {
+        vscodeStub._test.setActiveEditor(undefined);
+        files.delete(doc);
+        files.delete(svg);
+        vscodeStub._test.writtenBytes.delete(svg);
+      }
+    });
+
     it('checks unsaved edits, a missing export and an edited image without changing any of them', async () => {
       const doc = `${folder}/edits.md`;
       const svg = `${folder}/images/orders.svg`;
@@ -3469,6 +3732,44 @@ describe('export (dist)', () => {
         expect(vscodeStub._test.notifications.info.at(-1)).toBe('No diagrams to check in prose.');
       } finally {
         for (const uri of ['file:///c/clean/a.md', 'file:///c/clean/b.puml', 'file:///c/prose/readme.md']) {
+          vscodeStub._test.writtenFiles.delete(uri);
+        }
+      }
+    });
+
+    it('checks the rest of a folder when a file or a folder in it cannot be read, and says which', async () => {
+      const { readFile, readDirectory } = vscodeStub.workspace.fs;
+      const refused = (uri: { toString(): string }): boolean => /\/(b\.md|locked)$/.test(uri.toString());
+      vscodeStub.workspace.fs.readFile = (uri) => (refused(uri) ? Promise.reject(new Error('EACCES: permission denied')) : readFile(uri));
+      vscodeStub.workspace.fs.readDirectory = (uri) => (refused(uri) ? Promise.reject(new Error('EACCES: permission denied')) : readDirectory(uri));
+      const uris = ['file:///c/checkpart/a.md', 'file:///c/checkpart/b.md', 'file:///c/checkpart/locked/c.md', 'file:///c/checkunread/b.md'];
+      for (const uri of uris) {
+        vscodeStub._test.writtenFiles.set(uri, fence('', '@startuml', 'A -> B', '@enduml'));
+      }
+      const warnings = vscodeStub._test.notifications.warn.length;
+      try {
+        const { logged } = await check('file:///c/checkpart');
+        const partly = 'Diagrams checked in checkpart: 1 · No problems found · Unreadable files: 1 · Unreadable folders: 1';
+        expect(logged).toEqual([
+          'warn: checkpart/locked could not be read: EACCES: permission denied',
+          'warn: checkpart/b.md could not be read: EACCES: permission denied',
+          `info: ${partly}`,
+        ]);
+        // With nothing else to check, that is what is said.
+        await check('file:///c/checkunread');
+        expect(vscodeStub._test.notifications.warn.slice(warnings)).toEqual([partly, 'Diagrams checked in checkunread: 0 · Unreadable files: 1']);
+
+        // The images of the rest are checked too.
+        const logs = vscodeStub._test.logs.length;
+        await vscodeStub._test.registeredCommands.get('plantumlLocal.checkFolderExportFreshness')?.(vscodeStub.Uri.parse('file:///c/checkpart'));
+        const said = vscodeStub._test.logs.slice(logs).map((line) => line.replace(/ \{"application":.*\}$/, ''));
+        expect(said).toContain('info: Could not read checkpart/b.md. Its images were not checked.');
+        expect(said).toContain('warn: checkpart/locked could not be read: EACCES: permission denied');
+        expect(vscodeStub._test.notifications.warn.at(-1)).toMatch(/^checkpart · .* · Unreadable files: 1 · Unreadable folders: 1$/);
+      } finally {
+        vscodeStub.workspace.fs.readFile = readFile;
+        vscodeStub.workspace.fs.readDirectory = readDirectory;
+        for (const uri of uris) {
           vscodeStub._test.writtenFiles.delete(uri);
         }
       }

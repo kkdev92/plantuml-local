@@ -12,6 +12,14 @@ interface PngPanel {
   dispose(): void;
 }
 
+/** What hears of the end of a {@link PngPanel} other than its being disposed. */
+interface PngPanelEnd {
+  /** It closed itself, as a drawing took too long. */
+  onTimeout(): void;
+  /** Someone closed it. */
+  onClosed(): void;
+}
+
 /**
  * Opens a panel that draws PNGs in a webview: the extension host has no
  * canvas, and a converter shipped instead would bring its own licence and
@@ -19,7 +27,7 @@ interface PngPanel {
  * says `body` meanwhile. It keeps its page while hidden behind another tab,
  * so switching tabs does not stop it.
  */
-function openPngPanel(l10n: { t(message: string, ...args: string[]): string }, body: string): PngPanel {
+function openPngPanel(l10n: { t(message: string, ...args: string[]): string }, body: string, end?: PngPanelEnd): PngPanel {
   const media = vscode.Uri.joinPath(vscode.Uri.file(__dirname), '..', 'media', 'png');
   const panel = vscode.window.createWebviewPanel(
     PNG_PANEL_TYPE,
@@ -43,6 +51,12 @@ function openPngPanel(l10n: { t(message: string, ...args: string[]): string }, b
   let request: unknown = null;
   let ready = false;
   let closed = false;
+  // Whether it closes from here, rather than by someone's hand.
+  let disposing = false;
+  const dispose = (): void => {
+    disposing = true;
+    panel.dispose();
+  };
   const closedError = (): Error => new Error(l10n.t('PNG export stopped because its panel was closed.'));
   // The page is untrusted: only these three answers are acted on.
   panel.webview.onDidReceiveMessage((message: unknown) => {
@@ -66,6 +80,9 @@ function openPngPanel(l10n: { t(message: string, ...args: string[]): string }, b
   panel.onDidDispose(() => {
     closed = true;
     pending?.(closedError());
+    if (!disposing) {
+      end?.onClosed();
+    }
   });
 
   return {
@@ -88,7 +105,8 @@ function openPngPanel(l10n: { t(message: string, ...args: string[]): string }, b
         const timer = setTimeout(() => {
           finish(new Error(l10n.t('Creating the PNG took longer than 30 seconds, so it was stopped. Try exporting as SVG.')));
           // An answer coming later would be taken for the next drawing's.
-          panel.dispose();
+          dispose();
+          end?.onTimeout();
         }, 30_000);
         const drawing = { type: 'draw', svg, width, height, background };
         if (ready) {
@@ -97,20 +115,35 @@ function openPngPanel(l10n: { t(message: string, ...args: string[]): string }, b
           request = drawing;
         }
       }),
-    dispose: (): void => {
-      panel.dispose();
-    },
+    dispose,
   };
 }
 
-/** A {@link PngPanel} opened at the first drawing, so a run that draws none opens none. */
-export function lazyPngPanel(l10n: { t(message: string, ...args: string[]): string }, body: string): PngPanel {
+/**
+ * A {@link PngPanel} opened at the first drawing, so a run that draws none
+ * opens none, and opened again for the drawing after one that took too long:
+ * the rest are still to be drawn. Closed by hand, as `closed` tells, it stays
+ * closed.
+ */
+export function lazyPngPanel(
+  l10n: { t(message: string, ...args: string[]): string },
+  body: string
+): PngPanel & { closed(): boolean } {
   let panel: PngPanel | null = null;
+  let closed = false;
   return {
     draw: (svg, width, height, background): Promise<Uint8Array> => {
-      panel ??= openPngPanel(l10n, body);
+      panel ??= openPngPanel(l10n, body, {
+        onTimeout: () => {
+          panel = null;
+        },
+        onClosed: () => {
+          closed = true;
+        },
+      });
       return panel.draw(svg, width, height, background);
     },
+    closed: () => closed,
     dispose: (): void => {
       panel?.dispose();
     },

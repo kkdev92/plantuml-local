@@ -1,10 +1,12 @@
 /** The document and the diagram a command acts on. */
 
 import type { OperationContext, WorkspaceService } from '@kkdev92/vscode-ext-kit';
+import { isUtf8 } from 'node:buffer';
 import * as vscode from 'vscode';
 
 import { plainText } from '../core/messages';
 import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
+import { withOneLineEnd } from '../document/line-ends';
 import type { ArtifactKey } from '../export/history';
 import { refuseUntrusted } from './notices';
 import type { L10n } from './settings';
@@ -241,15 +243,39 @@ export async function diagramAtCursor(context: OperationContext, document: Activ
 }
 
 /**
+ * The text of the document at `uri` as it is on disk, as VS Code has it once
+ * it opens the file: in the encoding set for the file, or the one its byte
+ * order mark says, and with line ends of one kind. So a diagram is drawn the
+ * same, and found as it was recorded, whether its document is open or not.
+ *
+ * Rejects, with a reason fit to show, when the file cannot be read, and when
+ * it is not text in that encoding: each byte that is none reads as a
+ * replacement character, which would be written to the image in place of the
+ * document's own. One that is written in the file is a character like any other.
+ */
+export async function textOnDisk(l10n: L10n, uri: vscode.Uri): Promise<string> {
+  const bytes = await vscode.workspace.fs.readFile(uri);
+  const text = await vscode.workspace.decode(bytes, { uri });
+  if (text.includes('\ufffd') && !isUtf8(bytes)) {
+    throw new Error(
+      l10n.t(
+        'The file is not text in the encoding VS Code reads it with. Save it with UTF-8 encoding, or set files.encoding to the encoding it has.'
+      )
+    );
+  }
+  return withOneLineEnd(text);
+}
+
+/**
  * The diagrams of the document at `uri` as it is now: as an editor has it
  * open, unsaved changes and all, else as it is on disk; none once it cannot
  * be read. `container` says what kind of document it is.
  */
-export async function diagramsNow(uri: vscode.Uri, container: 'markdown' | 'plantuml-file'): Promise<PlantUmlBlock[]> {
+export async function diagramsNow(l10n: L10n, uri: vscode.Uri, container: 'markdown' | 'plantuml-file'): Promise<PlantUmlBlock[]> {
   const open = vscode.workspace.textDocuments.find((document) => document.uri.toString() === uri.toString());
   let text: string;
   try {
-    text = open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+    text = open?.getText() ?? (await textOnDisk(l10n, uri));
   } catch {
     return [];
   }

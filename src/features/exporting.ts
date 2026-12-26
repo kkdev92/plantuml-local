@@ -189,7 +189,7 @@ export function exporterDeps(
       const uri = vscode.Uri.parse(document);
       const reading = await readingNow(uri, { includePaths: (each) => includePathsOf(settings, each) });
       // One without a name of its own is not found again: its text is the one asked for.
-      const matches = key === null ? [] : outputCandidates(await diagramsNow(uri, key.container), key);
+      const matches = key === null ? [] : outputCandidates(await diagramsNow(context.l10n, uri, key.container), key);
       const block = matches.length === 1 ? matches[0] : undefined;
       const changes = await recheckInputs(drawnFrom, block?.raw ?? null, reading.access, reading.openText);
       return changes.length === 0 ? null : staleInputsMessage(context.l10n, workspace, changes, reading.opened);

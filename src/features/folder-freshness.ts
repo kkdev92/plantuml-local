@@ -8,7 +8,7 @@ import { plainText } from '../core/messages';
 import { MAX_BULK_DIAGRAMS } from '../export/exporter';
 import { MAX_DOCUMENTS } from '../export/folder';
 import { checkFreshness, FRESHNESS_LIMITS, type FreshnessReport, type FreshnessRow } from '../export/freshness';
-import { chosenFolder, folderFiles, readFolderSource, type FolderSource } from './bulk-export';
+import { chosenFolder, folderFiles, readFolderSource, unreadCounts, type FolderSource, type Unread } from './bulk-export';
 import { CheckFolderExportFreshness, ReviewFolder, Settings } from './contracts';
 import { readOutputFile } from './exporting';
 import { checkFolderSources, type DiagramReview } from './folder-check';
@@ -98,6 +98,7 @@ async function reportFolder(
   files: CheckedFile[],
   owners: Map<string, Set<string>>,
   unreadable: string[],
+  unreadFolders: readonly Unread[],
   settings: SettingsReader,
   diagrams?: DiagramReview
 ): Promise<void> {
@@ -156,6 +157,7 @@ async function reportFolder(
   if (unreadable.length > 0) {
     parts.push(l10n.t('Unreadable files: {0}', String(unreadable.length)));
   }
+  parts.push(...unreadCounts(context, workspace, unreadFolders));
   const summary = parts.join(' · ');
   logger.info(summary);
   const actions = [outputButton(context)];
@@ -176,7 +178,7 @@ async function reportFolder(
       },
     });
   }
-  const warn = diagrams?.warn === true || images > matches || links + orphans + unreadable.length > 0;
+  const warn = diagrams?.warn === true || images > matches || links + orphans + unreadable.length + unreadFolders.length > 0;
   await notifyWith(context, warn ? 'warn' : 'info', summary, [...(diagrams?.actions ?? []), ...actions]);
 }
 
@@ -211,14 +213,17 @@ function registerCheck(module: ModuleBuilder, command: typeof CheckFolderExportF
       const files: CheckedFile[] = [];
       const owners = new Map<string, Set<string>>();
       const unreadable: string[] = [];
+      let unreadFolders: Unread[] = [];
       const status = await context.progress.run({ title: l10n.t('Checking exported images…'), cancellable: true }, async (report, signal) => {
-        const documents = await folderFiles(folder, signal);
-        if (documents === null) {
+        const looked = await folderFiles(folder, signal);
+        if (looked === null) {
           return 'documents';
         }
-        if (documents === undefined) {
+        if (looked === undefined) {
           return 'cancelled';
         }
+        const { documents } = looked;
+        unreadFolders = looked.unread;
         let diagrams = 0;
         for (const { path, plantUml } of documents) {
           if (signal.aborted) {
@@ -226,7 +231,7 @@ function registerCheck(module: ModuleBuilder, command: typeof CheckFolderExportF
           }
           const uri = vscode.Uri.parse(path);
           report.report({ message: plainText(workspace.relativePath(uri)), increment: 100 / documents.length });
-          const source = await readFolderSource(uri, plantUml).catch(() => undefined);
+          const source = await readFolderSource(l10n, uri, plantUml).catch(() => undefined);
           if (source === undefined) {
             unreadable.push(workspace.relativePath(uri));
             continue;
@@ -261,7 +266,7 @@ function registerCheck(module: ModuleBuilder, command: typeof CheckFolderExportF
         const review = combined
           ? await checkFolderSources(context, workspace, settings, renderer, palettes, where, documentsToCheck)
           : undefined;
-        await reportFolder(context, workspace, where, files, owners, unreadable, settings, review);
+        await reportFolder(context, workspace, where, files, owners, unreadable, unreadFolders, settings, review);
       } else if (status === 'cancelled') {
         void context.notify.info(l10n.t('The check of exported images was cancelled.'));
       } else if (status !== 'invalid') {

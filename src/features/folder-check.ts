@@ -14,7 +14,7 @@ import { scanText } from '../export/replay';
 import type { ThemePalettes } from '../render/palette';
 import { readingNow, type Renderer as DiagramRenderer } from '../includes/host';
 import { ReadSnapshot } from '../includes/snapshot';
-import { chosenFolder, folderDocuments, folderSource, type FolderSource } from './bulk-export';
+import { chosenFolder, folderDocuments, folderSource, unreadCounts, type FolderSource } from './bulk-export';
 import { CheckFolderDiagrams, Settings } from './contracts';
 import { notifyWith, outputButton, type NoticeAction } from './notices';
 import { drawWith, Palettes, Renderer } from './services';
@@ -24,8 +24,8 @@ import { problemLabels } from './words';
 /** How many of the files that were not checked the output channel names. */
 const NAMED_FILES = 20;
 
-/** What a check found, in a line: for its message and for the output channel. */
-function summaryOf(context: OperationContext, where: string, found: FolderCheck, fragments: number): string {
+/** What a check found, in a line: for its message and for the output channel. `unread` counts what could not be read. */
+function summaryOf(context: OperationContext, where: string, found: FolderCheck, fragments: number, unread: readonly string[]): string {
   const { l10n } = context;
   const parts = [l10n.t('Diagrams checked in {0}: {1}', where, String(found.checked))];
   if (found.failing > 0) {
@@ -42,6 +42,7 @@ function summaryOf(context: OperationContext, where: string, found: FolderCheck,
   if (fragments > 0) {
     parts.push(l10n.t('PlantUML files with no start line, not checked on their own: {0}', String(fragments)));
   }
+  parts.push(...unread);
   return parts.join(' · ');
 }
 
@@ -135,7 +136,7 @@ async function goToProblem(
   const { document, line } = picked.problem;
   const uri = vscode.Uri.parse(document);
   const checked = sources.find((source) => source.uri.toString() === document);
-  const now = checked === undefined ? null : await folderSource(uri, checked.plantUml).catch(() => null);
+  const now = checked === undefined ? null : await folderSource(l10n, uri, checked.plantUml).catch(() => null);
   const changed = now === null || JSON.stringify(now.blocks) !== JSON.stringify(checked?.blocks);
   try {
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { selection: new vscode.Range(line, 0, line, 0) });
@@ -195,7 +196,7 @@ async function showUses(
   const { document, line, inputs } = picked.use;
   const uri = vscode.Uri.parse(document);
   const checked = sources.find((source) => source.uri.toString() === document);
-  const now = checked === undefined ? null : await folderSource(uri, checked.plantUml).catch(() => null);
+  const now = checked === undefined ? null : await folderSource(l10n, uri, checked.plantUml).catch(() => null);
   if (now === null || JSON.stringify(now.blocks) !== JSON.stringify(checked?.blocks)) {
     void context.notify.warn(l10n.t('The diagram or its included files changed. Check the folder again.'));
     return;
@@ -233,11 +234,11 @@ export function registerFolderCheck(module: ModuleBuilder): void {
       }
       const where = workspace.relativePath(folder);
 
-      const documents = await context.progress.run(
+      const looked = await context.progress.run(
         { title: l10n.t('Looking for diagrams…'), cancellable: true },
-        (_report, signal) => folderDocuments(folder, signal)
+        (_report, signal) => folderDocuments(l10n, folder, signal)
       );
-      if (documents === undefined) {
+      if (looked === undefined) {
         return;
       }
       // Part of a folder is never checked as if it were the whole. Without a
@@ -246,7 +247,7 @@ export function registerFolderCheck(module: ModuleBuilder): void {
         title: l10n.t('Choose Folder…'),
         run: () => context.commands.execute(CheckFolderDiagrams.descriptor.id),
       };
-      if (documents === null) {
+      if (looked === null) {
         void notifyWith(
           context,
           'warn',
@@ -259,6 +260,7 @@ export function registerFolderCheck(module: ModuleBuilder): void {
         );
         return;
       }
+      const documents = looked.sources;
       // A PlantUML file has no diagram when it has no start line: it is
       // checked where it is included, as the Problems panel does.
       const hasFragments = documents.some((source) => source.plantUml && source.blocks.length === 0);
@@ -273,12 +275,13 @@ export function registerFolderCheck(module: ModuleBuilder): void {
         );
         return;
       }
-      if (total === 0 && !hasFragments) {
+      const unread = unreadCounts(context, workspace, looked.unread);
+      if (total === 0 && !hasFragments && unread.length === 0) {
         void context.notify.info(plainText(l10n.t('No diagrams to check in {0}.', where)));
         return;
       }
 
-      const result = await checkFolderSources(context, workspace, settings, renderer, palettes, where, documents);
+      const result = await checkFolderSources(context, workspace, settings, renderer, palettes, where, documents, unread);
       if (result.warn || hasFragments) {
         result.actions.push(outputButton(context));
       }
@@ -301,7 +304,8 @@ export async function checkFolderSources(
   renderer: DiagramRenderer,
   palettes: ThemePalettes,
   where: string,
-  documents: FolderSource[]
+  documents: FolderSource[],
+  unread: readonly string[] = []
 ): Promise<DiagramReview> {
   const { l10n } = context;
   const sources = documents.filter((source) => source.blocks.length > 0);
@@ -342,7 +346,7 @@ export async function checkFolderSources(
     );
   });
 
-  const summary = summaryOf(context, where, found, fragments.length);
+  const summary = summaryOf(context, where, found, fragments.length, unread);
   logCheck(context, workspace, where, found, fragments, summary);
   // A message, not the list at once: the check may end while something
   // else is being typed, and a list would take the keys.
@@ -359,5 +363,5 @@ export async function checkFolderSources(
       run: () => showUses(context, workspace, settings, sources, uses, summary),
     });
   }
-  return { summary, actions, warn: found.problems.length > 0 || found.checked < found.total };
+  return { summary, actions, warn: found.problems.length > 0 || found.checked < found.total || unread.length > 0 };
 }
