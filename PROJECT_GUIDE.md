@@ -35,7 +35,7 @@ The following development and verification requirements apply when preparing pro
 
 ### Prerequisites
 
-- Node.js ≥ 24 (matches `engines.node` and CI)
+- Node.js ≥ 24.24 (matches `devEngines` in `package.json`; CI uses the newest 24.x)
 - VS Code ≥ 1.144 (the floor this extension declares)
 - No Java, no Graphviz, no Docker — the whole point of this project.
 

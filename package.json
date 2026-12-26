@@ -21,6 +21,13 @@
     "vscode": "^1.144.0",
     "node": ">=24.0.0"
   },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=24.24.0",
+      "onFail": "warn"
+    }
+  },
   "categories": [
     "Programming Languages",
     "Visualization",
