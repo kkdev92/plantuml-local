@@ -8,6 +8,8 @@ import { plainText } from '../core/messages';
 import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, type PlantUmlBlock } from '../document/blocks';
 import { withOneLineEnd } from '../document/line-ends';
 import type { ArtifactKey } from '../export/history';
+import { openDocument } from '../includes/host';
+import { pathKey } from '../includes/tracking';
 import { refuseUntrusted } from './notices';
 import type { L10n } from './settings';
 
@@ -243,6 +245,23 @@ export async function diagramAtCursor(context: OperationContext, document: Activ
 }
 
 /**
+ * Whether `a` and `b` are the same document. Windows and macOS take a path
+ * spelt in another case for the same file, and VS Code opens a document under
+ * the spelling it is given: from the Explorer, a link or another program.
+ */
+export function sameDocument(a: vscode.Uri, b: vscode.Uri): boolean {
+  return a.toString() === b.toString() || (a.scheme === 'file' && b.scheme === 'file' && pathKey(a.fsPath) === pathKey(b.fsPath));
+}
+
+/** The document open for `uri`, under the very same URI when there is one; see {@link sameDocument}. */
+export function openedAt(uri: vscode.Uri): vscode.TextDocument | undefined {
+  return (
+    vscode.workspace.textDocuments.find((document) => document.uri.toString() === uri.toString()) ??
+    (uri.scheme === 'file' ? openDocument(uri.fsPath) : undefined)
+  );
+}
+
+/**
  * The text of the document at `uri` as it is on disk, as VS Code has it once
  * it opens the file: in the encoding set for the file, or the one its byte
  * order mark says, and with line ends of one kind. So a diagram is drawn the
@@ -272,7 +291,7 @@ export async function textOnDisk(l10n: L10n, uri: vscode.Uri): Promise<string> {
  * be read. `container` says what kind of document it is.
  */
 export async function diagramsNow(l10n: L10n, uri: vscode.Uri, container: 'markdown' | 'plantuml-file'): Promise<PlantUmlBlock[]> {
-  const open = vscode.workspace.textDocuments.find((document) => document.uri.toString() === uri.toString());
+  const open = openedAt(uri);
   let text: string;
   try {
     text = open?.getText() ?? (await textOnDisk(l10n, uri));

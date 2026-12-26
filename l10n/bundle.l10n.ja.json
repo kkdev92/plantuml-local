@@ -645,6 +645,7 @@
   "{0} changed after it was exported, so it is not overwritten. Export the diagram as SVG to overwrite it, which asks first.": "{0} は書き出した後に変更されているため、上書きしません。上書きするには、図を SVG に書き出してください。上書きの前に確認します。",
   "{0} is not recorded as this diagram's export, so it is not overwritten. Export the diagram as SVG to overwrite it, which asks first.": "{0} はこの図の書き出し先として記録されていないため、上書きしません。上書きするには、図を SVG に書き出してください。上書きの前に確認します。",
   "The diagram is no longer in {0}. A diagram given its name later is not exported on save until that is allowed again.": "図が {0} にありません。後から同じ名前の図を置いても、もう一度許可するまでは保存のときに書き出しません。",
+  "{0} is not there. The permission is kept, in case the file comes back.": "{0} がありません。ファイルが戻ったときのために、許可は残します。",
   "More than one diagram in {0} has its name. Give each its own name, then allow it again.": "{0} に同じ名前の図が複数あります。それぞれに別の名前を付けてから、もう一度許可してください。",
   "{0} was exported, but the export history of this workspace is full, so it could not be recorded as its export.": "{0} を書き出しましたが、このワークスペースの書き出し履歴がいっぱいのため、この図の書き出し先として記録できませんでした。",
   "{0} was exported, but a later version of PlantUML Local keeps the export history of this workspace, so it could not be recorded as its export.": "{0} を書き出しましたが、このワークスペースの書き出し履歴は PlantUML Local の新しい版が管理しているため、この図の書き出し先として記録できませんでした。",

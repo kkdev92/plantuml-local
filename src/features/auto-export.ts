@@ -40,7 +40,8 @@ import {
 } from '../export/permits';
 import { recheckInputs } from '../export/recheck';
 import { scanText } from '../export/replay';
-import { accessFor, readingNow, type Renderer as DiagramRenderer } from '../includes/host';
+import { accessFor, asOpened, readingNow, type Renderer as DiagramRenderer } from '../includes/host';
+import { isWithin } from '../includes/resolver';
 import { contextOf } from '../includes/session';
 import { ReadSnapshot } from '../includes/snapshot';
 import { pathKey } from '../includes/tracking';
@@ -52,11 +53,13 @@ import {
   diagramsOf,
   exportTarget,
   isDiagramFile,
+  openedAt,
   outputCandidates,
   pickDocument,
+  sameDocument,
   textOnDisk,
 } from './documents';
-import { problemsOrOutput } from './export';
+import { exportSvgButton, problemsOrOutput } from './export';
 import { REPLAY_NAMED, exporterDeps, isDirtyAt, readOutputFile, replayReasonText } from './exporting';
 import { notifyWith, outputButton, problemsButton, settingsButton, type NoticeAction } from './notices';
 import { Exports, Palettes, Permits, Renderer } from './services';
@@ -162,19 +165,6 @@ function nameDiagramButton(context: OperationContext, document: vscode.TextDocum
   };
 }
 
-/** A button that exports `block`, a diagram of `document`, as SVG, as Export Diagram as SVG does: asking before it overwrites a file. */
-function exportSvgButton(context: OperationContext, document: vscode.TextDocument, block: PlantUmlBlock): NoticeAction {
-  return exportSvgAtButton(context, { uri: document.uri.toString(), line: block.openLine });
-}
-
-/** A button that exports the diagram at `line` of the document at `uri` as SVG, as {@link exportSvgButton} does. */
-function exportSvgAtButton(context: OperationContext, at: { uri: string; line: number }): NoticeAction {
-  return {
-    title: context.l10n.t('Export as SVG'),
-    run: () => context.commands.execute(COMMANDS.EXPORT_SVG, { uri: at.uri, line: at.line }),
-  };
-}
-
 /**
  * Why the SVG file of a diagram, `file` as the Explorer names it, was not
  * exported again when the diagram's files were saved, in the display
@@ -220,6 +210,15 @@ function untrackedText(l10n: L10n, recorded: RecordResult, file: string): string
   }
 }
 
+/** Those of `paths` open with unsaved changes, by path key. */
+function unsavedAmong(paths: readonly string[]): string[] {
+  const unsaved = vscode.workspace.textDocuments
+    .filter((document) => document.isDirty && document.uri.scheme === 'file')
+    .map((document) => pathKey(document.uri.fsPath));
+  const keys = new Set(paths.map((path) => pathKey(path)));
+  return unsaved.filter((key) => keys.has(key));
+}
+
 /** What exporting a diagram's SVG on save needs, besides an operation's context. */
 interface SaveExportDeps {
   /** Draws once what the previews asked for meanwhile is drawn. */
@@ -237,6 +236,12 @@ interface SaveExportDeps {
    * null once it is exported, and its record says where.
    */
   tried(permit: AutoExportPermit, looked: readonly string[] | null): void;
+  /**
+   * Exports `permit` again once none of `files`, the paths it was left for
+   * as they had unsaved changes, has any: undone or dropped, no save tells
+   * of them.
+   */
+  waits(permit: AutoExportPermit, files: readonly string[]): void;
 }
 
 /**
@@ -274,23 +279,27 @@ async function exportOnSave(context: OperationContext, deps: SaveExportDeps, gen
     context.logger.warn(message);
     return { state: 'disabled', reason, name, message };
   };
-  // Not written this time, which the next save takes care of: nothing is told.
+  // Not written this time, which the next save takes care of, or the unsaved
+  // changes it is left for being undone: nothing is told.
   const later = (text: string): SyncOutcome => {
     context.logger.info(l10n.t('SVG auto export skipped {0} this time. {1}', name, text));
     return { state: 'stale' };
   };
 
   // The document as saved: an editor's text when it has no unsaved changes, else the file.
-  const open = vscode.workspace.textDocuments.find((document) => document.uri.toString() === key.documentUri);
+  const open = openedAt(uri);
   if (open?.isDirty === true) {
+    deps.waits(permit, [open.uri.fsPath]);
     return later(l10n.t('{0} has unsaved changes: it is exported once they are saved.', documentName));
   }
   let text: string;
   try {
     text = open?.getText() ?? (await textOnDisk(l10n, uri));
   } catch (error: unknown) {
+    // One that is not there may be back, as with another branch checked out:
+    // only what is renamed, moved or deleted in VS Code is known to be gone.
     return error instanceof vscode.FileSystemError && error.code === 'FileNotFound'
-      ? end('gone', goneText(l10n, documentName, 0))
+      ? later(l10n.t('{0} is not there. The permission is kept, in case the file comes back.', documentName))
       : stop('blocked', 'unreadable', l10n.t('{0} could not be read: {1}', documentName, error instanceof Error ? error.message : String(error)));
   }
   const found = outputCandidates(diagramsInText(uri, key.container, text), key);
@@ -310,7 +319,7 @@ async function exportOnSave(context: OperationContext, deps: SaveExportDeps, gen
   const planned = checkRelativePath(directory) === undefined ? planDiagram(exporter, key.documentUri, directory, block, name, 'svg') : null;
   const plan = planned !== null && 'block' in planned ? planned : null;
   const includePaths = (each: vscode.Uri): unknown => includePathsOf(deps.settings, each);
-  const { access } = await accessFor(uri, { includePaths });
+  const { access, folder } = await accessFor(uri, { includePaths });
   const identity = await exporter.rendererIdentity();
   if (identity === null) {
     return stop('blocked', 'renderer', autoExportRefusalText(l10n, deps.workspace, { why: 'renderer' }));
@@ -342,6 +351,7 @@ async function exportOnSave(context: OperationContext, deps: SaveExportDeps, gen
   const unsaved = snapshot.unsaved();
   if (unsaved.length > 0) {
     deps.tried(permit, looked);
+    deps.waits(permit, unsaved);
     return later(
       l10n.t(
         'Files it is drawn from have unsaved changes: {0}. It is exported once they are saved.',
@@ -362,7 +372,6 @@ async function exportOnSave(context: OperationContext, deps: SaveExportDeps, gen
 
   // Only the diagram's own export, unchanged since, is written: nothing
   // else is taken for it, and a file that is gone is not made again.
-  const exportAt = { export: { uri: key.documentUri, line: block.openLine } };
   const outputLook = lookAtOutput(key, await readOutputFile(output, FRESHNESS_LIMITS.bytes), isDirtyAt(output), deps.exports.ownerOf(output), null);
   if (!('sha256' in outputLook) || outputLook.owner === null) {
     deps.tried(permit, looked);
@@ -372,7 +381,7 @@ async function exportOnSave(context: OperationContext, deps: SaveExportDeps, gen
       conflict ? 'conflict' : 'blocked',
       `output:${refusal.why}`,
       syncOutputText(l10n, deps.workspace, refusal, svgFile),
-      refusal.why === 'missing' || refusal.why === 'edited' || refusal.why === 'unrecorded' ? exportAt : undefined
+      refusal.why === 'missing' || refusal.why === 'edited' || refusal.why === 'unrecorded' ? { export: key } : undefined
     );
   }
   let committed: AutoExportCommit;
@@ -401,19 +410,25 @@ async function exportOnSave(context: OperationContext, deps: SaveExportDeps, gen
       return { state: 'skipped' };
     case 'overtaken':
       return later(l10n.t('{0} was exported meanwhile by another export of the diagram, which is left as it is.', svgFile));
-    case 'stale':
+    case 'stale': {
       deps.tried(permit, looked);
+      // Typed in since it was drawn, one of its files can be undone too.
+      const typed = unsavedAmong([uri.fsPath, ...looked, ...looked.map((path) => asOpened(access, folder, path))]);
+      if (typed.length > 0) {
+        deps.waits(permit, typed);
+      }
       return later(committed.message);
+    }
     case 'dirty':
       return stop('blocked', 'output:dirty', syncOutputText(l10n, deps.workspace, { why: 'dirty' }, svgFile));
     case 'missing':
-      return stop('blocked', 'output:missing', syncOutputText(l10n, deps.workspace, { why: 'missing' }, svgFile), exportAt);
+      return stop('blocked', 'output:missing', syncOutputText(l10n, deps.workspace, { why: 'missing' }, svgFile), { export: key });
     case 'changed':
       return stop(
         'conflict',
         'output:changed',
         l10n.t('{0} changed while it was exported, so it is not overwritten. Export the diagram as SVG to overwrite it, which asks first.', svgFile),
-        exportAt
+        { export: key }
       );
   }
 }
@@ -437,7 +452,7 @@ async function tellStops(context: OperationContext, stops: readonly SyncStop[]):
       offer === undefined
         ? outputButton(context)
         : 'export' in offer
-          ? exportSvgAtButton(context, offer.export)
+          ? exportSvgButton(context, offer.export)
           : offer.problems
             ? problemsButton(context)
             : outputButton(context);
@@ -608,7 +623,7 @@ export function registerAutoExport(module: ModuleBuilder): void {
         await refuse(
           outputRefusalText(l10n, workspace, looked, svgFile),
           looked.why === 'missing' || looked.why === 'edited' || looked.why === 'unrecorded'
-            ? [exportSvgButton(context, textDocument, block)]
+            ? [exportSvgButton(context, key)]
             : []
         );
         return;
@@ -823,7 +838,7 @@ export function registerAutoExport(module: ModuleBuilder): void {
       const opened =
         target === null
           ? editor?.document
-          : vscode.workspace.textDocuments.find((each) => each.uri.toString() === target.uri.toString());
+          : openedAt(target.uri);
       const line = target === null ? editor?.selection.active.line : target.line;
       const block =
         opened !== undefined && line !== undefined && isDiagramFile(opened)
@@ -903,13 +918,17 @@ export function registerAutoExport(module: ModuleBuilder): void {
       // Exports the SVG file of each diagram allowed to (Enable SVG Auto
       // Export for Diagram) again once its document, or a file it includes,
       // is saved — VS Code's save, Auto Save among them: an edit, a change on
-      // disk, starting up or a theme changing exports nothing. Only while
-      // automatic export is turned on, on this computer, and the workspace is
-      // trusted; turned on again, it starts at the next save.
+      // disk, starting up or a theme changing exports nothing. One left for
+      // unsaved changes is exported once they are undone or dropped, as its
+      // files are then as they were saved. Only while automatic export is
+      // turned on, on this computer, and the workspace is trusted; turned on
+      // again, it starts at the next save.
       let stopped = false;
       const enabled = (): boolean => settings.read().values[CONFIG.AUTO_EXPORT_ENABLED] === true;
       const tried = new Map<string, readonly string[]>();
       const told = new Map<string, string>();
+      /** The files, by path key, whose unsaved changes a permission's export was left for. */
+      const waiting = new Map<string, Set<string>>();
       const deps: SaveExportDeps = {
         renderer: {
           // Behind what the previews asked for meanwhile, so that typing
@@ -936,10 +955,22 @@ export function registerAutoExport(module: ModuleBuilder): void {
             tried.set(permit.generation, looked);
           }
         },
+        waits: (permit, files): void => {
+          const unsaved = unsavedAmong(files);
+          if (unsaved.length > 0) {
+            waiting.set(permit.generation, new Set(unsaved));
+          } else {
+            // Undone already, while the diagram was drawn.
+            sync.schedule(permit.generation);
+          }
+        },
       };
       const sync = new SaveSync(
         AUTO_EXPORT_DELAY_MS,
-        (generation) => operations.run('plantumlLocal.autoExport', (context) => exportOnSave(context, deps, generation)),
+        (generation) => {
+          waiting.delete(generation);
+          return operations.run('plantumlLocal.autoExport', (context) => exportOnSave(context, deps, generation));
+        },
         (outcomes) => {
           const stops = stopsToTell(outcomes, told);
           if (stops.length > 0) {
@@ -961,42 +992,67 @@ export function registerAutoExport(module: ModuleBuilder): void {
         const input = owner !== null && sameKey(owner.key, permit.key) ? owner.input : undefined;
         return watchedFiles(input, tried.get(permit.generation) ?? [], (path) => pathKey(path));
       };
+      /** Ends each permission of `ended`, its document having `count` of its diagram, and tells of them together. */
+      const endAll = async (ended: readonly { permit: AutoExportPermit; count: number }[]): Promise<void> => {
+        const outcomes = new Map<string, SyncOutcome>();
+        for (const { permit, count } of ended) {
+          const { key, generation } = permit;
+          await permits.remove(key, generation, (error) => {
+            logger.warn(l10n.t('Could not save the SVG auto export permissions. Details: {0}', error instanceof Error ? error.message : String(error)));
+          });
+          const document = workspace.relativePath(vscode.Uri.parse(key.documentUri));
+          const message = l10n.t('SVG auto export ended for {0}. {1}', key.name, goneText(l10n, document, count));
+          logger.warn(message);
+          outcomes.set(generation, { state: 'disabled', reason: count === 0 ? 'gone' : 'doubled', name: key.name, message });
+        }
+        sync.note(outcomes);
+      };
+      // A document renamed, moved or deleted, alone or with its folder, takes
+      // its diagrams with it: one that comes to be there later is another
+      // document, whose diagrams are not exported under their permissions.
+      // Like a diagram's end, looked at whether automatic export is on or not.
+      const onGone = (uris: readonly vscode.Uri[]): void => {
+        const gone = uris.filter(({ scheme }) => scheme === 'file').map(({ fsPath }) => pathKey(fsPath));
+        const ended = permits.all().filter(({ key }) => {
+          const path = pathKey(vscode.Uri.parse(key.documentUri).fsPath);
+          return gone.some((root) => isWithin(root, path));
+        });
+        void endAll(ended.map((permit) => ({ permit, count: 0 })));
+      };
       const onSave = async (document: vscode.TextDocument): Promise<void> => {
         const all = permits.all();
         if (stopped || all.length === 0 || document.uri.scheme !== 'file') {
           return;
         }
-        const saved = document.uri.toString();
         // An SVG file exported on save, open as text and saved, is no
         // diagram's file: writing it is not taken for a save either.
-        if (all.some((permit) => permit.output.toLowerCase() === saved.toLowerCase())) {
+        const saved = document.uri.toString().toLowerCase();
+        if (all.some((permit) => permit.output.toLowerCase() === saved)) {
           return;
         }
+        const uriOf = (permit: AutoExportPermit): vscode.Uri => vscode.Uri.parse(permit.key.documentUri);
+        // As they are on the save itself: turned on, or trusted, right after
+        // it, the next save is the first to export.
+        const exporting = enabled() && vscode.workspace.isTrusted;
         // Looked at on every save, whether automatic export is on or not: a
         // diagram removed, or one another now shares the name of, loses its
         // permission, so that a diagram given the name later is not
         // exported under it.
         const text = document.getText();
-        for (const permit of all.filter((each) => each.key.documentUri === saved)) {
-          const { key } = permit;
-          const count = outputCandidates(diagramsInText(document.uri, key.container, text), key).length;
-          if (count !== 1) {
-            await permits.remove(key, permit.generation, (error) => {
-              logger.warn(l10n.t('Could not save the SVG auto export permissions. Details: {0}', error instanceof Error ? error.message : String(error)));
-            });
-            const message = l10n.t('SVG auto export ended for {0}. {1}', key.name, goneText(l10n, workspace.relativePath(document.uri), count));
-            logger.warn(message);
-            sync.note(permit.generation, { state: 'disabled', reason: count === 0 ? 'gone' : 'doubled', name: key.name, message });
-          }
-        }
-        if (!enabled() || !vscode.workspace.isTrusted) {
+        await endAll(
+          all
+            .filter((permit) => sameDocument(uriOf(permit), document.uri))
+            .map((permit) => ({ permit, count: outputCandidates(diagramsInText(uriOf(permit), permit.key.container, text), permit.key).length }))
+            .filter(({ count }) => count !== 1)
+        );
+        if (!exporting) {
           return;
         }
         // A file is found by its real path, as the includes look for them.
         const path = document.uri.fsPath;
         const keys = new Set([pathKey(path), pathKey(await realpath(path).catch(() => path))]);
         for (const permit of permits.all()) {
-          if (permit.key.documentUri === saved || [...watched(permit)].some((file) => keys.has(file))) {
+          if (sameDocument(uriOf(permit), document.uri) || [...watched(permit)].some((file) => keys.has(file))) {
             sync.schedule(permit.generation);
           }
         }
@@ -1006,15 +1062,74 @@ export function registerAutoExport(module: ModuleBuilder): void {
           void onSave(document);
         })
       );
+      // Undone, dropped or saved, `document` has no unsaved changes any more:
+      // what waited for it alone is due.
+      const onUnsavedGone = async (document: vscode.TextDocument, closed: boolean): Promise<void> => {
+        const { uri } = document;
+        const file = pathKey(uri.fsPath);
+        const waits = (): [string, Set<string>][] => (uri.scheme === 'file' ? [...waiting].filter(([, files]) => files.has(file)) : []);
+        if (waits().length === 0) {
+          return;
+        }
+        // Before it moves or deletes a file, VS Code takes the document for
+        // saved, with what was typed still in it until it is closed.
+        if (!closed && (await textOnDisk(l10n, uri).catch(() => null)) !== document.getText()) {
+          return;
+        }
+        // Typed in again meanwhile, or only its language changed, which closes it and opens it again.
+        if (unsavedAmong([uri.fsPath]).length > 0) {
+          return;
+        }
+        for (const [generation, files] of waits()) {
+          files.delete(file);
+          if (files.size === 0) {
+            waiting.delete(generation);
+            sync.schedule(generation);
+          }
+        }
+      };
+      registrations.own(
+        vscode.workspace.onDidChangeTextDocument(({ document }) => {
+          if (!document.isDirty) {
+            void onUnsavedGone(document, false);
+          }
+        })
+      );
+      registrations.own(
+        vscode.workspace.onDidCloseTextDocument((document) => {
+          void onUnsavedGone(document, true);
+        })
+      );
+      registrations.own(
+        vscode.workspace.onDidRenameFiles(({ files }) => {
+          // Renamed only in case, it is still the same file on Windows and macOS.
+          onGone(files.filter(({ oldUri, newUri }) => pathKey(oldUri.fsPath) !== pathKey(newUri.fsPath)).map(({ oldUri }) => oldUri));
+        })
+      );
+      registrations.own(
+        vscode.workspace.onDidDeleteFiles(({ files }) => {
+          onGone(files);
+        })
+      );
       // A permission taken back, or given again: what was due under the one before goes.
       registrations.own(
         permits.onDidChange(() => {
           const live = new Set(permits.all().map((permit) => permit.generation));
           sync.retain((generation) => live.has(generation));
-          for (const generation of [...tried.keys()]) {
+          for (const generation of [...tried.keys(), ...waiting.keys()]) {
             if (!live.has(generation)) {
               tried.delete(generation);
+              waiting.delete(generation);
             }
+          }
+        })
+      );
+      // Exported by hand too, a diagram that stops again is told of again.
+      registrations.own(
+        exports.onDidRecord((key) => {
+          const permit = permits.of(key);
+          if (permit !== null) {
+            told.delete(permit.generation);
           }
         })
       );
@@ -1022,6 +1137,7 @@ export function registerAutoExport(module: ModuleBuilder): void {
         settings.watch(CONFIG.AUTO_EXPORT_ENABLED, undefined, () => {
           if (!enabled()) {
             sync.retain(() => false);
+            waiting.clear();
           }
         })
       );

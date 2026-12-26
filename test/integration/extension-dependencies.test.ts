@@ -679,6 +679,25 @@ describe('diagram dependencies (dist)', () => {
       expect(await waitFor(done, 20_000), what).toBe(true);
     };
 
+    const permits = (): unknown[] | undefined =>
+      (context.workspaceState.get('svgAutoExport') as { value: { permits: unknown[] } } | undefined)?.value.permits;
+    /** Exports the diagram at the cursor of `editor` as SVG and allows its export on save, turned on, then closes the document. */
+    const allow = async (editor: TextEditorStub): Promise<void> => {
+      vscodeStub._test.openDocument(editor.document);
+      vscodeStub._test.setActiveEditor(editor);
+      vscodeStub._test.messageReply = 'Allow';
+      try {
+        await run('plantumlLocal.exportSvg');
+        await run('plantumlLocal.enableSvgAutoExport');
+      } finally {
+        vscodeStub._test.messageReply = null;
+        vscodeStub._test.setActiveEditor(undefined);
+        vscodeStub._test.closeDocument(editor.document);
+      }
+      expect(permits()).toHaveLength(1);
+      vscodeStub._test.setConfiguration('autoExport.enabled', true);
+    };
+
     afterEach(async () => {
       vscodeStub._test.setConfiguration('autoExport.enabled', undefined);
       await context.workspaceState.update('svgAutoExport', undefined);
@@ -729,29 +748,95 @@ describe('diagram dependencies (dist)', () => {
       }
     });
 
+    it('keeps its permission while its document is not there, as on another branch, and is exported once a file it includes is saved with it back', async () => {
+      await mkdir(pathOf('docs/sync-away'), { recursive: true });
+      await writeFile(pathOf('docs/sync-away/part.iuml'), 'Alice -> Bob : before\n');
+      const lines = ['```plantuml orders', '@startuml', '!include part.iuml', '@enduml', '```'];
+      const doc = uriOf('docs/sync-away/doc.md');
+      const target = uriOf('docs/sync-away/images/orders.svg');
+      const { warn } = vscodeStub._test.notifications;
+      await allow(onDisk('docs/sync-away/doc.md', lines, 1));
+      const svg = vscodeStub._test.writtenFiles.get(target);
+      const logs = vscodeStub._test.logs.length;
+      const logged = (): string[] => vscodeStub._test.logs.slice(logs).filter((line) => line.includes('SVG auto export'));
+      const warns = warn.length;
+
+      // Closed, and not on disk any more.
+      await save('docs/sync-away/part.iuml', 'Alice -> Bob : away\n');
+      await until(() => logged().length > 0, 'left as it is');
+
+      expect(logged()).toEqual([expect.stringMatching(/^info: SVG auto export skipped orders this time\. .*docs\/sync-away\/doc\.md is not there\. /)]);
+      expect(warn.slice(warns)).toEqual([]);
+      expect(permits()).toHaveLength(1);
+      expect(vscodeStub._test.writtenFiles.get(target)).toBe(svg);
+
+      vscodeStub._test.writtenFiles.set(doc, lines.join('\n'));
+      try {
+        await save('docs/sync-away/part.iuml', 'Alice -> Bob : back\n');
+        await until(() => vscodeStub._test.writtenFiles.get(target)?.includes('back') === true, 'exported once its document is back');
+      } finally {
+        vscodeStub._test.writtenFiles.delete(doc);
+      }
+    });
+
+    it('is exported once the unsaved changes of the files it includes are undone, after it was left for them', async () => {
+      await mkdir(pathOf('docs/sync-typed'), { recursive: true });
+      const lines = ['```plantuml orders', '@startuml', '!include one.iuml', '!include two.iuml', '@enduml', '```'];
+      const target = uriOf('docs/sync-typed/images/orders.svg');
+      const doc = uriOf('docs/sync-typed/doc.md');
+      const parts = ['one', 'two'].map((name) => ({ name, file: `docs/sync-typed/${name}.iuml`, text: `Alice -> Bob : ${name} saved\n` }));
+      for (const { file, text } of parts) {
+        await writeFile(pathOf(file), text);
+      }
+      await allow(onDisk('docs/sync-typed/doc.md', lines, 1));
+      const before = vscodeStub._test.writtenBytes.get(target);
+      const typed = parts.map(({ name, file }) => onDisk(file, [`Alice -> Bob : ${name} typed`], 0, 'plantuml').document);
+      vscodeStub._test.writtenFiles.set(doc, lines.join('\n').replace('@enduml', 'Carol -> Dave : new\n@enduml'));
+      for (const { file, text } of parts) {
+        vscodeStub._test.writtenFiles.set(uriOf(file), text);
+      }
+      try {
+        for (const document of typed) {
+          vscodeStub._test.openDocument(document);
+          vscodeStub._test.changeDocument(document);
+        }
+        const logs = vscodeStub._test.logs.length;
+        const left = (): string[] => vscodeStub._test.logs.slice(logs).filter((line) => line.includes('SVG auto export skipped orders this time.'));
+        vscodeStub._test.saveDocument(onDisk('docs/sync-typed/other.iuml', [''], 0, 'plantuml').document);
+        vscodeStub._test.saveDocument(onDisk('docs/sync-typed/doc.md', lines, 1).document);
+        await until(() => left().length > 0, 'left for the files typed in');
+        expect(left()).toEqual([expect.stringMatching(/have unsaved changes: .*one\.iuml, .*two\.iuml\. /)]);
+
+        // Once neither has unsaved changes, not before.
+        for (const [index, document] of typed.entries()) {
+          expect(vscodeStub._test.writtenBytes.get(target)).toBe(before);
+          document.setText(parts[index]?.text ?? '');
+          vscodeStub._test.changeDocument(document, [{}], false);
+          if (index === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+          }
+        }
+        await until(() => vscodeStub._test.writtenFiles.get(target)?.includes('new') === true, 'exported once both are undone');
+        expect(vscodeStub._test.writtenFiles.get(target)).toContain('one saved');
+        expect(vscodeStub._test.writtenFiles.get(target)).toContain('two saved');
+      } finally {
+        for (const document of typed) {
+          vscodeStub._test.closeDocument(document);
+        }
+        for (const uri of [doc, ...parts.map(({ file }) => uriOf(file))]) {
+          vscodeStub._test.writtenFiles.delete(uri);
+        }
+      }
+    });
+
     it('is drawn from its document as VS Code opens it once that is closed, and left as it is when the document is not text in its encoding', async () => {
       await mkdir(pathOf('docs/sync-closed'), { recursive: true });
       await writeFile(pathOf('docs/sync-closed/part.iuml'), 'Alice -> Bob : before\n');
       const lines = ['```plantuml orders', '@startuml', '!include part.iuml', 'Alice -> Bob : 注文', '@enduml', '```'];
-      const editor = onDisk('docs/sync-closed/doc.md', lines, 1);
       const doc = uriOf('docs/sync-closed/doc.md');
       const target = uriOf('docs/sync-closed/images/orders.svg');
       const { warn } = vscodeStub._test.notifications;
-      const permits = (): unknown[] | undefined =>
-        (context.workspaceState.get('svgAutoExport') as { value: { permits: unknown[] } } | undefined)?.value.permits;
-      vscodeStub._test.openDocument(editor.document);
-      vscodeStub._test.setActiveEditor(editor);
-      await run('plantumlLocal.exportSvg');
-      vscodeStub._test.messageReply = 'Allow';
-      try {
-        await run('plantumlLocal.enableSvgAutoExport');
-      } finally {
-        vscodeStub._test.messageReply = null;
-      }
-      expect(permits()).toHaveLength(1);
-      vscodeStub._test.setConfiguration('autoExport.enabled', true);
-      vscodeStub._test.setActiveEditor(undefined);
-      vscodeStub._test.closeDocument(editor.document);
+      await allow(onDisk('docs/sync-closed/doc.md', lines, 1));
       // 注文 in Shift_JIS.
       const [before = '', after = ''] = lines.join('\n').split('注文');
       vscodeStub._test.writtenFiles.set(doc, '');

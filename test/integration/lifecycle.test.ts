@@ -68,7 +68,9 @@ it('releases on deactivate every listener, provider and command activation regis
       'workspace.onDidChangeConfiguration',
       'workspace.onDidChangeTextDocument',
       'workspace.onDidCloseTextDocument',
+      'workspace.onDidDeleteFiles',
       'workspace.onDidOpenTextDocument',
+      'workspace.onDidRenameFiles',
       'workspace.onDidSaveTextDocument',
       'workspace.registerTextDocumentContentProvider',
     ])

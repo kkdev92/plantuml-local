@@ -272,6 +272,21 @@ describe('ExportLedger', () => {
     expect(heard).toHaveBeenCalledWith(new Error('disk full'));
   });
 
+  it('tells of each record made, the same or not, and of none that was not', async () => {
+    const heard = vi.fn();
+    const ledger = new ExportLedger(memory(), () => ({}));
+    ledger.onDidRecord(heard);
+
+    await ledger.record(key('a'), record('a').output, bytes('a'));
+    await ledger.record(key('a'), record('a').output, bytes('a'));
+    expect(heard.mock.calls).toEqual([[key('a')], [key('a')]]);
+
+    const refusing = new ExportLedger({ get: (): unknown => null, set: () => Promise.reject(new Error('disk full')) }, () => ({}));
+    refusing.onDidRecord(heard);
+    await refusing.record(key('b'), record('b').output, bytes('b'));
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
   it('records again after a record the state did not take', async () => {
     const store = memory();
     store.set.mockRejectedValueOnce(new Error('busy'));

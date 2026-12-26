@@ -13,7 +13,7 @@ import { COMMANDS, CONFIG, CONTEXT_KEYS } from '../core/constants';
 import { plainText } from '../core/messages';
 import { blockAtLine, cachedBlocks, isValidBlockName, type PlantUmlBlock } from '../document/blocks';
 import { exportOne, prepareSvg, type ExportFormat, type ExporterDeps, type ExportResult } from '../export/exporter';
-import type { ExportLedger } from '../export/history';
+import { artifactKey, type ArtifactKey, type ExportLedger } from '../export/history';
 import { scanText } from '../export/replay';
 import { diagramTarget, targetBlock } from '../language/code-lens';
 import { ReadSnapshot } from '../includes/snapshot';
@@ -23,9 +23,11 @@ import { CopySvgText, ExportPng, ExportSvg, RunDiagramAction, Settings } from '.
 import {
   activeDocument,
   diagramAtCursor,
+  diagramsNow,
   diagramsOf,
   exportTarget,
   isDiagramFile,
+  outputCandidates,
   pickDocument,
   type ActiveDocument,
 } from './documents';
@@ -234,6 +236,28 @@ export const problemsOrOutput = (context: OperationContext, settings: SettingsRe
   return listed ? problemsButton(context) : outputButton(context);
 };
 
+/**
+ * Exports the diagram `key` names as SVG, as Export Diagram as SVG does:
+ * asking before it overwrites a file. A notification stays while its
+ * document is edited, so the diagram is looked for by its name once its
+ * button is pressed; when it is not there any more, not alone, or had no
+ * name to begin with, that is said instead.
+ */
+async function exportNamed(context: OperationContext, key: ArtifactKey | null): Promise<void> {
+  const found = key === null ? [] : outputCandidates(await diagramsNow(context.l10n, vscode.Uri.parse(key.documentUri), key.container), key);
+  const [block] = found;
+  if (key === null || block === undefined || found.length > 1) {
+    await context.notify.warn(context.l10n.t('The file has changed. Check the diagram again.'));
+    return;
+  }
+  await context.commands.execute(COMMANDS.EXPORT_SVG, { uri: key.documentUri, line: block.openLine });
+}
+
+/** A button that exports the diagram `key` names as SVG, from where it is when the button is pressed. */
+export function exportSvgButton(context: OperationContext, key: ArtifactKey): NoticeAction {
+  return { title: context.l10n.t('Export as SVG'), run: () => exportNamed(context, key) };
+}
+
 export async function copyBlock(
   context: OperationContext, { renderer, palettes, settings, exports, workspace }: ExportServices,
   document: ActiveDocument, block: PlantUmlBlock, exportSvg: () => Promise<unknown>
@@ -313,8 +337,15 @@ export function registerExportCommands(module: ModuleBuilder): void {
         return;
       }
       const block = await diagramAtCursor(context, document);
-      if (block) {await copyBlock(context, services, document, block, () =>
-        context.commands.execute(COMMANDS.EXPORT_SVG, { uri: document.path, line: block.openLine }));}
+      if (block) {
+        const { textDocument, version, path } = document;
+        await copyBlock(context, services, document, block, () =>
+          // On its line, name or none, as long as the document is as it was.
+          !textDocument.isClosed && textDocument.version === version
+            ? context.commands.execute(COMMANDS.EXPORT_SVG, { uri: path, line: block.openLine })
+            : exportNamed(context, block.name === null ? null : artifactKey(path, block, block.name, 'svg'))
+        );
+      }
     },
   });
 

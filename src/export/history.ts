@@ -254,11 +254,22 @@ export class ExportLedger {
   private updates: Promise<unknown> = Promise.resolve();
   private readonly writing = new Map<string, Promise<void>>();
   private read: { stored: unknown; history: History } | null = null;
+  private readonly listeners = new Set<(key: ArtifactKey) => void>();
 
   constructor(
     private readonly store: HistoryStore,
     private readonly earlier: () => ExportRecords
   ) {}
+
+  /** Calls `listener` with the diagram each time an export of one is recorded, one that wrote the same as before too, until the result is disposed. */
+  onDidRecord(listener: (key: ArtifactKey) => void): { dispose(): void } {
+    this.listeners.add(listener);
+    return {
+      dispose: (): void => {
+        this.listeners.delete(listener);
+      },
+    };
+  }
 
   /** The records as they are now, read again only once they change. */
   private history(): History {
@@ -315,11 +326,18 @@ export class ExportLedger {
           // back until the next update: known, so not read again.
           this.read = { stored: this.store.get(), history: next };
         }
-        return 'recorded';
       } catch (error: unknown) {
         onError?.(error);
         return 'not-saved';
       }
+      for (const listener of [...this.listeners]) {
+        try {
+          listener(key);
+        } catch {
+          // What a listener does with the news is its own affair: the record is kept.
+        }
+      }
+      return 'recorded';
     };
     const result = this.updates.then(update, update);
     this.updates = result;
