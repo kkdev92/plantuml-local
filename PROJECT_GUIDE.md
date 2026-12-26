@@ -404,7 +404,7 @@ VS Code reads its notifications, progress messages and the prompts of its input 
 The engine reads no file itself. For each local `!include`, `!include_once`, `!include_many` and `!includesub` it runs, and each `!theme … from` a folder, it asks the host through `PLANTUML_FILE_LOADER`, and the worker passes the request to the extension host, which decides (`src/includes/`). A file is delivered only when all of these hold:
 
 - the workspace is trusted, and the document is a saved file on disk in a workspace folder;
-- the path, as the engine hands it over, is relative: an absolute path, a drive, a share, a URI or `~` is refused, as are a device name, a name ending in a dot or a space, a `:` in a name, a control character and a `.git`, `.hg` or `.svn` folder, and nothing in the path is decoded or expanded;
+- the path, as the engine hands it over, is relative: an absolute path, a drive, a share, a URI or `~` is refused, as are a device name, a name ending in a dot or a space, a `:` in a name, a control character and a `.git`, `.hg` or `.svn` folder, by its short name on Windows (`GIT~1`) too, and nothing in the path is decoded or expanded;
 - the path is looked for next to the including file, then in the folders of `plantumlLocal.includePaths`, and every place looked at lies inside the document's workspace folder, taken by its real path; one that leaves it stops the include rather than letting a file elsewhere stand in;
 - no name between the workspace folder and the file is a symbolic link or a junction, checked with `lstat` name by name, and the file's real path lies inside the workspace folder too;
 - it is a regular file ending in `.puml`, `.plantuml`, `.pu`, `.iuml`, `.wsd`, `.inc` or `.txt`, holding valid UTF-8 without a NUL;

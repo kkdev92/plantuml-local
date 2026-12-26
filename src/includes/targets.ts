@@ -1,8 +1,8 @@
 import type { Stats } from 'node:fs';
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
-import { parseIncludePath, parseSearchFolder } from './path-policy';
+import { entersVersionControl, parseIncludePath, parseSearchFolder } from './path-policy';
 import { locateIncludeFile, reach } from './reader';
 import { includeCandidates, isWithin, type IncludeScope } from './resolver';
 
@@ -82,6 +82,10 @@ export async function includeEntries(typed: string, scope: IncludeScope): Promis
     }
     let names: string[];
     try {
+      // A short name of Windows does not say that it goes there.
+      if (entersVersionControl(relative(scope.root, await realpath(folder)).split(sep))) {
+        break;
+      }
       names = await readdir(folder);
     } catch {
       break;

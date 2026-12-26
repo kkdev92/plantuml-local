@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **An `!include` no longer reads a version control folder by its short
+  name.** A file in a `.git`, `.hg` or `.svn` folder is refused, but on
+  Windows it was read by the short name Windows gives the folder, such as
+  `GIT~1`. It had to be a file an include can read, such as a `.txt` file,
+  which `.git/config` is not, and the workspace a trusted one.
+
 ## [1.3.1] - 2026-12-22
 
 ### Security

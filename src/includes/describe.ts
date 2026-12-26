@@ -114,6 +114,8 @@ export function describeIncludeFailure(
           return labels.link;
         case 'outside':
           return labels.outside;
+        case 'vcs':
+          return labels.versionControl;
         case 'not-a-file':
           return labels.notAFile;
         case 'encoding':

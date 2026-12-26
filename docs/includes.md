@@ -43,9 +43,9 @@ Files are read only in a trusted workspace, and only from the workspace folder
 of the document: text in UTF-8, ending in `.puml`, `.plantuml`, `.pu`, `.iuml`,
 `.wsd`, `.inc` or `.txt`. An absolute path or a URL, a path that leaves the
 workspace folder or passes through a symbolic link or a junction, a `.git`,
-`.hg` or `.svn` folder are refused, and the preview, the Problems panel and
-the export say why. A document open in the editor is read with its unsaved
-changes.
+`.hg` or `.svn` folder, by its short name on Windows (`GIT~1`) too, are
+refused, and the preview, the Problems panel and the export say why. A
+document open in the editor is read with its unsaved changes.
 
 A diagram is drawn again when a file it includes changes — edited, saved, or
 changed, created or deleted on disk — under `plantumlLocal.preview.updateMode`,
