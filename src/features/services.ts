@@ -186,8 +186,8 @@ export function drawWith(
       remember:
         watch === undefined
           ? undefined
-          : (key, paths): void => {
-              watch.remember(key, paths);
+          : (paths): void => {
+              watch.remember(paths);
             },
     },
     snapshot

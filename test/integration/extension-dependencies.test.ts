@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { context, makeEditor, recordOf, vscodeStub, waitFor } from './helpers/extension-harness';
@@ -666,6 +666,51 @@ describe('diagram dependencies (dist)', () => {
       vscodeStub._test.closeDocument(part);
       vscodeStub._test.closeDocument(flow.document);
       panel.dispose();
+    }
+  });
+
+  it('draws a PlantUML file again once a folder with a file it includes is renamed, and renamed back', async () => {
+    await mkdir(pathOf('docs/moved/parts/deep'), { recursive: true });
+    await writeFile(pathOf('docs/moved/parts/deep/part.iuml'), 'Alice -> Bob : before\n');
+    const flow = onDisk('docs/moved/flow.puml', ['@startuml', '!include parts/deep/part.iuml', '@enduml'], 1, 'plantuml');
+    /** Tells the watchers that see it of a change on disk, as VS Code does: those of the folder itself and of the one it is in. */
+    const tell = (kind: 'create' | 'delete', name: string): void => {
+      const path = pathOf(name);
+      const watching = [path, dirname(path)].map((folder) => folder.toLowerCase());
+      for (const watcher of [...vscodeStub._test.fileWatchers]) {
+        const { base: watched } = watcher.pattern as unknown as { base?: { fsPath: string } };
+        if (watched !== undefined && watching.includes(watched.fsPath.toLowerCase())) {
+          watcher.fire(kind, { ...vscodeStub.Uri.file(path), fsPath: path });
+        }
+      }
+    };
+    vscodeStub._test.changeWorkspaceFolders([{ uri: { ...vscodeStub.Uri.file(root), fsPath: root }, name: 'ws', index: 0 }]);
+    vscodeStub._test.openDocument(flow.document);
+    vscodeStub._test.setActiveEditor(flow);
+    const before = vscodeStub._test.webviewPanels.length;
+    await run('plantumlLocal.openPreview');
+    const panel = vscodeStub._test.webviewPanels[before]!;
+    const shows = (text: string): boolean =>
+      (panel.webview.posted as { type: string; svg?: string }[]).filter(({ type }) => type === 'render').at(-1)?.svg?.includes(text) === true;
+    panel.receive({ type: 'ready' });
+    try {
+      expect(await waitFor(() => shows('before'))).toBe(true);
+
+      await rename(pathOf('docs/moved/parts'), pathOf('docs/moved/other'));
+      tell('delete', 'docs/moved/parts');
+      tell('create', 'docs/moved/other');
+      expect(await waitFor(() => !shows('before'))).toBe(true);
+
+      await writeFile(pathOf('docs/moved/other/deep/part.iuml'), 'Alice -> Bob : after\n');
+      await rename(pathOf('docs/moved/other'), pathOf('docs/moved/parts'));
+      tell('delete', 'docs/moved/other');
+      tell('create', 'docs/moved/parts');
+      expect(await waitFor(() => shows('after'))).toBe(true);
+    } finally {
+      vscodeStub._test.closeDocument(flow.document);
+      vscodeStub._test.setActiveEditor(undefined);
+      panel.dispose();
+      vscodeStub._test.changeWorkspaceFolders(undefined);
     }
   });
 

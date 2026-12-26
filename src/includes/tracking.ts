@@ -1,4 +1,4 @@
-import { dirname } from 'node:path';
+import { dirname, sep } from 'node:path';
 
 /**
  * Which folders to watch for the files that diagrams with local includes
@@ -7,12 +7,12 @@ import { dirname } from 'node:path';
  * Each render with a local include leaves the paths it looked at: the files
  * it read, and the places it looked first and found nothing, where a file
  * created later would be read instead. Their folders are watched one level
- * deep for as long as some render remembered here depends on them. The last
- * {@link MAX_REMEMBERED} renders are remembered, a newer render of the same
- * diagram in the same document replacing the older one.
+ * deep, the {@link MAX_REMEMBERED} a render looked in last. Folders are
+ * counted, not renders: a diagram being edited is a new one at each pause,
+ * and would have the folders of the others forgotten.
  */
 
-/** How many renders keep their folders watched. */
+/** How many folders are watched for what includes read, and how many drawings are kept (src/includes/drawings.ts). */
 export const MAX_REMEMBERED = 256;
 
 /**
@@ -25,92 +25,89 @@ export function pathKey(path: string, platform: NodeJS.Platform = process.platfo
   return platform === 'win32' || platform === 'darwin' ? path.toLowerCase() : path;
 }
 
-/** Folders to start and to stop watching. */
-export interface FolderChanges {
-  added: string[];
-  removed: string[];
-}
+/** `folder` as what everything in it starts with. */
+const inside = (folder: string): string => (folder.endsWith(sep) ? folder : folder + sep);
 
 export class DependencyFolders {
-  /** Render → the folders it depends on; insertion order is the order to forget them in. */
-  private readonly renders = new Map<string, ReadonlySet<string>>();
-  /** Folder → how many remembered renders depend on it. */
-  private readonly counts = new Map<string, number>();
+  /** The folders to watch, the one a render looked in longest ago first. */
+  private readonly recent = new Set<string>();
 
   constructor(private readonly most: number = MAX_REMEMBERED) {}
 
-  /** The folders watched now. */
+  /** The folders to watch now. */
   get folders(): ReadonlySet<string> {
-    return new Set(this.counts.keys());
+    return this.recent;
   }
 
-  /** Whether a remembered render depends on a file in `folder`. */
+  /** Whether a render looked for a file in `folder`. */
   has(folder: string): boolean {
-    return this.counts.has(folder);
+    return this.recent.has(folder);
   }
 
-  /**
-   * Remembers that the render `key` depends on `paths` (path keys), in place
-   * of what it depended on before; a render with none is forgotten.
-   */
-  remember(key: string, paths: Iterable<string>): FolderChanges {
-    const before = new Set(this.counts.keys());
-    this.drop(key);
-    const folders = new Set([...paths].map((path) => dirname(path)));
-    if (folders.size > 0) {
-      this.renders.set(key, folders);
-      for (const folder of folders) {
-        this.counts.set(folder, (this.counts.get(folder) ?? 0) + 1);
-      }
+  /** Whether `path` is a folder a render looked in, or one above it: with it, the files it read come and go. */
+  holds(path: string): boolean {
+    const within = inside(path);
+    return this.recent.has(path) || [...this.recent].some((folder) => folder.startsWith(within));
+  }
+
+  /** Remembers that a render looked at `paths` (path keys): whether the folders to watch are others now. */
+  remember(paths: Iterable<string>): boolean {
+    const before = this.recent.size;
+    let changed = false;
+    for (const folder of new Set([...paths].map((path) => dirname(path)))) {
+      changed = !this.recent.delete(folder) || changed;
+      this.recent.add(folder);
     }
-    while (this.renders.size > this.most) {
-      const oldest = this.renders.keys().next().value;
-      if (oldest === undefined) {
+    for (const folder of this.recent) {
+      if (this.recent.size <= this.most) {
         break;
       }
-      this.drop(oldest);
+      this.recent.delete(folder);
     }
-    const after = new Set(this.counts.keys());
-    return {
-      added: [...after].filter((folder) => !before.has(folder)),
-      removed: [...before].filter((folder) => !after.has(folder)),
-    };
+    return changed || this.recent.size !== before;
   }
 
-  /** Forgets every render, returning the folders no longer watched. */
-  clear(): string[] {
-    const removed = [...this.counts.keys()];
-    this.renders.clear();
-    this.counts.clear();
-    return removed;
-  }
-
-  private drop(key: string): void {
-    const folders = this.renders.get(key);
-    if (folders === undefined) {
-      return;
-    }
-    this.renders.delete(key);
-    for (const folder of folders) {
-      const count = (this.counts.get(folder) ?? 1) - 1;
-      if (count > 0) {
-        this.counts.set(folder, count);
-      } else {
-        this.counts.delete(folder);
-      }
-    }
+  /** Forgets every folder. */
+  clear(): void {
+    this.recent.clear();
   }
 }
 
-/** Whether `changes` (path key → saved) touch `paths`: 'saved' if one of them was saved or changed on disk. */
+/**
+ * The folders above `folder`, up to the one of `roots` it is in, that one
+ * included: the workspace folders, as path keys. None for a folder in none
+ * of them.
+ */
+export function foldersAbove(folder: string, roots: readonly string[]): string[] {
+  const root = roots.find((candidate) => folder.startsWith(inside(candidate)));
+  const above: string[] = [];
+  let at = folder;
+  while (root !== undefined && at.length > root.length && dirname(at) !== at) {
+    at = dirname(at);
+    above.push(at);
+  }
+  return above;
+}
+
+/** The key, among changes, of a folder that was created or deleted: it stands for everything in it. */
+export function folderKey(folder: string): string {
+  return inside(folder);
+}
+
+/**
+ * Whether `changes` (path key → saved) touch `paths`: 'saved' if one of them
+ * was saved or changed on disk, or is in a folder that was
+ * ({@link folderKey}).
+ */
 export function changeTo(
   paths: Iterable<string>,
   changes: ReadonlyMap<string, boolean>
 ): 'none' | 'edited' | 'saved' {
+  const folders = [...changes.keys()].filter((path) => path.endsWith(sep));
   let found: 'none' | 'edited' | 'saved' = 'none';
   for (const path of paths) {
     const saved = changes.get(path);
-    if (saved === true) {
+    if (saved === true || folders.some((folder) => path.startsWith(folder))) {
       return 'saved';
     }
     if (saved === false) {

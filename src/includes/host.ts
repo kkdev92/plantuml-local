@@ -41,8 +41,8 @@ export interface IncludeHost {
   /** `plantumlLocal.includePaths` for `document`, as written. */
   includePaths(document: vscode.Uri): unknown;
   labels: IncludeLabels;
-  /** Takes what the render `key` of a diagram with a local include depended on (path keys). */
-  remember?(key: string, paths: readonly string[]): void;
+  /** Takes what the render of a diagram with a local include depends on, as it looks at more (path keys). */
+  remember?(paths: readonly string[]): void;
 }
 
 /** The renderer, as far as drawing goes. */
@@ -109,7 +109,7 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
         // first drawing. Watch missing files as well as successful reads.
         if (session.dependencies.size !== watched) {
           watched = session.dependencies.size;
-          host.remember?.(`${document}\n${source}`, looked());
+          host.remember?.(looked());
         }
       }
       if (kind === 'include') {
@@ -124,9 +124,6 @@ export function drawInDocuments(renderer: Renderer, host: IncludeHost, snapshot?
     try {
       drawing = await draw(source, dark, load, requests, looked);
     } finally {
-      if (watched === 0) {
-        host.remember?.(`${document}\n${source}`, []);
-      }
       // Drawn from saved files alone, a drawing that looked at a file open
       // with unsaved changes — one read, or a place found empty that an
       // editor has a file for — is not what the saved files draw.

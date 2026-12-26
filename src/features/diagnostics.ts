@@ -72,7 +72,7 @@ export function registerDiagnostics(module: ModuleBuilder): void {
       // Even reopening the same path cannot reuse a check's identity.
       const generations = new Map<string, symbol>();
       // Files changed while a check was still discovering its dependencies.
-      const checking = new Map<string, Set<string>>();
+      const checking = new Map<string, Map<string, boolean>>();
 
       const enabled = (document: vscode.TextDocument): boolean =>
         settings.read({ resource: document.uri }).values[CONFIG.DIAGNOSTICS_ENABLED] !== false;
@@ -94,7 +94,7 @@ export function registerDiagnostics(module: ModuleBuilder): void {
         }
       };
 
-      const diagnose = async (document: vscode.TextDocument, generation: symbol, changed: Set<string>): Promise<void> => {
+      const diagnose = async (document: vscode.TextDocument, generation: symbol, changed: ReadonlyMap<string, boolean>): Promise<void> => {
         const key = document.uri.toString();
         const text = document.getText();
         const lines = splitLines(text);
@@ -125,7 +125,7 @@ export function registerDiagnostics(module: ModuleBuilder): void {
           }
         }
         if (generations.get(key) === generation) {
-          if (reads.some((path) => changed.has(path))) {
+          if (changeTo(reads, changed) !== 'none') {
             schedule(document, 0);
             return;
           }
@@ -158,7 +158,7 @@ export function registerDiagnostics(module: ModuleBuilder): void {
           key,
           setTimeout(() => {
             timers.delete(key);
-            const changed = new Set<string>();
+            const changed = new Map<string, boolean>();
             checking.set(key, changed);
             diagnose(document, generation, changed).catch((error: unknown) => {
               logger.warn(l10n.t('Could not check the diagrams in {0}: {1}', key, errorMessage(error instanceof Error ? error.message : String(error), l10n)));
@@ -191,8 +191,8 @@ export function registerDiagnostics(module: ModuleBuilder): void {
       registrations.own(
         watch.onDidChange((changes) => {
           for (const changed of checking.values()) {
-            for (const path of changes.keys()) {
-              changed.add(path);
+            for (const [path, saved] of changes) {
+              changed.set(path, saved || changed.get(path) === true);
             }
           }
           for (const [key, read] of dependencies) {
