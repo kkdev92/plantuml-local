@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { callAt, callNamedAt, writtenArguments, type Reading } from '../../src/language/calls';
+import { callAt, callGivenAt, callNamedAt, writtenArguments, type Reading } from '../../src/language/calls';
 
 const NO_BREAK_SPACE = String.fromCharCode(0xa0);
 const TAB = '\t';
@@ -270,6 +270,35 @@ function whole(marked: string): { name: string; arguments: string[]; count: numb
     ...writtenArguments(call, line),
   };
 }
+
+describe('callGivenAt', () => {
+  /** The call that takes the name at the `‸` of `marked` for that of an argument, as written. */
+  const given = (marked: string): string | null => {
+    const column = marked.indexOf('‸');
+    const line = marked.slice(0, column) + marked.slice(column + 1);
+    const call = callGivenAt(line, column, (name) => DECLARED.get(name) ?? null);
+    return call === null ? null : line.slice(call.start, call.arguments.at(-1)?.end);
+  };
+
+  it('is the innermost call that takes the name at the column for that of an argument', () => {
+    expect(given('‸$a = 1')).toBeNull();
+    expect(given('P(‸$a = 1, 2) x')).toBe('P($a = 1, 2');
+    expect(given('P(1, ‸$b="x, y")')).toBe('P(1, $b="x, y"');
+    expect(given('x U( ‸b = 1)')).toBe('U( b = 1');
+    expect(given('P(1, P(‸$a = 1), 2)')).toBe('P($a = 1');
+    expect(given("/' c '/ P(‸$a = 1)")).toBe('P($a = 1');
+  });
+
+  it('is none for a value, for a name that is compared, in quoted text and in the call of a macro', () => {
+    expect(given('P($a = ‸$b)')).toBeNull();
+    expect(given('P(‸$a, $b = 1)')).toBeNull();
+    expect(given('P($a = 1 + ‸$b = 2)')).toBeNull();
+    expect(given('P(‸$a == 1)')).toBeNull();
+    expect(given('P("‸$a = 1")')).toBeNull();
+    expect(given('F(‸$a = 1)')).toBeNull();
+    expect(given("' P(‸$a = 1)")).toBeNull();
+  });
+});
 
 describe('callNamedAt', () => {
   it('reads every argument of the call whose name starts at the column, up to its bracket', () => {

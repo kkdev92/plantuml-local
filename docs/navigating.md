@@ -13,7 +13,7 @@ a name in a diagram lead to where it is defined:
   and Azure libraries. A call leads to the definition the engine would pick
   for it, by the number of arguments given by place and the names of those
   given as `$name = value`; a parameter, in the body of its procedure or
-  function, to the line that declares it
+  function or as the name of such an argument, to the line that declares it
 - a participant, a class, a component or another element a line declares
   with its keyword (`participant`, `actor`, `class`, `component`, `usecase`
   and the like), to each line that declares it — by its alias, or its name
@@ -68,7 +68,7 @@ would lead from to the same definition:
 - for a procedure, a function or a macro, each call that picks that
   definition, and for a variable, each use that reads it — from a call, a use
   or the name its definition declares; for a parameter, each use in the body
-  of its procedure or function
+  of its procedure or function and each argument given by its name
 - for an element a line declares with its keyword, or by a call of a
   bundled library, each line of the diagram that names it before its label
 

@@ -198,6 +198,41 @@ describe('definitionsOfName', () => {
     expect(await definedOn([...unread, 'A -> B : ‸$total', '@enduml'])).toEqual({ lines: [2], certainty: 'resolved' });
   });
 
+  it('takes the name an argument is given by for the parameter, not for a variable of that name', async () => {
+    const called = ['@startuml', '!$to = "Web"', '!procedure $send($from, $to = "A")', '!endprocedure', '!$x = 1'];
+    const parameter = { lines: [2], certainty: 'resolved' };
+    expect(await definedOn([...called, '$send("B", ‸$to = "C")', '@enduml'])).toEqual(parameter);
+    expect(await definedOn([...called, '$send( ‸$to="C", "B")', '@enduml'])).toEqual(parameter);
+    expect(await definedOn([...called, '!function $who($to) !return $to', 'A -> B : x $who(‸$to = "C")', '@enduml'])).toEqual({
+      lines: [5],
+      certainty: 'resolved',
+    });
+    expect(await definedOn([...called, '!unquoted procedure $raw($to)', '!endprocedure', '$raw(‸$to = C)', '@enduml'])).toEqual({
+      lines: [5],
+      certainty: 'resolved',
+    });
+    // Its value reads the variable, and so does what is no such name.
+    const variable = { lines: [1], certainty: 'resolved' };
+    expect(await definedOn([...called, '$send("B", $to = ‸$to)', '@enduml'])).toEqual(variable);
+    expect(await definedOn([...called, '$send("B", $to = "C" + ‸$to)', '@enduml'])).toEqual(variable);
+    expect(await definedOn([...called, '!define D(x) [x]', 'D(‸$to = 1)', '@enduml'])).toEqual(variable);
+    // The engine calls the one of as many parameters as there are arguments by position, which has no $to.
+    expect(await definedOn([...called, '!procedure $send($from)', '!endprocedure', '$send(1, ‸$to = 2)', '@enduml'])).toBeNull();
+    // No definition takes the call.
+    expect(await definedOn([...called, '$send("B", ‸$x = "C")', '@enduml'])).toBeNull();
+  });
+
+  it('takes such a name in an expression for a variable where there is one, as the engine puts its value there', async () => {
+    const f = ['!function $f($a = 1)', '!return $a', '!endfunction'];
+    const variable = { lines: [1], certainty: 'resolved' };
+    const parameter = { lines: [1], certainty: 'resolved' };
+    expect(await definedOn(['@startuml', '!$a = "x"', ...f, '!$b = $f(‸$a = 5)', '@enduml'])).toEqual(variable);
+    expect(await definedOn(['@startuml', '!$a = "x"', ...f, '!if $f(‸$a == 5)', '!endif', '@enduml'])).toEqual(variable);
+    expect(await definedOn(['@startuml', ...f, '!$b = $f(‸$a = 5)', '@enduml'])).toEqual(parameter);
+    // Compared, it is no name of an argument.
+    expect(await definedOn(['@startuml', ...f, '!$b = $f(‸$a == 5)', '@enduml'])).toBeNull();
+  });
+
   it('takes the text a line defines a function or a macro with as a body, which reads its parameters first', async () => {
     const defined = ['@startuml', '!$color = "red"', '!define name Ann'];
     const parameter = { lines: [3], certainty: 'resolved' };

@@ -216,6 +216,22 @@ describe('Go to Definition (dist)', () => {
     ]);
     expect(c4Text('c4_context').split('\n')[365]?.slice(20, 26)).toBe('Person');
 
+    // The name of an argument leads to the parameter it names, not to a variable of the diagram.
+    const named = puml('file:///c/goto/named.puml', [
+      '@startuml',
+      '!include <C4/C4_Context>',
+      '!$descr = "mine"',
+      'Person(user, "User", $descr = $descr)',
+      '@enduml',
+    ]);
+    const declared = c4Text('c4_context').split('\n')[365] ?? '';
+    const at = declared.indexOf('$descr');
+    expect(at).toBeGreaterThan(-1);
+    expect((await definitions(named, 3, 23))?.map(({ from, to, name }) => `${from} ${to}#${name}`)).toEqual([
+      `3:21-3:27 plantuml-local-library:/C4/C4_Context.puml#365:${String(at)}-365:${String(at + 6)}`,
+    ]);
+    expect((await definitions(named, 3, 32))?.map(({ from, name }) => `${from} ${name}`)).toEqual(['3:30-3:36 2:1-2:7']);
+
     // In a Dynamic diagram, `Rel` with three arguments may be either of the two C4_Dynamic defines.
     const dynamic = puml('file:///c/goto/dynamic-c4.puml', [
       '@startuml',

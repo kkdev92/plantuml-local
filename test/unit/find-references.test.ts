@@ -159,6 +159,20 @@ describe('references', () => {
     expect(await references(lines, 1, 2)).toEqual(['7:9-15', '7:20-26']);
   });
 
+  it('finds a parameter where a call gives its argument by name, apart from a variable of that name', async () => {
+    const lines = [
+      '!$to = "Web"',
+      '!procedure $send($from, $to = "A")',
+      '$from -> $to',
+      '!endprocedure',
+      '$send("B", $to = $to)',
+      'A -> $to',
+    ];
+    expect(await references(lines, 1, 2)).toEqual(['5:17-20', '6:5-8']);
+    expect(await references(lines, 2, 25)).toEqual(['3:9-12', '5:11-14']);
+    expect(await references(lines, 5, 12)).toEqual(['3:9-12', '5:11-14']);
+  });
+
   it('finds a parameter in the text its line defines a function or a macro with, apart from a variable of its name', async () => {
     const lines = [
       '!$color = "red"',

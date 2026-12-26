@@ -232,10 +232,25 @@ export function macroOf(definition: Definition, place: Place): Macro {
   };
 }
 
+/** `parameter` of what is defined at `origin`. */
+function parameterFrom(parameter: Parameter, origin: Origin): Macro {
+  const value = parameter.default === undefined ? {} : { value: parameter.default };
+  return { kind: 'parameter', name: parameter.name, ...value, origin };
+}
+
 /** A parameter of a procedure or function, as its body reads it: its origin is the line that declares the body. */
 export function parameterOf(definition: Definition, parameter: Parameter, place: Place): Macro {
-  const value = parameter.default === undefined ? {} : { value: parameter.default };
-  return { kind: 'parameter', name: parameter.name, ...value, origin: originOf(place, definition) };
+  return parameterFrom(parameter, originOf(place, definition));
+}
+
+/** The parameter `name` of each definition of `entry` that has one, as {@link parameterOf} makes it. Null when none has. */
+export function parametersNamed(entry: MacroEntry, name: string): MacroEntry | null {
+  const candidates = entry.candidates.flatMap((candidate) =>
+    (candidate.macro.parameters ?? [])
+      .filter((parameter) => parameter.name === name)
+      .map((parameter) => ({ ...candidate, macro: parameterFrom(parameter, candidate.macro.origin) }))
+  );
+  return candidates.length === 0 ? null : { candidates, certainty: entry.certainty };
 }
 
 /** Whether two definitions are one, written on the same line of the same text: a line declares one thing. */
