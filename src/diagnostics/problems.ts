@@ -188,12 +188,14 @@ export function renderProblems(
 
   // The engine counts the lines it was given; past the block's own lines are
   // the ones added for it, which are nowhere in the document.
-  const lines = splitLines(block.source);
-  const located = failure.line !== null && failure.line <= lines.length ? failure.line : null;
   // An error in a file the diagram includes is shown where the diagram
   // includes it, like an include that could not be read. Where the engine
-  // says how it came to the file, that is the line that includes the first
-  // file on the way; else the line is worked out from the file it blames.
+  // says how it came to the file, it names that line too, which tells two
+  // includes of one file apart; else the line is worked out from the file it
+  // blames.
+  const lines = splitLines(block.source);
+  const named = failure.line ?? failure.sourceLine ?? null;
+  const located = named !== null && named <= lines.length ? named : null;
   const brought = failure.trail?.[0]?.origin ?? failure.origin;
   const including = brought === undefined ? null : includeLineOf(block.source, brought, outcome.requests);
   let line = check.startLine;
@@ -210,8 +212,8 @@ export function renderProblems(
     return [{ line, severity: 'error', code, message: labels.errorMessage(message) }];
   }
   // The engine's message ends with the place (src/render/engine-error.ts), which the related place says itself.
-  const named = ` (${blamed.origin}, line ${String(blamed.line)})`;
-  const alone = message.endsWith(named) ? message.slice(0, -named.length) : message;
+  const suffix = ` (${blamed.origin}, line ${String(blamed.line)})`;
+  const alone = message.endsWith(suffix) ? message.slice(0, -suffix.length) : message;
   return [
     {
       line,

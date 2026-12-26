@@ -55,6 +55,13 @@
  * engine names does not hold. One call draws one link from one line, so a
  * call that two links would lead to is the call of neither.
  *
+ * What a local file draws is told from what the line of that number in the
+ * diagram holds by the text of the files, when they were read: an element, a
+ * note or a title leads nowhere when that line of a file holds it as well,
+ * and neither does an element whose name a call or a value gives above the
+ * line that seems to hold it, as a procedure of a file may draw that. What
+ * the diagram declares with a keyword above every include leads there.
+ *
  * Anything else has no line here: better none than another one.
  */
 
@@ -180,8 +187,8 @@ interface Named {
   name: string;
   /** The line the engine names. */
   line: number;
-  /** The line it leads to: that one, or for a note of several lines the one that starts it. */
-  at: number;
+  /** The line it leads to, once one is found: that one, or for a note of several lines the one that starts it. */
+  at: number | null;
   /** The texts of every part of it drawn. */
   texts: string[];
   parts: DrawnElement[];
@@ -231,6 +238,41 @@ function spelling(line: string, on: readonly string[], entry: Named): string[] |
   return null;
 }
 
+/** The words on a line of `lines`, looked for once. */
+function wordsIn(lines: readonly string[]): (line: number) => string[] {
+  const words = new Map<number, string[]>();
+  return (line) => {
+    let found = words.get(line);
+    if (found === undefined) {
+      found = wordsOf(lines[line] ?? '');
+      words.set(line, found);
+    }
+    return found;
+  };
+}
+
+/**
+ * Where `lines` hold `entry`, going by the line the engine names, and how
+ * that line spells its name; `wordsAt` gives the words on a line of them.
+ * Null when they do not hold it there.
+ */
+function placeOn(
+  lines: readonly string[],
+  entry: Named,
+  wordsAt: (line: number) => string[]
+): { line: number; spelled: string[] } | null {
+  const line = lines[entry.line];
+  if (line === undefined) {
+    return null;
+  }
+  if (entry.mark) {
+    return line.includes(START_OR_END) ? { line: entry.line, spelled: [] } : null;
+  }
+  const spelled = spelling(line, wordsAt(entry.line), entry);
+  // Or a note of several lines.
+  return spelled === null ? noteStart(lines, entry, wordsAt) : { line: entry.line, spelled };
+}
+
 /** A name a call of a bundled library declares, and the line of that call. */
 type Declared = DiagramCalls['declared'][number];
 
@@ -272,15 +314,7 @@ export function elementLines(drawn: DrawnElements | undefined, source: string, c
     return null;
   }
   const text = splitLines(source);
-  const words = new Map<number, string[]>();
-  const wordsAt = (line: number): string[] => {
-    let found = words.get(line);
-    if (found === undefined) {
-      found = wordsOf(text[line] ?? '');
-      words.set(line, found);
-    }
-    return found;
-  };
+  const wordsAt = wordsIn(text);
 
   // The parts of an element (the head, the foot and the line of a
   // participant) are one element, on one line.
@@ -295,7 +329,7 @@ export function elementLines(drawn: DrawnElements | undefined, source: string, c
       named.set(key, {
         name: element.name,
         line: element.line,
-        at: element.line,
+        at: null,
         texts: [...element.texts],
         parts: [element],
         mark: /\b(?:start|end)_entity\b/.test(element.kind),
@@ -326,6 +360,28 @@ export function elementLines(drawn: DrawnElements | undefined, source: string, c
     return made.length === 1 ? (made[0] ?? null) : null;
   };
 
+  const files = (calls?.included?.files ?? []).map((lines) => ({ lines, wordsAt: wordsIn(lines) }));
+  /** What calls and values give, by how the engine writes it as a name. */
+  const given = new Map<string, { text: string; line: number }[]>();
+  for (const [text, line] of calls?.included?.given ?? []) {
+    const as = written(text);
+    const alike = given.get(as);
+    if (alike === undefined) {
+      given.set(as, [{ text, line }]);
+    } else {
+      alike.push({ text, line });
+    }
+  }
+  /** Whether a call or a value above the line the engine names gives the name of `entry`. */
+  const givenAbove = (entry: Named): boolean => {
+    const parts = entry.name.split('.');
+    return parts.some((_, from) =>
+      (given.get(parts.slice(from).join('.')) ?? []).some(
+        ({ text, line }) => line < entry.line && (whole(text) || shows(text, entry.texts))
+      )
+    );
+  };
+
   // A call of a bundled library has the engine name a line of the library,
   // which here is some other line, even one that names the element.
   const declared = declaredBy([...named.values()], calls?.declared ?? [], text);
@@ -335,27 +391,21 @@ export function elementLines(drawn: DrawnElements | undefined, source: string, c
   /** By what a link names it by; one of two that share it is not told from the other. */
   const byUid = new Map<string, Named | null>();
   for (const entry of named.values()) {
-    const line = text[entry.line];
     const declaration = declared.get(entry);
     if (declaration !== undefined) {
       entry.spelled = [declaration.name];
       entry.at = declaration.line;
-    } else if (line !== undefined) {
-      if (entry.mark) {
-        entry.spelled = line.includes(START_OR_END) ? [] : null;
-      } else {
-        const found = spelling(line, wordsAt(entry.line), entry);
-        // A note of several lines, or what a procedure of the diagram makes.
-        const elsewhere = found === null ? (noteStart(text, entry, wordsAt) ?? madeBy(entry)) : null;
-        if (found !== null) {
-          entry.spelled = found;
-        } else if (elsewhere !== null) {
-          entry.spelled = elsewhere.spelled;
-          entry.at = elsewhere.line;
-        }
+    } else {
+      const own = placeOn(text, entry, wordsAt);
+      const place = own ?? (entry.mark ? null : madeBy(entry));
+      if (place !== null) {
+        entry.spelled = place.spelled;
+        const above = place.spelled.some((word) => calls?.included?.above.get(word) === entry.line);
+        const inFile = (): boolean => files.some((file) => placeOn(file.lines, entry, file.wordsAt) !== null);
+        entry.at = above || !(inFile() || (own !== null && givenAbove(entry))) ? place.line : null;
       }
     }
-    if (entry.spelled !== null) {
+    if (entry.at !== null) {
       for (const part of entry.parts) {
         held.set(part, entry.at);
       }
@@ -467,12 +517,12 @@ export function elementLines(drawn: DrawnElements | undefined, source: string, c
           same.found.push(element);
         }
       }
-    } else if (
-      line !== undefined &&
-      WORDED.has(element.kind) &&
-      new RegExp(`^\\s*(?:(?:left|right|center)\\s+)?${element.kind}\\b`, 'i').test(line)
-    ) {
-      held.set(element, element.line);
+    } else if (WORDED.has(element.kind)) {
+      const word = new RegExp(`^\\s*(?:(?:left|right|center)\\s+)?${element.kind}\\b`, 'i');
+      const starts = (lines: readonly string[]): boolean => word.test(lines[element.line] ?? '');
+      if (starts(text) && !files.some(({ lines }) => starts(lines))) {
+        held.set(element, element.line);
+      }
     }
   }
   for (const [line, only] of direct) {

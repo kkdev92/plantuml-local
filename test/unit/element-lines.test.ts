@@ -706,3 +706,66 @@ describe('elementLines with the calls of the diagram', () => {
     ).toEqual([3, 4, 1]);
   });
 });
+
+describe('elementLines with the files the diagram includes', () => {
+  const including = (files: string[][], given: [text: string, line: number][] = [], above: [name: string, line: number][] = []): DiagramCalls => ({
+    declared: [],
+    linked: [],
+    procedures: [],
+    included: { files, given: new Map(given), above: new Map(above) },
+  });
+
+  it('leads nowhere from an element that the line of that number in a file names as well', () => {
+    const source = ['@startuml', '!include parts.puml', 'shop -> 注文 : order', '注文 -> db : save', 'db -> web : ask', '@enduml'].join('\n');
+    const shop = entity(1, 'shop', 'p1');
+    const orders = entity(2, '..', 'p2', ['注文']);
+    const db = entity(3, 'db', 'p3');
+    const web = entity(4, 'web', 'p4');
+    const messages = [link(2, 'p1', 'p2', ['order'], 'message'), link(3, 'p2', 'p3', ['save'], 'message'), link(4, 'p3', 'p4', ['ask'], 'message')];
+    const parts = ["' shared", 'participant shop', 'participant 注文', 'participant db', 'participant other'];
+
+    // The messages are the diagram's: their lines name both ends as before.
+    expect(takenWith(source, including([[], parts]), shop, orders, db, web, ...messages)).toEqual([null, null, null, 4, 2, 3, 4]);
+    // Not read, or the lines of a file that name others.
+    expect(taken(source, shop, orders, db, web, ...messages)).toEqual([null, 2, 3, 4, 2, 3, 4]);
+    expect(takenWith(source, including([['', '', 'shop', 'participant 在庫', 'db']]), shop, orders, db, web)).toEqual([null, 2, 3, 4]);
+    // The diagram declared them before it read the file: on this line, not on another.
+    expect(takenWith(source, including([[], parts], [['db', 1]], [['注文', 2], ['db', 1]]), orders, db)).toEqual([2, null]);
+  });
+
+  it('leads nowhere from a mark, a note or a title that the line of that number in a file may be', () => {
+    const source = ['title Orders', 'state Idle', '[*] --> Idle', 'note right of Idle : check here', 'note left of Idle', '  two lines', 'end note'].join('\n');
+    const drawing = [
+      drawn(0, 'title', { texts: ['Orders'] }),
+      entity(2, '.start.', 'e1', [], 'start_entity'),
+      entity(3, 'GMN3', 'e2', ['check here']),
+      entity(5, 'GMN5', 'e3', ['two', 'lines']),
+    ];
+    const file = ['title Shared', '', 'Busy --> [*]', 'note right of Busy : check here', 'note top of Busy', 'other lines', 'end note'];
+
+    expect(takenWith(source, including([file]), ...drawing)).toEqual([null, null, null, null]);
+    expect(takenWith(source, including([['state Busy', '[*] --> Busy', 'Busy --> Done', 'title Shared', '', 'other lines']]), ...drawing)).toEqual([0, 2, 3, 4]);
+  });
+
+  it('leads nowhere from an element whose name a call or a value gives above the line that names it', () => {
+    const source = ['@startuml', '!include parts.puml', '$service(shop)', 'web -> shop : ask', 'shop -> 注文 : order', '注文 -> db : save', '@enduml'].join('\n');
+    const elements = [entity(3, 'shop', 'p1'), entity(3, 'web', 'p2'), entity(4, '..', 'p3', ['注文']), entity(5, 'db', 'p4')];
+    const files = [['!procedure $service($name)', '', '', 'participant $name', '!endprocedure']];
+
+    expect(takenWith(source, including(files, [['shop', 2], ['注文', 1], ['在庫', 1]]), ...elements)).toEqual([null, 3, null, 5]);
+    // Given on the line, or below it, the name was there already; one of another text as long is another.
+    expect(takenWith(source, including(files, [['shop', 3], ['db', 6], ['在庫', 1]]), ...elements)).toEqual([3, 3, 4, 5]);
+    // The part after what holds it is given.
+    expect(takenWith('\nclass Order', including(files, [['Order', 0]]), entity(1, 'shop.Order', 'e1', ['C', 'Order']))).toEqual([null]);
+  });
+
+  it('leads what a procedure of the diagram makes to its call, unless the line of a file names that too', () => {
+    const source = ['!procedure $svc($alias)', 'participant $alias', '!endprocedure', '!include parts.puml', '$svc(web)'].join('\n');
+    const calls = (file: string[]): DiagramCalls => ({
+      ...including([file], [['web', 0]]),
+      procedures: [{ line: 4, from: 1, last: 1, values: new Map([['$alias', 'web']]) }],
+    });
+    expect(takenWith(source, calls(['', 'participant other']), entity(1, 'web', 'p1'))).toEqual([4]);
+    expect(takenWith(source, calls(['', 'participant web']), entity(1, 'web', 'p1'))).toEqual([null]);
+  });
+});

@@ -49,6 +49,8 @@ export interface EngineError {
    * (`desc2`).
    */
   trail?: readonly IncludedPlace[];
+  /** With `trail`, the line of the rendered source the engine came to the first file by, counting from 1. */
+  sourceLine?: number;
 }
 
 interface TextElement {
@@ -126,12 +128,12 @@ function locatedError(texts: readonly TextElement[]): EngineError | null {
   if (origin === 'textarea') {
     return { message, line };
   }
-  const traced = places.length > 1 && places.at(-1)?.origin === 'textarea';
+  const source = places.length > 1 ? places.pop() : undefined;
   return {
     message: `${message} (${origin}, line ${String(line)})`,
     line: null,
     origin,
-    ...(traced ? { trail: places.slice(0, -1).reverse() } : {}),
+    ...(source?.origin === 'textarea' ? { trail: places.reverse(), sourceLine: source.line } : {}),
   };
 }
 
