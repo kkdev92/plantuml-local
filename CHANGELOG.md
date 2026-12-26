@@ -106,6 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engine takes for it first, and count the arguments after the cursor too. In a
   title, a header or a footer, the completion offers only names that start with
   `$`, as in a note.
+- The colour swatches appear only where a colour is read, not at the end of a
+  label, a description or a member of a class. In a `skinparam` block, the
+  colours after a block inside it now have one too.
 - An error in a file that a diagram includes twice is shown at the include that
   led to it. *Go to Element Source* no longer leads from what an included file
   draws to an unrelated line of the diagram.

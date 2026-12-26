@@ -71,6 +71,23 @@ describe('findColors', () => {
     expect(hexes('skinparam shadowing false', 'skinparam classFontColor red')).toEqual([]);
   });
 
+  it('finds the values of a skinparam block after the blocks in it', () => {
+    expect(
+      hexes(
+        'skinparam {',
+        '  class {',
+        '    BackgroundColor #ABC',
+        '    BackgroundColor<<x>> {',
+        '    }',
+        '  }',
+        '  ArrowColor #F00',
+        '}',
+        'BorderColor #red',
+        'class Foo #pink'
+      )
+    ).toEqual(['#AABBCC', '#FF0000', '#FFC0CB']);
+  });
+
   it('finds the colour at the end of an element’s declaration, after its name, alias or opening brace', () => {
     expect(findColors(puml('class Foo #pink'))).toEqual([{ line: 0, start: 10, end: 15, hex: '#FFC0CB' }]);
     expect(hexes('participant "Bob #1" as b #red', 'rectangle "Named" as r #ABC {', 'state S #Business', 'usecase (Do it) as UC #LightBlue', 'abstract class A #F00')).toEqual([
@@ -82,6 +99,92 @@ describe('findColors', () => {
     ]);
     // Not a declaration: a message, a note, an arrow colour.
     expect(hexes('Alice -> Bob : #red', 'note left #red', 'A -[#red]-> B', ':step; #red')).toEqual([]);
+  });
+
+  it.each([
+    // In front of the `#`, a text has started: a message, the label of a link, what a state or an element says.
+    'Queue -> Worker : job #123',
+    'Queue->Worker: job #123',
+    'Queue -[#blue]-> Worker :step 1: job #123',
+    'Queue --> Worker : state : closes #123 {',
+    'Database --> API : row #123',
+    'Database "1: n" <-- "*" API : row --> #123',
+    'state Done : closes #123',
+    'state Done:closes #123',
+    'state "Fix: it" as F : closes #123',
+    'state : closes #123',
+    'Queue : closes #123',
+    'Queue: closes #123',
+    'Queue : a: #123',
+    // The first line of a description that goes on over the next ones.
+    'component Web [shows #123',
+    'usecase Pay as "with card #123',
+  ])('finds none in the text of %j', (line) => {
+    expect(hexes('@startuml', line, '@enduml')).toEqual([]);
+  });
+
+  it.each([
+    'actor :Main Admin: #red',
+    'actor/ :Main Admin: as Admin #red',
+    'queue "a: b" as Q #red',
+    'state "Fix: it" as F <<x: y>> #red',
+    'state Done [[https://example.org/a{Go: there}]] #red {',
+    'object user:User #red',
+    'object :User #red',
+    'class java::util::List<T : Any> #red',
+    'class "a" as b:c <<(S,#FF7700) x: y>> #red',
+    'folder C:/temp #red {',
+    'participant "Shop" as shop <<web>> order 10 #red',
+    'component [a: b] as C $tag #red',
+    'usecase (Pay: card)/ #red',
+    'Person(customer, "Customer: a") #red',
+    'Database --> API #red',
+    'Database::id --> API::id #red',
+    'Database --> :Main Admin: #red',
+    'Queue -> Worker ++ #red',
+  ])('finds the colour of %j, where a colon is part of a name', (line) => {
+    const start = line.indexOf('#red');
+    expect(findColors(puml('@startuml', line, '@enduml'))).toEqual([{ line: 1, start, end: start + 4, hex: '#FF0000' }]);
+  });
+
+  it('finds none among the members of a class, an object or a map, and goes on after them', () => {
+    expect(
+      hexes(
+        '@startuml',
+        'class Order #pink {',
+        '  state : see #123',
+        '  card #456',
+        '}',
+        'object Theme {',
+        '  label = #F00',
+        '}',
+        'map Labels #ABC {',
+        '  label => #F00',
+        '}',
+        'package Shop #red {',
+        '  class Item #blue',
+        '}',
+        '@enduml'
+      )
+    ).toEqual(['#FFC0CB', '#AABBCC', '#FF0000', '#0000FF']);
+  });
+
+  it('finds none in an action that goes on over several lines, and goes on after it', () => {
+    expect(
+      hexes('@startuml', 'start', ':Check the', 'state of order #123', 'card #456 again;', 'card "Billing" #pink {', ':pay;', '}', 'stop', '@enduml')
+    ).toEqual(['#FFC0CB']);
+  });
+
+  it('finds no element in a diagram that declares none, and the entities of one in Chen’s notation', () => {
+    for (const lines of [
+      ['@startyaml', 'card: visa #123', 'state: open #456', '@endyaml'],
+      ['@startsalt', '{', 'label #123', '}', '@endsalt'],
+      ['@startmindmap', '* tasks', 'label x #123', '@endmindmap'],
+    ]) {
+      expect(hexes(...lines), lines[0]).toEqual([]);
+    }
+    expect(hexes('@startchen', 'entity Order #pink {', '  state : STRING #ABC', '}', '@endchen')).toEqual(['#FFC0CB']);
+    expect(hexes('@startmindmap', 'skinparam backgroundColor #EEE', '* tasks', '@endmindmap')).toEqual(['#EEEEEE']);
   });
 
   it('finds a colour property of a style block, with or without its semicolon, and no other property', () => {
