@@ -199,6 +199,31 @@ describe('findPlantUmlBlocks', () => {
     expect(blocks.map((b) => b.name)).toEqual(['after']);
     expect(performance.now() - started).toBeLessThan(1000);
   });
+
+  it('reads the text inside nested images without starting again for each image around it', () => {
+    // 64 KB of text in 49 brackets, in 50 images, each in the description of
+    // the one before. A parser that reads a description again for each image
+    // around it, and its text again for each open bracket, takes seconds. With
+    // a definition in the document, what each bracket holds is looked up as a
+    // label as well.
+    const text = `${'['.repeat(49)}${'a\n'.repeat(32_000)}${']'.repeat(49)}`;
+    const images = `${'!['.repeat(50)}${text}${'](b)'.repeat(50)}`;
+    const started = performance.now();
+    const blocks = findPlantUmlBlocks(md(images, '', '[a]: /', '', '```plantuml after', '@startuml', '@enduml', '```'));
+    expect(blocks.map((b) => b.name)).toEqual(['after']);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it('reads a long run of unclosed images in time that grows with its length', () => {
+    // The parser remembers where each bracket ends. When it does so under the
+    // sparse keys of an object, the runtime copies all of them again and
+    // again, and this run takes ten times as long or more.
+    const images = ':![[^a][^a]'.repeat(60_000);
+    const started = performance.now();
+    const blocks = findPlantUmlBlocks(md(images, '', '```plantuml after', '@startuml', '@enduml', '```'));
+    expect(blocks.map((b) => b.name)).toEqual(['after']);
+    expect(performance.now() - started).toBeLessThan(8000);
+  });
 });
 
 describe('blockAtLine', () => {
