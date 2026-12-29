@@ -1,6 +1,8 @@
 # PlantUML Local project guide
 
-Start here before taking action in this project. Read the section for your task: [reporting a problem](#reporting-a-problem), [verifying a change](#verifying-a-change), [development instructions](#development-instructions), or [security and private reports](#security-and-private-reports). Consult this guide again if your task changes.
+Before taking action, read the section for your task. Return here if the task changes.
+
+[Report a problem](#reporting-a-problem) · [Develop](#development-instructions) · [Verify a change](#verifying-a-change) · [Edit documentation](#editing-documentation) · [Report privately](#security-and-private-reports)
 
 ## Reporting a problem
 
@@ -26,6 +28,12 @@ Use the rows that apply to your change when preparing a merge candidate.
 | Packaging or shipped resources | Run `npm run package` and `npm run verify:vsix` and verify that the affected asset works from the packaged extension. |
 
 See the [shared contribution guidelines](https://github.com/kkdev92/.github/blob/main/CONTRIBUTING.md) for the two pull request options.
+
+## Editing documentation
+
+Keep rendering constraints in [Compatibility](docs/compatibility.md). Update the [task guides](docs/README.md) for workflow changes. Verify the same diagram in Markdown and in a standalone file when both surfaces are affected.
+
+Keep the first working example in the README easy to find. Put detailed settings, edge cases and diagnostics in the relevant guide. When a page moves, check links from package descriptions and other guides as well as the README.
 
 ## Development instructions
 
