@@ -4,7 +4,7 @@
 # The base image is pinned by digest (the multi-platform index), as the actions
 # in .github/workflows are pinned by commit SHA; Dependabot moves the digest
 # when the tag is rebuilt.
-FROM node:24-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
+FROM node:24-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
 
 # Install the newest Node.js release of the major line CI tests on, checked
 # against that release's SHASUMS256.txt. The version comes from the
