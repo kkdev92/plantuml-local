@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-30
+
+### Security
+
+- **Nested images in a crafted Markdown document no longer stall the extension
+  host for tens of seconds.** The extension reads Markdown documents with
+  markdown-it to find their diagram blocks: for the Problems panel, the
+  actions above a diagram, the colour swatches and the right-click menu as
+  soon as a document opens and again after each edit, and for export,
+  completion and the quick fixes. markdown-it 14.3.4 read the description of
+  an image again for each image around it, and the text in it again for each
+  open bracket, so a document of 64 KB held the extension host for that long
+  when it opened and again after an edit
+  ([GHSA-fr4w-pm8g-6jv6](https://github.com/markdown-it/markdown-it/security/advisories/GHSA-fr4w-pm8g-6jv6)).
+  The bundled markdown-it moves to 14.4.1, which does neither. VS Code's own
+  Markdown features read a document with a markdown-it of their own, which
+  this does not change.
+
 ## [1.3.2] - 2026-12-26
 
 ### Security
@@ -1957,7 +1975,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.3.3...HEAD
+[1.3.3]: https://github.com/kkdev92/plantuml-local/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/kkdev92/plantuml-local/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/kkdev92/plantuml-local/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/kkdev92/plantuml-local/compare/v1.2.2...v1.3.0
