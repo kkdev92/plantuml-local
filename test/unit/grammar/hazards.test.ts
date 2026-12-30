@@ -153,20 +153,25 @@ describe('long lines', () => {
   });
 
   it('are read at once, whatever is repeated in them', async () => {
-    await words('A -> B : the first line compiles the patterns');
-    const run = (text: string): string => text.repeat(1000 / text.length);
+    const read = async (length: number): Promise<void> => {
+      const run = (text: string): string => text.repeat(length / text.length);
+      for (const line of [
+        `== ${run(' ')}x`,
+        `participant ${run(' ')}x`,
+        `fork ${run('-')}`,
+        `A -${run('..')}`,
+        `partition ${run('.')}`,
+        `skinparam ${run('日')}`,
+        `actor ${run('a')} x`,
+      ]) {
+        await words(line);
+      }
+    };
+    // The first line of each kind compiles the patterns it is read with,
+    // which can take two seconds on a busy machine: that is not timed.
+    await read(10);
     const started = performance.now();
-    for (const line of [
-      `== ${run(' ')}x`,
-      `participant ${run(' ')}x`,
-      `fork ${run('-')}`,
-      `A -${run('..')}`,
-      `partition ${run('.')}`,
-      `skinparam ${run('日')}`,
-      `actor ${run('a')} x`,
-    ]) {
-      await words(line);
-    }
+    await read(1000);
     // Some milliseconds each; the first alone took more than three seconds.
     expect(performance.now() - started).toBeLessThan(2500);
   });
