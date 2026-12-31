@@ -19,3 +19,23 @@ reason = "minimatch 10.2.6 comes in only through @vscode/vsce, which packages an
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2027-02-05
 reason = "minimatch 10.2.6 comes in only through @vscode/vsce, which packages and publishes the extension; the VSIX does not ship it. The patterns it expands are vsce's defaults and this repository's own, not input from users. vsce 4.1.1 accepts only ^10.2.6, and the fix is in 11.0.1."
+
+[[IgnoredVulns]]
+id = "GHSA-rx28-c24h-x234"
+ignoreUntil = 2027-02-05
+reason = "ws 8.23.1 comes in through happy-dom, which draws the diagrams, and ships inside dist/worker.js. Only happy-dom's WebSocket uses it, and the worker replaces WebSocket with a function that throws (src/worker/network-guard.ts), so no socket is opened. ws is raised together with the next engine; the fix is in 8.23.2."
+
+[[IgnoredVulns]]
+id = "GHSA-w7p6-25gg-jppr"
+ignoreUntil = 2027-02-05
+reason = "ws 8.23.1 comes in through happy-dom, which draws the diagrams, and ships inside dist/worker.js. Only happy-dom's WebSocket uses it, and the worker replaces WebSocket with a function that throws (src/worker/network-guard.ts), so no frame is parsed. ws is raised together with the next engine; the fix is in 8.23.2."
+
+[[IgnoredVulns]]
+id = "GHSA-25qv-j4h4-x525"
+ignoreUntil = 2027-02-05
+reason = "ws 8.23.1 comes in through happy-dom, which draws the diagrams, and ships inside dist/worker.js. Only happy-dom's WebSocket uses it, and the worker replaces WebSocket with a function that throws (src/worker/network-guard.ts), so no frame is parsed. ws is raised together with the next engine; the fix is in 8.23.4."
+
+[[IgnoredVulns]]
+id = "GHSA-8862-65x6-997w"
+ignoreUntil = 2027-02-05
+reason = "ws 8.23.1 comes in through happy-dom, which draws the diagrams, and ships inside dist/worker.js. Only happy-dom's WebSocket uses it, and the worker replaces WebSocket with a function that throws (src/worker/network-guard.ts), so nothing is decompressed. ws is raised together with the next engine; the fix is in 8.23.4."
