@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A long line with an image left open is read in a moment.** Each line of a
+  diagram is searched for images the engine does not draw, after an edit for
+  the Problems panel, for a Markdown preview and for an export. A line with
+  `<img` and a long run of spaces after it, or with `<img` over and over and
+  never closed, was read again from each of its characters: 16,000 spaces
+  held the extension host for two seconds, and 32,000 for eight.
+
 ## [1.3.3] - 2026-12-30
 
 ### Security

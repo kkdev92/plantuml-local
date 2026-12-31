@@ -53,6 +53,9 @@ describe('unsupportedNotations and images', () => {
     ['a file with src=', 'A -> B : see <img src="pic.png"> here'],
     ['a file with src= and spaces', 'A -> B : see <img src = "pic.png"> here'],
     ['a file with a scale', 'A -> B : see <img:pic.png{scale=0.5}> here'],
+    ['a file after a brace', 'A -> B : {x} <img:pic.png>'],
+    ['a file after an inline PNG with a scale', `A -> B : <img:${PNG}{scale=2}> <img:pic.png>`],
+    ['a file after an image left open', 'A -> B : <img <img:pic.png>'],
     ['a URL', 'A -> B : <img:https://example.com/pic.png>'],
     ['mg in another case', 'A -> B : <iMG:pic.png>'],
     ['inline JPEG', 'A -> B : <img:data:image/jpeg;base64,/9j/4AAQSkZJRg==>'],
@@ -79,6 +82,7 @@ describe('unsupportedNotations and images', () => {
     ['<img in another case, which is text', 'A -> B : <Img:pic.png> <IMG:pic.png>'],
     ['an image never closed', 'A -> B : <img:pic.png here'],
     ['braces where the image goes', 'A -> B : <img:{pic}.png>'],
+    ['a scale with no image', 'A -> B : <img:{scale=2}>'],
     ['img: inside a label', 'note right of B : "see img: here"'],
     ['a sprite C4 does not take for an image', 'Person(p, "Customer", $sprite="IMG:pic.png")'],
   ])('leaves alone what the engine draws: %s', (_what, line) => {

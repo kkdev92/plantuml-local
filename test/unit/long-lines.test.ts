@@ -90,6 +90,8 @@ describe('a very long line', () => {
     ['spaces after an exclamation mark', `!${' '.repeat(LENGTH)}x`],
     ['stereotypes and links', `component A ${'<<a>>[[b]]'.repeat(LENGTH / 10)}x [`],
     ['brackets left open', `A -> B : ${'('.repeat(LENGTH)}`],
+    ['spaces inside an image', `A -> B : <img${' '.repeat(LENGTH)}x`],
+    ['images left open', `A -> B : ${'<img '.repeat(LENGTH / 5)}`],
   ])('is read in a moment: %s', (_what, line) => {
     expect(slow(READERS, ['@startuml', line, 'A -> B : y', '@enduml'].join('\n'))).toEqual([]);
   });

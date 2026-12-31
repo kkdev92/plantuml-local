@@ -30,26 +30,45 @@ export interface NotationUse {
 }
 
 /**
- * An image in a text, as the engine reads it: `<i` in that case and `mg` in
- * any, a colon or spaces, the image, and a scale.
+ * An image in a text, up to its `>`, as the engine reads it: `<i` in that
+ * case and `mg` in any, a colon or spaces, and the image.
  */
-const TEXT_IMAGE = /<i[mM][gG][\s:]+([^>{}]+)(?:\{scale=[0-9.]+\})?>/g;
+const TEXT_IMAGE = /<i[mM][gG][\s:](.+)$/s;
+
+/** The scale after an image. */
+const SCALE = /\{scale=[0-9.]+\}$/;
 
 /** An argument that starts with `img:`, quoted either way or not at all. */
 const IMAGE_ARGUMENT = /[(,=][ \t]*(?:"img:([^"]*)"|'img:([^']*)'|img:([^\s,)]*))/g;
+
+/**
+ * The images in the texts of `line`. An image ends at the first `>` after
+ * it and has no brace but those of its scale, so what stands before each `>`
+ * is read once, after its last brace. One expression for all of an image
+ * reads a line that leaves one open again from each of its characters.
+ */
+function textImages(line: string): string[] {
+  return line
+    .split('>')
+    .slice(0, -1)
+    .flatMap((piece) => {
+      const text = piece.replace(SCALE, '');
+      const image = TEXT_IMAGE.exec(text.slice(Math.max(text.lastIndexOf('{'), text.lastIndexOf('}')) + 1))?.[1];
+      // The engine takes off every colon and space before the image, but not its last character.
+      return image === undefined ? [] : [image.replace(/^[\s:]+(?=.)/s, '')];
+    });
+}
 
 /** Whether `line` names an image the engine does not draw. */
 function namesUndrawnImage(line: string): boolean {
   const images = [
     // Without `src=` and its quotes, as the engine takes them off.
-    ...[...line.matchAll(TEXT_IMAGE)].map(([, image = '']) => {
+    ...textImages(line).map((image) => {
       const source = /^src=/i.test(image) ? image.slice(4) : image;
       return /^".*"$/.test(source) ? source.slice(1, -1) : source;
     }),
     // C4 writes the argument into `<img:…>`, a scale and all.
-    ...[...line.matchAll(IMAGE_ARGUMENT)].map(([, double, single, bare]) =>
-      (double ?? single ?? bare ?? '').replace(/\{scale=[0-9.]+\}$/, '')
-    ),
+    ...[...line.matchAll(IMAGE_ARGUMENT)].map(([, double, single, bare]) => (double ?? single ?? bare ?? '').replace(SCALE, '')),
   ];
   return images.some((image) => !isInlinePng(image));
 }
