@@ -224,6 +224,31 @@ describe('findPlantUmlBlocks', () => {
     expect(blocks.map((b) => b.name)).toEqual(['after']);
     expect(performance.now() - started).toBeLessThan(8000);
   });
+
+  it('reads nested brackets with long text between them in time that grows with their length', () => {
+    // Each run opens one bracket more than the parser follows, so it skips
+    // to the next run and remembers where it went. Positions that far apart
+    // as the keys of an object make the runtime copy all of them again and
+    // again: with twice the runs, four times the time.
+    const brackets = `${'['.repeat(101)}${'a'.repeat(1030)}`.repeat(450);
+    const started = performance.now();
+    const blocks = findPlantUmlBlocks(md(brackets, '', '```plantuml after', '@startuml', '@enduml', '```'));
+    expect(blocks.map((b) => b.name)).toEqual(['after']);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it('reads references named by numbers in time that grows with how many there are', () => {
+    // The same, for the names of the references: 180 numbers counting up,
+    // then a gap of 920, over and over.
+    const references = Array.from(
+      { length: 450 * 180 },
+      (_, i) => `[${1100 * Math.ceil((i + 1) / 180) - (i % 180)}]: a`
+    );
+    const started = performance.now();
+    const blocks = findPlantUmlBlocks(md(...references, '', '```plantuml after', '@startuml', '@enduml', '```'));
+    expect(blocks.map((b) => b.name)).toEqual(['after']);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
 });
 
 describe('blockAtLine', () => {

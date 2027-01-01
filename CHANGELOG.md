@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.4] - 2027-01-01
+
+### Security
+
+- **Nested brackets and numbered references in a crafted Markdown document no
+  longer stall the extension host for seconds.** The extension reads Markdown
+  documents with markdown-it to find their diagram blocks, as soon as a
+  document opens and again after each edit. In markdown-it 14.4.1 the time
+  grew with the square of the length for brackets nested more than 100 deep
+  with long text after them, and for references named by numbers with gaps
+  between them: one read took about three seconds for 331 KB of the first,
+  and five for 657 KB of the second. The bundled markdown-it moves to 14.5.0,
+  which reads either in a moment, and its linkify-it to 5.0.5. VS Code's own
+  Markdown features read a document with a markdown-it of their own, which
+  this does not change.
+
 ### Fixed
 
 - **A long line with an image left open is read in a moment.** Each line of a
@@ -1984,7 +2000,8 @@ First public release.
 - happy-dom's bundled self-signed TLS certificate (unused fetch machinery) is
   stripped from the worker bundle at build time.
 
-[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.3.3...HEAD
+[Unreleased]: https://github.com/kkdev92/plantuml-local/compare/v1.3.4...HEAD
+[1.3.4]: https://github.com/kkdev92/plantuml-local/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/kkdev92/plantuml-local/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/kkdev92/plantuml-local/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/kkdev92/plantuml-local/compare/v1.3.0...v1.3.1
