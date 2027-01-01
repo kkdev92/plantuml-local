@@ -4,6 +4,26 @@ import { blockAtLine, findFileDiagrams, findPlantUmlBlocks, isValidBlockName, op
 
 const md = (...lines: string[]): string => lines.join('\n');
 
+/** How long a text takes to read, in milliseconds, with a diagram after it that has to be found. */
+const readingTime = (text: string): number => {
+  const started = performance.now();
+  const blocks = findPlantUmlBlocks(md(text, '', '```plantuml after', '@startuml', '@enduml', '```'));
+  expect(blocks.map((b) => b.name)).toEqual(['after']);
+  return performance.now() - started;
+};
+
+/** 40,500 references, named by a letter and a number: 180 numbers counting up, then a gap of 920, over and over. */
+const references = (letter: string): string =>
+  md(...Array.from({ length: 225 * 180 }, (_, i) => `[${letter}${1100 * Math.ceil((i + 1) / 180) - (i % 180)}]: a`));
+
+/**
+ * The time of plain work: references named by words, which every version of
+ * the parser reads in a straight line. The limits on crafted documents are so
+ * many times this, not milliseconds: the same runner takes five times as long
+ * on one day as on another.
+ */
+const plainTime = (): number => readingTime(references('a'));
+
 describe('findPlantUmlBlocks', () => {
   it('finds a plain block and strips the fences', () => {
     const blocks = findPlantUmlBlocks(
@@ -217,12 +237,10 @@ describe('findPlantUmlBlocks', () => {
   it('reads a long run of unclosed images in time that grows with its length', () => {
     // The parser remembers where each bracket ends. When it does so under the
     // sparse keys of an object, the runtime copies all of them again and
-    // again, and this run takes ten times as long or more.
-    const images = ':![[^a][^a]'.repeat(60_000);
-    const started = performance.now();
-    const blocks = findPlantUmlBlocks(md(images, '', '```plantuml after', '@startuml', '@enduml', '```'));
-    expect(blocks.map((b) => b.name)).toEqual(['after']);
-    expect(performance.now() - started).toBeLessThan(8000);
+    // again, and this run takes 50 times the plain time or more. Without
+    // that it takes less than 10 times.
+    const plain = plainTime();
+    expect(readingTime(':![[^a][^a]'.repeat(60_000))).toBeLessThan(20 * plain);
   });
 
   it('reads nested brackets with long text between them in time that grows with their length', () => {
@@ -230,24 +248,15 @@ describe('findPlantUmlBlocks', () => {
     // to the next run and remembers where it went. Positions that far apart
     // as the keys of an object make the runtime copy all of them again and
     // again: with twice the runs, four times the time.
-    const brackets = `${'['.repeat(101)}${'a'.repeat(1030)}`.repeat(450);
-    const started = performance.now();
-    const blocks = findPlantUmlBlocks(md(brackets, '', '```plantuml after', '@startuml', '@enduml', '```'));
-    expect(blocks.map((b) => b.name)).toEqual(['after']);
-    expect(performance.now() - started).toBeLessThan(2000);
+    const plain = plainTime();
+    expect(readingTime(`${'['.repeat(101)}${'a'.repeat(1030)}`.repeat(450))).toBeLessThan(4 * plain);
   });
 
   it('reads references named by numbers in time that grows with how many there are', () => {
-    // The same, for the names of the references: 180 numbers counting up,
-    // then a gap of 920, over and over.
-    const references = Array.from(
-      { length: 450 * 180 },
-      (_, i) => `[${1100 * Math.ceil((i + 1) / 180) - (i % 180)}]: a`
-    );
-    const started = performance.now();
-    const blocks = findPlantUmlBlocks(md(...references, '', '```plantuml after', '@startuml', '@enduml', '```'));
-    expect(blocks.map((b) => b.name)).toEqual(['after']);
-    expect(performance.now() - started).toBeLessThan(2000);
+    // The same, for the names of the references: numbers far apart. The plain
+    // time is that of the same references with a letter before each number.
+    const plain = plainTime();
+    expect(readingTime(references(''))).toBeLessThan(4 * plain);
   });
 });
 
